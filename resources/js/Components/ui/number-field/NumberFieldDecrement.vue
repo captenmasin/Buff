@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { NumberFieldDecrementProps } from 'reka-ui'
 import type { HTMLAttributes } from 'vue'
-import { Minus } from '@lucide/vue'
+import {PhMinus as Minus} from '@phosphor-icons/vue'
 import { reactiveOmit } from '@vueuse/core'
 import { NumberFieldDecrement, useForwardProps } from 'reka-ui'
 import { cn } from '@/lib/utils'
@@ -16,7 +16,7 @@ const forwarded = useForwardProps(delegatedProps)
 <template>
   <NumberFieldDecrement data-slot="decrement" v-bind="forwarded" :class="cn('absolute top-1/2 -translate-y-1/2 left-0 p-3 disabled:cursor-not-allowed disabled:opacity-20', props.class)">
     <slot>
-      <Minus class="h-4 w-4" />
+      <Minus weight="regular" class="h-4 w-4" />
     </slot>
   </NumberFieldDecrement>
 </template>

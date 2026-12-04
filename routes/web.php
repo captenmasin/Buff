@@ -4,14 +4,19 @@ use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AppleHealthController;
 use App\Http\Controllers\BodyMetricPhotoController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DevController;
 use App\Http\Controllers\GoalController;
 use App\Http\Controllers\HealthConnectController;
 use App\Http\Controllers\MacroController;
 use App\Http\Controllers\McpApprovalController;
 use App\Http\Controllers\MealAnalysisController;
 use App\Http\Controllers\MealController;
+use App\Http\Controllers\NativeNavigationController;
 use App\Http\Controllers\OnboardingController;
+use App\Http\Controllers\OpenOfflineFoodsController;
 use App\Http\Controllers\ProgressController;
+use App\Http\Controllers\ProgressPhotoController;
+use App\Http\Controllers\QuickLogController;
 use App\Http\Controllers\RecipeController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\SubscriptionController;
@@ -19,7 +24,17 @@ use App\Http\Controllers\SyncController;
 use App\Http\Controllers\WeeklySummaryController;
 use App\Http\Controllers\WorkoutController;
 use App\Http\Middleware\EnsureBuffAccount;
+use App\NativeComponents\Layouts\AppLayout;
+use App\NativeComponents\NavigationShell;
+use App\NativeComponents\OfflineFoods;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+
+Route::native('/native', NavigationShell::class)
+    ->layout(AppLayout::class);
+Route::post('/native/navigation', NativeNavigationController::class);
+Route::native('/native/offline-foods', OfflineFoods::class)->middleware(EnsureBuffAccount::class);
 
 Route::get('/account/login', [AccountController::class, 'loginPage'])->name('account.login');
 Route::post('/account/login', [AccountController::class, 'login']);
@@ -34,6 +49,9 @@ Route::get('/reset-password', [AccountController::class, 'resetPasswordPage']);
 Route::post('/reset-password', [AccountController::class, 'resetPassword']);
 
 Route::middleware(EnsureBuffAccount::class)->group(function (): void {
+    Route::post('/native/offline-foods/open', OpenOfflineFoodsController::class);
+    Route::get('/dev', DevController::class)->name('dev');
+
     Route::get('/mcp-approve', [McpApprovalController::class, 'show'])->name('mcp.approval.show');
     Route::post('/mcp-approve', [McpApprovalController::class, 'store'])->name('mcp.approval.store');
     Route::get('/mcp-approve/complete', [McpApprovalController::class, 'complete'])->name('mcp.approval.complete');
@@ -47,13 +65,15 @@ Route::middleware(EnsureBuffAccount::class)->group(function (): void {
     Route::post('/onboarding', [OnboardingController::class, 'store']);
 
     Route::get('/', DashboardController::class);
+    Route::get('/workouts', DashboardController::class)->name('workouts.index');
     Route::get('/weekly', WeeklySummaryController::class);
     Route::get('/macros/{macro}', MacroController::class);
 
-    Route::get('/goals', [GoalController::class, 'edit']);
+    Route::get('/goals', fn (Request $request): RedirectResponse => redirect()->route('settings.goals', $request->query()));
     Route::put('/goals', [GoalController::class, 'update']);
 
     Route::get('/settings', [SettingsController::class, 'edit']);
+    Route::get('/settings/goals', [GoalController::class, 'edit'])->name('settings.goals');
     Route::get('/settings/account', [SettingsController::class, 'account']);
     Route::get('/settings/password', [SettingsController::class, 'password']);
     Route::get('/settings/appearance', [SettingsController::class, 'appearance']);
@@ -67,6 +87,7 @@ Route::middleware(EnsureBuffAccount::class)->group(function (): void {
     Route::delete('/settings/connected-assistants/{connection}', [SettingsController::class, 'revokeConnectedAssistant'])
         ->whereUuid('connection');
     Route::put('/settings/units', [SettingsController::class, 'updateUnits']);
+    Route::put('/settings/goals', [GoalController::class, 'update']);
     Route::put('/settings/eat-back', [SettingsController::class, 'updateEatBack']);
     Route::put('/settings/body-profile', [SettingsController::class, 'updateBodyProfile']);
     Route::put('/settings/meal-reminders', [SettingsController::class, 'updateMealReminders']);
@@ -80,6 +101,9 @@ Route::middleware(EnsureBuffAccount::class)->group(function (): void {
     Route::post('/subscription/checkout-started', [SubscriptionController::class, 'checkoutStarted']);
 
     Route::get('/progress', [ProgressController::class, 'index']);
+    Route::get('/progress/photos', [ProgressPhotoController::class, 'index']);
+    Route::post('/progress/photos', [ProgressPhotoController::class, 'store']);
+    Route::delete('/progress/photos/{photo}', [ProgressPhotoController::class, 'destroy']);
     Route::get('/progress/body-metrics/by-date', [ProgressController::class, 'byDate']);
     Route::post('/progress/body-metrics', [ProgressController::class, 'store']);
     Route::delete('/progress/body-metrics/{bodyMetric}', [ProgressController::class, 'destroy']);
@@ -90,6 +114,8 @@ Route::middleware(EnsureBuffAccount::class)->group(function (): void {
     Route::delete('/progress/body-metrics/{bodyMetric}/photos/{photo}', [BodyMetricPhotoController::class, 'destroy']);
 
     Route::get('/add', [MealController::class, 'create']);
+    Route::post('/meals/quick-log', [QuickLogController::class, 'store'])->name('meals.quick-log');
+    Route::delete('/meals/quick-log/{token}', [QuickLogController::class, 'destroy'])->whereUuid('token')->name('meals.quick-log.undo');
     Route::post('/barcode/lookup', [MealController::class, 'lookupBarcode']);
     Route::get('/food-products/search', [MealController::class, 'searchFoodProducts']);
     Route::post('/meals/custom', [MealController::class, 'storeCustom']);

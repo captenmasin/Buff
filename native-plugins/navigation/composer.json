@@ -1,0 +1,26 @@
+{
+    "name": "buff/navigation",
+    "description": "Native navigation presentations for Buff.",
+    "type": "nativephp-plugin",
+    "version": "1.0.0",
+    "license": "MIT",
+    "require": {
+        "php": "^8.5",
+        "nativephp/mobile": "^4.9"
+    },
+    "autoload": {
+        "psr-4": {
+            "Buff\\Navigation\\": "src/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Buff\\Navigation\\NavigationServiceProvider"
+            ]
+        },
+        "nativephp": {
+            "manifest": "nativephp.json"
+        }
+    }
+}

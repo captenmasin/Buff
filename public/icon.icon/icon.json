@@ -1,9 +1,13 @@
 {
+  "features" : [
+    "specular-location"
+  ],
   "fill" : {
     "automatic-gradient" : "srgb:0.71373,1.00000,0.31765,1.00000"
   },
   "groups" : [
     {
+      "blur-material" : 0.5,
       "layers" : [
         {
           "blend-mode-specializations" : [
@@ -26,15 +30,30 @@
               }
             }
           ],
-          "glass" : true,
+          "glass-specializations" : [
+            {
+              "value" : true
+            },
+            {
+              "idiom" : "square",
+              "value" : true
+            }
+          ],
           "image-name" : "Vector.svg",
           "name" : "Vector"
         }
       ],
+      "lighting" : "individual",
+      "refractivity" : {
+        "depth" : 0,
+        "enabled" : false,
+        "strength" : 0.5
+      },
       "shadow" : {
-        "kind" : "neutral",
+        "kind" : "none",
         "opacity" : 0.5
       },
+      "specular" : "outside",
       "translucency" : {
         "enabled" : true,
         "value" : 0.5

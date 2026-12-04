@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { Barcode, Utensils } from '@lucide/vue';
+import {PhBarcode as Barcode, PhPencilSimple as Pencil, PhForkKnife as Utensils} from '@phosphor-icons/vue';
 import { computed, ref, watch } from 'vue';
 import { cn } from '../lib/utils';
 
 const props = withDefaults(defineProps<{
     src?: string | null;
-    icon?: 'utensils' | 'barcode';
+    icon?: 'utensils' | 'barcode' | 'custom';
     class?: string;
     iconSize?: number;
+    loading?: 'eager' | 'lazy';
 }>(), {
     src: null,
     icon: 'utensils',
@@ -31,6 +32,7 @@ const showImage = computed(() => Boolean(props.src) && !failed.value);
         <img
             v-if="showImage"
             :src="src ?? ''"
+            :loading="loading"
             alt=""
             :class="cn('col-start-1 row-start-1 rounded-xl object-cover', props.class, loaded ? '' : 'opacity-0')"
             @load="loaded = true"
@@ -40,8 +42,9 @@ const showImage = computed(() => Boolean(props.src) && !failed.value);
             v-if="!showImage || !loaded"
             :class="cn('col-start-1 row-start-1 grid place-items-center rounded-xl bg-muted text-muted-foreground', props.class)"
         >
-            <Utensils v-if="icon === 'utensils'" :size="iconSize" />
-            <Barcode v-else :size="iconSize" />
+            <Pencil v-if="icon === 'custom'" :size="iconSize" aria-hidden="true" />
+            <Utensils v-else-if="icon === 'utensils'" :size="iconSize" aria-hidden="true" />
+            <Barcode v-else :size="iconSize" aria-hidden="true" />
         </span>
     </span>
 </template>

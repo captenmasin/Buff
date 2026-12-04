@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import axios from 'axios';
-import { computed, onUnmounted, ref } from 'vue';
+import {toast} from '@yusufceng1z/ding-vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue';
 import { useForm } from '@inertiajs/vue3';
-import { Pencil, Plus, Search, Trash2, UtensilsCrossed } from '@lucide/vue';
-import {foodSearchUrl, responseErrorMessage} from '../foodRequests';
-import Card from './Card.vue';
+import {PhPencilSimple as Pencil, PhPlus as Plus, PhTrash as Trash2, PhForkKnife as UtensilsCrossed} from '@phosphor-icons/vue';
+import {recipeItemFromSearchResult, type FoodSearchResult, type RecipeItem, type RecipeSummary as Recipe} from '../foodLogging';
+import {portionNutrition} from '../quickLog';
+import FoodSearchPanel from './Add/FoodSearchPanel.vue';
+import MacroSummary from './Add/MacroSummary.vue';
 import ConfirmSheet from './ConfirmSheet.vue';
 import MealTypePicker from './Add/MealTypePicker.vue';
 import Button from './ui/button/Button.vue';
 import Input from './ui/input/Input.vue';
+import {NumberField, NumberFieldDecrement, NumberFieldIncrement, NumberFieldInput} from './ui/number-field';
 import Select from './ui/select/Select.vue';
 import SelectContent from './ui/select/SelectContent.vue';
 import SelectItem from './ui/select/SelectItem.vue';
@@ -17,64 +20,41 @@ import SelectValue from './ui/select/SelectValue.vue';
 
 type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snacks';
 
-interface RecipeItem {
-    name: string;
-    food_product_id: string | null;
-    portion_quantity: number;
-    portion_unit: 'g' | 'ml';
-    calories: number;
-    protein_g: number;
-    carbs_g: number;
-    fat_g: number;
-}
-
-interface Recipe {
-    id: string;
-    name: string;
-    servings: number;
-    calories: number;
-    protein_g: number;
-    carbs_g: number;
-    fat_g: number;
-    items: RecipeItem[];
-}
-
-interface FoodProduct {
-    id: string;
-    name: string;
-    brand?: string | null;
-    calories_per_100: number;
-    protein_per_100: number;
-    carbs_per_100: number;
-    fat_per_100: number;
-    nutrition_unit?: string | null;
-}
-
 const props = withDefaults(defineProps<{
     date: string;
     mealTypes: MealType[];
     recipes: Recipe[];
     meal?: MealType | null;
+    embedded?: boolean;
 }>(), {
     meal: null,
+    embedded: false,
 });
+const emit = defineEmits<{busy: [busy: boolean]; changed: []; saved: []; title: [title: string]}>();
 
 const creating = ref(false);
 const editingRecipe = ref<Recipe | null>(null);
 const selectedRecipe = ref<Recipe | null>(null);
+const title = computed(() => creating.value ? (editingRecipe.value ? 'Edit recipe' : 'New recipe') : selectedRecipe.value ? 'Log recipe' : 'Recipes');
+watch(title, title => emit('title', title), {immediate: true});
+const customIngredientId = useId();
+const customIngredientOpen = ref(false);
+const ingredientTrigger = ref<HTMLButtonElement | null>(null);
+const ingredientsList = ref<HTMLElement | null>(null);
+const recipeNameId = useId();
+const recipeServingsId = useId();
+const logServingsId = useId();
 const transitionDirection = ref<'forward' | 'back'>('forward');
 const pendingRecipeDelete = ref<Recipe | null>(null);
 const recipeDeleteError = ref('');
-const searchQuery = ref('');
-const searchResults = ref<FoodProduct[]>([]);
-const searchError = ref('');
-const searchLoading = ref(false);
 const customItemError = ref('');
-let searchRequest = 0;
-let searchTimer = 0;
+const editingItemIndex = ref<number | null>(null);
+const ingredientSource = ref<RecipeItem | null>(null);
+const ingredientDetailsOpen = ref(false);
 
 const recipeForm = useForm({
     date: props.date,
+    drawer: props.embedded,
     name: '',
     servings: 1,
     items: [] as RecipeItem[],
@@ -87,7 +67,12 @@ const logForm = useForm({
     servings: 1,
 });
 
+watch(() => recipeForm.processing || logForm.processing, busy => emit('busy', busy), {immediate: true});
+
 const customItem = ref(newCustomItem());
+const ingredientCalories = computed(() => ingredientSource.value
+    ? portionNutrition(ingredientSource.value, Number(customItem.value.portion_quantity)).calories
+    : customCalories());
 
 const recipeTotals = computed(() => recipeForm.items.reduce((totals, item) => ({
     calories: totals.calories + item.calories,
@@ -95,17 +80,6 @@ const recipeTotals = computed(() => recipeForm.items.reduce((totals, item) => ({
     carbs_g: totals.carbs_g + item.carbs_g,
     fat_g: totals.fat_g + item.fat_g,
 }), { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 }));
-
-function macrosFor(caloriesPer100: number, protein: number, carbs: number, fat: number, quantity: number) {
-    const factor = Math.max(quantity, 0) / 100;
-
-    return {
-        calories: Math.round(caloriesPer100 * factor),
-        protein_g: round(protein * factor),
-        carbs_g: round(carbs * factor),
-        fat_g: round(fat * factor),
-    };
-}
 
 function round(value: number): number {
     return Math.round(value * 100) / 100;
@@ -126,22 +100,51 @@ function newCustomItem(): Omit<RecipeItem, 'food_product_id' | 'calories'> {
     };
 }
 
-function resetFoodSearch(): void {
-    window.clearTimeout(searchTimer);
-    searchTimer = 0;
-    searchRequest++;
-    searchQuery.value = '';
-    searchResults.value = [];
-    searchError.value = '';
-    searchLoading.value = false;
-}
-
 function resetRecipeEditor(): void {
     recipeForm.resetAndClearErrors();
     editingRecipe.value = null;
+    resetIngredientEditor();
+}
+
+function resetIngredientEditor(): void {
     customItem.value = newCustomItem();
     customItemError.value = '';
-    resetFoodSearch();
+    customIngredientOpen.value = false;
+    editingItemIndex.value = null;
+    ingredientSource.value = null;
+    ingredientDetailsOpen.value = false;
+}
+
+function enterManualIngredient(): void {
+    ingredientSource.value = null;
+    customItem.value = newCustomItem();
+    customItemError.value = '';
+    ingredientDetailsOpen.value = true;
+}
+
+function setIngredientDraft(item: RecipeItem): void {
+    ingredientSource.value = {...item};
+    const {name, portion_quantity, portion_unit, protein_g, carbs_g, fat_g} = item;
+    customItem.value = {name, portion_quantity, portion_unit, protein_g, carbs_g, fat_g};
+    customItemError.value = '';
+    ingredientDetailsOpen.value = true;
+    customIngredientOpen.value = true;
+}
+
+function selectIngredient(result: FoodSearchResult): void {
+    const item = recipeItemFromSearchResult(result);
+    if (item) setIngredientDraft(item);
+}
+
+function editItem(index: number): void {
+    editingItemIndex.value = index;
+    setIngredientDraft(recipeForm.items[index]);
+}
+
+function updateIngredientQuantity(): void {
+    if (!ingredientSource.value || !Number.isFinite(customItem.value.portion_quantity)) return;
+    const {protein_g, carbs_g, fat_g} = portionNutrition(ingredientSource.value, customItem.value.portion_quantity);
+    Object.assign(customItem.value, {protein_g, carbs_g, fat_g});
 }
 
 function startCreate(): void {
@@ -167,7 +170,7 @@ function startLog(recipe: Recipe): void {
     selectedRecipe.value = recipe;
     creating.value = false;
     logForm.recipe_id = recipe.id;
-    logForm.servings = recipe.servings;
+    logForm.servings = 1;
     logForm.meal_type = props.meal || smartMealType();
     logForm.clearErrors();
 }
@@ -179,6 +182,35 @@ function returnToRecipes(): void {
     logForm.clearErrors();
     resetRecipeEditor();
 }
+
+function back(): boolean {
+    if (recipeForm.processing || logForm.processing) return true;
+    if (!creating.value && !selectedRecipe.value) return false;
+    returnToRecipes();
+    return true;
+}
+
+function handleStandaloneBack(event: Event): void {
+    if (props.embedded || event.defaultPrevented || document.querySelector('[data-app-sheet][data-state="open"]')) return;
+    if (back()) event.preventDefault();
+}
+
+onMounted(() => window.addEventListener('buff:android-back', handleStandaloneBack));
+onUnmounted(() => window.removeEventListener('buff:android-back', handleStandaloneBack));
+
+defineExpose({back});
+
+const loggedMacros = computed(() => {
+    const recipe = selectedRecipe.value;
+    const factor = recipe && Number.isFinite(logForm.servings) ? logForm.servings / Math.max(recipe.servings, 0.1) : 0;
+
+    return {
+        calories: Math.round((recipe?.calories ?? 0) * factor),
+        protein_g: round((recipe?.protein_g ?? 0) * factor),
+        carbs_g: round((recipe?.carbs_g ?? 0) * factor),
+        fat_g: round((recipe?.fat_g ?? 0) * factor),
+    };
+});
 
 function smartMealType(): MealType {
     const hour = new Date().getHours();
@@ -221,33 +253,35 @@ function addCustomItem(): void {
         return;
     }
 
-    recipeForm.items.push({
+    const item: RecipeItem = {
         name,
-        food_product_id: null,
+        food_product_id: ingredientSource.value?.food_product_id ?? null,
         portion_quantity: portionQuantity,
         portion_unit: customItem.value.portion_unit,
-        calories: customCalories(),
+        calories: ingredientCalories.value,
         protein_g: macroValues[0],
         carbs_g: macroValues[1],
         fat_g: macroValues[2],
+    };
+    const editedIndex = editingItemIndex.value;
+    if (editedIndex === null) recipeForm.items.push(item);
+    else recipeForm.items.splice(editedIndex, 1, item);
+    ingredientTrigger.value?.focus({preventScroll: true});
+    resetIngredientEditor();
+    recipeForm.clearErrors('items');
+    toast.success(`${name} ${editedIndex === null ? 'added' : 'updated'}.`);
+    void nextTick(() => {
+        const item = editedIndex === null ? ingredientsList.value?.lastElementChild : ingredientsList.value?.children.item(editedIndex);
+        if (!item) return;
+        const reducedMotion = document.documentElement.hasAttribute('data-reduce-motion') || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        item.scrollIntoView({block: 'nearest', behavior: reducedMotion ? 'instant' : 'smooth'});
     });
-    customItem.value = newCustomItem();
-}
-
-function addProduct(product: FoodProduct): void {
-    const unit = product.nutrition_unit === 'ml' ? 'ml' : 'g';
-    recipeForm.items.push({
-        name: product.name,
-        food_product_id: product.id,
-        portion_quantity: 100,
-        portion_unit: unit,
-        ...macrosFor(product.calories_per_100, product.protein_per_100, product.carbs_per_100, product.fat_per_100, 100),
-    });
-    resetFoodSearch();
 }
 
 function removeItem(index: number): void {
     recipeForm.items.splice(index, 1);
+    if (editingItemIndex.value === index) resetIngredientEditor();
+    else if (editingItemIndex.value !== null && editingItemIndex.value > index) editingItemIndex.value--;
 }
 
 function recipeItemErrors(index: number): string[] {
@@ -258,73 +292,34 @@ function recipeItemErrors(index: number): string[] {
         .map(([, error]) => error);
 }
 
-function queueFoodSearch(): void {
-    window.clearTimeout(searchTimer);
-
-    const query = searchQuery.value.trim();
-    const request = ++searchRequest;
-
-    searchError.value = '';
-
-    if (query.length < 2) {
-        searchResults.value = [];
-        searchLoading.value = false;
-
-        return;
-    }
-
-    searchLoading.value = true;
-    searchTimer = window.setTimeout(() => void searchFoods(query, request), 250);
-}
-
-function retryFoodSearch(): void {
-    window.clearTimeout(searchTimer);
-
-    const query = searchQuery.value.trim();
-    const request = ++searchRequest;
-
-    void searchFoods(query, request);
-}
-
-async function searchFoods(query: string, request: number): Promise<void> {
-    searchError.value = '';
-
-    if (query.length < 2) {
-        searchResults.value = [];
-        searchLoading.value = false;
-
-        return;
-    }
-
-    searchLoading.value = true;
-
-    try {
-        const {data} = await axios.get(foodSearchUrl(query, navigator.language));
-
-        if (request === searchRequest) {
-            searchResults.value = (data.products || []).filter((result: { type?: string }) => result.type !== 'previous_meal');
-        }
-    } catch (error) {
-        if (request === searchRequest) {
-            searchResults.value = [];
-            searchError.value = responseErrorMessage(error, 'q', 'Food search is unavailable. Check your connection and try again.');
-        }
-    } finally {
-        if (request === searchRequest) {
-            searchLoading.value = false;
-        }
-    }
-}
-
-onUnmounted(() => {
-    window.clearTimeout(searchTimer);
-    searchRequest++;
-});
-
 function saveRecipe(): void {
+    if (recipeForm.processing) return;
+    recipeForm.clearErrors();
+    if (!recipeForm.name.trim()) {
+        recipeForm.setError('name', 'Enter a recipe name.');
+    } else if (recipeForm.name.trim().length > 120) {
+        recipeForm.setError('name', 'Recipe names must be 120 characters or fewer.');
+    }
+    if (!Number.isFinite(recipeForm.servings) || recipeForm.servings < 0.1 || recipeForm.servings > 100) {
+        recipeForm.setError('servings', 'Servings must be between 0.1 and 100.');
+    }
+    if (!recipeForm.items.length) {
+        recipeForm.setError('items', 'Add at least one ingredient.');
+    }
+    const message = Object.values(recipeForm.errors)[0];
+    if (message) {
+        return;
+    }
+    if (customItem.value.name.trim() || editingItemIndex.value !== null) {
+        recipeForm.setError('items', editingItemIndex.value === null ? 'Add the ingredient you are entering before saving the recipe.' : 'Update or cancel the ingredient you are editing before saving the recipe.');
+        return;
+    }
     const options = {
         preserveScroll: true,
-        onSuccess: returnToRecipes,
+        onSuccess: () => {
+            returnToRecipes();
+            emit('changed');
+        },
     };
 
     if (editingRecipe.value) {
@@ -337,7 +332,21 @@ function saveRecipe(): void {
 }
 
 function logRecipe(): void {
-    logForm.post('/meals/recipe');
+    if (logForm.processing) return;
+    logForm.clearErrors();
+    if (!Number.isFinite(logForm.servings) || logForm.servings < 0.1 || logForm.servings > 100) {
+        logForm.setError('servings', 'Servings must be between 0.1 and 100.');
+    }
+    if (!props.mealTypes.includes(logForm.meal_type)) {
+        logForm.setError('meal_type', 'Choose a meal.');
+    }
+    const message = Object.values(logForm.errors)[0];
+    if (message) {
+        return;
+    }
+    logForm.post('/meals/recipe', {
+        onSuccess: () => emit('saved'),
+    });
 }
 
 function requestRecipeDelete(recipe: Recipe): void {
@@ -364,6 +373,7 @@ function confirmRecipeDelete(): void {
         preserveScroll: true,
         onSuccess: () => {
             pendingRecipeDelete.value = null;
+            emit('changed');
         },
         onError: () => {
             recipeDeleteError.value = 'Couldn’t delete this recipe. Try again.';
@@ -378,7 +388,7 @@ function confirmRecipeDelete(): void {
 </script>
 
 <template>
-    <div class="space-y-4">
+    <div :class="embedded ? 'flex min-h-0 flex-1 flex-col' : 'space-y-4'">
         <Transition
             mode="out-in"
             enter-active-class="transition-[opacity,transform] duration-200 ease-out motion-reduce:duration-150 motion-reduce:transition-opacity"
@@ -392,24 +402,20 @@ function confirmRecipeDelete(): void {
                 ? '-translate-x-3 opacity-0 motion-reduce:translate-x-0'
                 : 'translate-x-3 opacity-0 motion-reduce:translate-x-0'"
         >
-        <Card v-if="creating" key="create" data-motion-transform>
-            <div class="flex items-center gap-2">
-                <UtensilsCrossed :size="21" class="text-food" />
-                <h2 class="card-title">{{ editingRecipe ? 'Edit recipe' : 'New recipe' }}</h2>
-            </div>
-            <form class="mt-4 space-y-3" @submit.prevent="saveRecipe">
-                <label class="block">
-                    <span class="field-label">Name</span>
-                    <Input v-model="recipeForm.name" class="mt-1" />
-                    <span v-if="recipeForm.errors.name" class="mt-1 block text-sm text-destructive">{{ recipeForm.errors.name }}</span>
-                </label>
-                <label class="block">
-                    <span class="field-label">Servings</span>
-                    <Input v-model.number="recipeForm.servings" type="number" min="0.1" step="0.1" class="mt-1" />
-                    <span v-if="recipeForm.errors.servings" class="mt-1 block text-sm text-destructive" role="alert">{{ recipeForm.errors.servings }}</span>
-                </label>
+        <form v-if="creating" key="create" class="flex min-h-0 flex-col" :class="embedded ? 'flex-1 overflow-y-auto overscroll-contain pb-(--drawer-bottom-padding)' : ''" data-motion-transform novalidate @submit.prevent="saveRecipe" v-form-feedback="recipeForm">
+            <div class="shrink-0 space-y-4">
+                <div>
+                    <label :for="recipeNameId" class="field-label">Name</label>
+                    <Input :id="recipeNameId" v-model="recipeForm.name" required class="mt-1" :aria-invalid="Boolean(recipeForm.errors.name)" :aria-describedby="recipeForm.errors.name ? `${recipeNameId}-error` : undefined" @update:model-value="recipeForm.clearErrors('name')" name="name" />
+                    <span v-if="recipeForm.errors.name" :id="`${recipeNameId}-error`" class="mt-1 block text-sm text-destructive">{{ recipeForm.errors.name }}</span>
+                </div>
+                <div>
+                    <label :for="recipeServingsId" class="field-label">Servings</label>
+                    <Input :id="recipeServingsId" v-model.number="recipeForm.servings" type="number" inputmode="decimal" min="0.1" max="100" step="any" required class="mt-1" :aria-invalid="Boolean(recipeForm.errors.servings)" :aria-describedby="recipeForm.errors.servings ? `${recipeServingsId}-error` : undefined" @update:model-value="recipeForm.clearErrors('servings')" name="servings" />
+                    <span v-if="recipeForm.errors.servings" :id="`${recipeServingsId}-error`" class="mt-1 block text-sm text-destructive">{{ recipeForm.errors.servings }}</span>
+                </div>
 
-                <div v-if="recipeForm.items.length" class="divide-y divide-border/60 rounded-xl bg-muted/60 px-3">
+                <div v-if="recipeForm.items.length" ref="ingredientsList" class="rounded-xl bg-muted/60 px-3" aria-label="Ingredients">
                     <div v-for="(item, index) in recipeForm.items" :key="`${item.name}-${index}`" class="flex items-center gap-3 py-3">
                         <div class="min-w-0 flex-1">
                             <p class="truncate font-medium">{{ item.name }}</p>
@@ -418,127 +424,142 @@ function confirmRecipeDelete(): void {
                                 <p v-for="error in recipeItemErrors(index)" :key="`${index}-${error}`">{{ error }}</p>
                             </div>
                         </div>
-                        <Button type="button" variant="ghost" size="icon" aria-label="Remove ingredient" @click="removeItem(index)">
+                        <Button type="button" variant="ghost" size="icon" :aria-label="`Edit ${item.name} ingredient`" @click="editItem(index)">
+                            <Pencil :size="16" />
+                        </Button>
+                        <Button type="button" variant="ghost" size="icon" :aria-label="`Remove ${item.name} ingredient`" @click="removeItem(index)">
                             <Trash2 :size="16" />
                         </Button>
                     </div>
                 </div>
                 <span v-if="recipeForm.errors.items" class="block text-sm text-destructive">{{ recipeForm.errors.items }}</span>
 
-                <label class="block">
-                    <span class="field-label">Add food</span>
-                    <div class="relative mt-1">
-                        <Search :size="16" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                        <Input v-model="searchQuery" class="pl-9" placeholder="Search foods" @input="queueFoodSearch" />
-                    </div>
-                </label>
-                <div v-if="searchResults.length" class="grid gap-2">
-                    <Button
-                        v-for="product in searchResults"
-                        :key="product.id"
-                        type="button"
-                        variant="surface"
-                        class="h-auto w-full min-w-0 justify-start overflow-hidden p-3 text-left"
-                        @click="addProduct(product)"
-                    >
-                        <span class="min-w-0 flex-1 overflow-hidden">
-                            <span class="block truncate font-semibold">{{ product.name }}</span>
-                            <span class="block truncate text-sm text-muted-foreground">{{ product.calories_per_100 }} kcal / 100{{ product.nutrition_unit || 'g' }}</span>
+                <div class="t-acc" :data-open="customIngredientOpen">
+                    <button ref="ingredientTrigger" type="button" class="t-acc-head flex min-h-12 w-full items-center justify-between gap-2 text-left text-sm font-medium" :aria-expanded="customIngredientOpen" :aria-controls="customIngredientId" @click="customIngredientOpen = !customIngredientOpen">
+                        {{ editingItemIndex === null ? 'Add ingredient' : 'Edit ingredient' }}
+                        <span class="t-acc-chevron text-muted-foreground" aria-hidden="true">
+                            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1"><path d="M4 6.5L8 10.5L12 6.5" /></svg>
                         </span>
-                    </Button>
-                </div>
-                <p v-else-if="searchLoading" class="text-sm text-muted-foreground">Searching…</p>
-                <div v-else-if="searchError" class="rounded-xl bg-danger-soft p-3 text-sm text-danger-soft-foreground" role="alert">
-                    <p>{{ searchError }}</p>
-                    <Button type="button" variant="ghost" class="mt-2" @click="retryFoodSearch">Retry</Button>
-                </div>
-                <p v-else-if="searchQuery.trim().length === 1" class="text-sm text-muted-foreground">Enter one more character to search.</p>
-
-                <div class="rounded-xl bg-muted/60 p-3">
-                    <p class="field-label">Custom ingredient</p>
-                    <div class="mt-2 grid gap-2">
-                        <Input v-model="customItem.name" placeholder="Name" />
-                        <div class="grid grid-cols-[minmax(0,1fr)_4.5rem] gap-2">
-                            <Input v-model.number="customItem.portion_quantity" type="number" min="0.1" step="0.1" />
-                            <Select v-model="customItem.portion_unit">
-                                <SelectTrigger class="px-2"><SelectValue /></SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="g">g</SelectItem>
-                                    <SelectItem value="ml">ml</SelectItem>
-                                </SelectContent>
-                            </Select>
+                    </button>
+                    <div :id="customIngredientId" class="t-acc-panel" :inert="!customIngredientOpen" :aria-hidden="!customIngredientOpen">
+                        <div class="t-acc-panel-inner">
+                            <FoodSearchPanel v-if="!ingredientDetailsOpen" :date="date" chooser inside-form ingredients-only @select="selectIngredient" @custom="enterManualIngredient">
+                                <template #footer="{query}">
+                                    <Button v-if="!query" type="button" variant="surface" class="w-full" @click="enterManualIngredient">Enter ingredient manually</Button>
+                                </template>
+                            </FoodSearchPanel>
+                            <div v-else class="grid gap-3 pt-2">
+                                <div>
+                                    <label :for="`${customIngredientId}-name`" class="field-label">Ingredient name</label>
+                                    <Input :id="`${customIngredientId}-name`" v-model="customItem.name" class="mt-1" />
+                                </div>
+                                <div>
+                                    <label :for="`${customIngredientId}-amount`" class="field-label">Amount</label>
+                                    <div class="mt-1 flex rounded-lg border border-input bg-card">
+                                        <Input :id="`${customIngredientId}-amount`" v-model.number="customItem.portion_quantity" type="number" inputmode="decimal" min="0.1" step="0.1" class="rounded-r-none border-0 bg-transparent text-right font-semibold" @update:model-value="updateIngredientQuantity" />
+                                        <label :for="`${customIngredientId}-unit`" class="sr-only">Unit</label>
+                                        <Select v-model="customItem.portion_unit" :disabled="Boolean(ingredientSource?.food_product_id)" class="w-24 shrink-0">
+                                            <SelectTrigger :id="`${customIngredientId}-unit`" class="rounded-l-none border-y-0 border-r-0 bg-transparent px-3 font-semibold"><SelectValue /></SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="g">g</SelectItem>
+                                                <SelectItem value="ml">ml</SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                </div>
+                                <template v-if="ingredientSource?.food_product_id">
+                                    <MacroSummary :macros="{...customItem, calories: ingredientCalories}" />
+                                    <Button type="button" variant="surface" class="w-full" @click="ingredientSource = null">Edit nutrition manually</Button>
+                                </template>
+                                <div v-else class="grid grid-cols-3 gap-2">
+                                    <label :for="`${customIngredientId}-protein`" class="min-w-0">
+                                        <span class="field-label">Protein (g)</span>
+                                        <Input :id="`${customIngredientId}-protein`" v-model.number="customItem.protein_g" type="number" inputmode="decimal" min="0" step="0.1" class="mt-1" @update:model-value="ingredientSource = null" />
+                                    </label>
+                                    <label :for="`${customIngredientId}-carbs`" class="min-w-0">
+                                        <span class="field-label">Carbs (g)</span>
+                                        <Input :id="`${customIngredientId}-carbs`" v-model.number="customItem.carbs_g" type="number" inputmode="decimal" min="0" step="0.1" class="mt-1" @update:model-value="ingredientSource = null" />
+                                    </label>
+                                    <label :for="`${customIngredientId}-fat`" class="min-w-0">
+                                        <span class="field-label">Fat (g)</span>
+                                        <Input :id="`${customIngredientId}-fat`" v-model.number="customItem.fat_g" type="number" inputmode="decimal" min="0" step="0.1" class="mt-1" @update:model-value="ingredientSource = null" />
+                                    </label>
+                                </div>
+                                <p v-if="customItemError" class="text-sm text-destructive" role="alert">{{ customItemError }}</p>
+                                <Button type="button" variant="surface" :disabled="!customItem.name.trim()" @click="addCustomItem">
+                                    <Plus weight="regular" :size="16" />
+                                    {{ editingItemIndex === null ? 'Add to recipe' : 'Update ingredient' }}
+                                </Button>
+                            </div>
+                            <Button v-if="editingItemIndex !== null || ingredientDetailsOpen" type="button" variant="surface" class="mt-2 w-full" @click="resetIngredientEditor">Cancel ingredient</Button>
                         </div>
-                        <div class="grid grid-cols-3 gap-2">
-                            <Input v-model.number="customItem.protein_g" type="number" min="0" step="0.1" placeholder="P" />
-                            <Input v-model.number="customItem.carbs_g" type="number" min="0" step="0.1" placeholder="C" />
-                            <Input v-model.number="customItem.fat_g" type="number" min="0" step="0.1" placeholder="F" />
-                        </div>
-                        <p v-if="customItemError" class="text-sm text-destructive" role="alert">{{ customItemError }}</p>
-                        <Button type="button" variant="surface" :disabled="!customItem.name.trim()" @click="addCustomItem">
-                            <Plus :size="16" />
-                            Add ingredient
-                        </Button>
                     </div>
                 </div>
+            </div>
 
-                <p class="text-sm text-muted-foreground">{{ recipeTotals.calories }} kcal · P {{ recipeTotals.protein_g }}g · C {{ recipeTotals.carbs_g }}g · F {{ recipeTotals.fat_g }}g</p>
+            <footer class="mt-auto shrink-0 space-y-3 pt-4">
+                <div v-if="recipeForm.items.length" class="space-y-2">
+                    <p class="text-sm font-medium">Recipe total</p>
+                    <MacroSummary :macros="recipeTotals" />
+                </div>
                 <div class="grid grid-cols-2 gap-2">
                     <Button type="button" variant="surface" @click="returnToRecipes">Cancel</Button>
-                    <Button :disabled="recipeForm.items.length === 0" :loading="recipeForm.processing" :loading-label="editingRecipe ? 'Updating recipe…' : 'Saving recipe…'">
+                    <Button type="submit" :loading="recipeForm.processing" :loading-label="editingRecipe ? 'Updating recipe…' : 'Saving recipe…'">
                         {{ editingRecipe ? 'Update recipe' : 'Save recipe' }}
                     </Button>
                 </div>
-            </form>
-        </Card>
+            </footer>
+        </form>
 
-        <Card v-else-if="selectedRecipe" key="log" data-motion-transform>
-            <div class="flex items-center gap-2">
-                <UtensilsCrossed :size="21" class="text-food" />
-                <h2 class="card-title">{{ selectedRecipe.name }}</h2>
-            </div>
-            <p class="mt-1 text-sm text-muted-foreground">{{ selectedRecipe.calories }} kcal per {{ selectedRecipe.servings }} serving{{ selectedRecipe.servings === 1 ? '' : 's' }}</p>
-            <form class="mt-4 space-y-3" @submit.prevent="logRecipe">
-                <MealTypePicker v-model="logForm.meal_type" :meal-types="mealTypes" />
-                <span v-if="logForm.errors.meal_type" class="block text-sm text-destructive" role="alert">{{ logForm.errors.meal_type }}</span>
-                <label class="block">
-                    <span class="field-label">Servings</span>
-                    <Input v-model.number="logForm.servings" type="number" min="0.1" max="100" step="0.1" required class="mt-1"
-                        @invalid.prevent="logForm.setError('servings', ($event.target as HTMLInputElement).validationMessage)"
+        <form v-else-if="selectedRecipe" key="log" class="flex min-h-0 flex-col" :class="embedded ? 'flex-1 overflow-y-auto overscroll-contain pb-(--drawer-bottom-padding)' : ''" data-motion-transform novalidate @submit.prevent="logRecipe" v-form-feedback="logForm">
+            <div class="shrink-0 space-y-5">
+                <div>
+                    <h3 class="text-xl font-semibold wrap-anywhere">{{ selectedRecipe.name }}</h3>
+                    <p class="mt-1 text-sm text-muted-foreground">Makes {{ selectedRecipe.servings }} serving{{ selectedRecipe.servings === 1 ? '' : 's' }}</p>
+                </div>
+                <div>
+                    <label :for="logServingsId" class="field-label">Servings</label>
+                    <NumberField
+                        v-model="logForm.servings"
+                        name="servings"
+                        required
+                        :min="0.1"
+                        :max="100"
+                        :step="1"
+                        :step-snapping="false"
+                        :format-options="{maximumFractionDigits: 2}"
+                        :focus-on-change="false"
+                        disable-wheel-change
+                        class="mt-1"
                         @update:model-value="logForm.clearErrors('servings')"
-                    />
-                    <span v-if="logForm.errors.servings" class="mt-1 block text-sm text-destructive" role="alert">{{ logForm.errors.servings }}</span>
-                </label>
-                <div class="grid grid-cols-2 gap-2">
-                    <Button type="button" variant="surface" @click="returnToRecipes">Back</Button>
-                    <Button :loading="logForm.processing" loading-label="Logging recipe…">Log recipe</Button>
+                    >
+                        <div class="relative rounded-lg border border-input bg-card">
+                            <NumberFieldDecrement class="size-12" aria-label="Decrease servings" />
+                            <NumberFieldInput :id="logServingsId" class="h-12 border-0 bg-transparent px-12 text-base font-semibold dark:bg-transparent" :aria-invalid="Boolean(logForm.errors.servings)" :aria-describedby="logForm.errors.servings ? `${logServingsId}-error` : undefined" />
+                            <NumberFieldIncrement class="size-12" aria-label="Increase servings" />
+                        </div>
+                    </NumberField>
+                    <span v-if="logForm.errors.servings" :id="`${logServingsId}-error`" class="mt-1 block text-sm text-destructive">{{ logForm.errors.servings }}</span>
                 </div>
-            </form>
-        </Card>
-
-        <Card v-else key="list" data-motion-transform>
-            <div class="flex items-start gap-4">
-                <span class="grid size-12 shrink-0 place-items-center rounded-xl bg-food/10 text-food">
-                    <UtensilsCrossed :size="23" />
-                </span>
-                <div class="min-w-0">
-                    <h2 class="card-title">{{ recipes.length ? 'Saved recipes' : 'Save meals you repeat' }}</h2>
-                    <p class="mt-1 text-sm text-muted-foreground">
-                        {{ recipes.length ? 'Choose a recipe to log it.' : 'Group ingredients once, then log the whole meal in a tap.' }}
-                    </p>
+                <div class="space-y-2">
+                    <p class="text-sm font-medium">Nutrition for this amount</p>
+                    <MacroSummary :macros="loggedMacros" />
                 </div>
+                <MealTypePicker v-model="logForm.meal_type" :meal-types="mealTypes" compact @update:model-value="logForm.clearErrors('meal_type')" />
+                <span v-if="logForm.errors.meal_type" class="block text-sm text-destructive">{{ logForm.errors.meal_type }}</span>
             </div>
+            <div class="mt-auto shrink-0 pt-5">
+                <Button type="submit" class="w-full" :loading="logForm.processing" loading-label="Logging recipe…">Log recipe</Button>
+            </div>
+        </form>
 
-            <Button class="mt-5 w-full" @click="startCreate">
-                <Plus :size="19" />
-                {{ recipes.length ? 'New recipe' : 'Create your first recipe' }}
-            </Button>
-
-            <div v-if="recipes.length" class="mt-4 divide-y divide-border/60">
+        <section v-else key="list" class="flex flex-col" :class="embedded ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain pb-(--drawer-bottom-padding)' : ''" data-motion-transform>
+            <div v-if="recipes.length" class="shrink-0">
                 <div v-for="recipe in recipes" :key="recipe.id" class="flex items-center gap-1">
-                    <Button type="button" variant="ghost" class="h-auto min-w-0 flex-1 justify-start overflow-hidden rounded-xl px-3 py-3 text-left" @click="startLog(recipe)">
-                        <span class="min-w-0 flex-1 overflow-hidden">
-                            <span class="block truncate font-semibold">{{ recipe.name }}</span>
-                            <span class="block truncate text-sm text-muted-foreground">{{ recipe.calories }} kcal · {{ recipe.items.length }} ingredient{{ recipe.items.length === 1 ? '' : 's' }}</span>
+                    <Button type="button" variant="ghost" class="h-auto min-w-0 flex-1 justify-start whitespace-normal rounded-xl px-0 py-3 text-left" @click="startLog(recipe)">
+                        <span class="min-w-0 flex-1">
+                            <span class="block break-words font-medium">{{ recipe.name }}</span>
+                            <span class="block text-xs text-muted-foreground">{{ recipe.calories }} kcal · {{ recipe.items.length }} ingredient{{ recipe.items.length === 1 ? '' : 's' }}</span>
                         </span>
                     </Button>
                     <Button type="button" variant="ghost" size="icon" :aria-label="`Edit ${recipe.name}`" @click="startEdit(recipe)">
@@ -549,7 +570,20 @@ function confirmRecipeDelete(): void {
                     </Button>
                 </div>
             </div>
-        </Card>
+            <div v-if="!recipes.length" class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center">
+                <UtensilsCrossed :size="40" class="text-muted-foreground" aria-hidden="true" />
+                <div class="space-y-1">
+                    <h3 class="text-lg font-semibold">No recipes yet</h3>
+                    <p class="max-w-64 text-sm text-muted-foreground">Add ingredients and set the number of servings to save a recipe.</p>
+                </div>
+            </div>
+            <div class="mt-auto shrink-0 pt-4">
+                <Button class="w-full" @click="startCreate">
+                    <Plus weight="regular" :size="19" />
+                    {{ recipes.length ? 'New recipe' : 'Create your first recipe' }}
+                </Button>
+            </div>
+        </section>
         </Transition>
         <ConfirmSheet
             :open="Boolean(pendingRecipeDelete)"

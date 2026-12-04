@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import {stripTypeScriptTypes} from 'node:module';
+import {computed} from 'vue';
 import test from 'node:test';
 import { formatChartTickDate, formatDisplayDate, parseLocalDate } from '../resources/js/dateFormat.ts';
 import { buildBodyFatChartData, buildGoalLine, buildWeightChartData, chartSummary, chartTickFormatter, chartTickValues, chartXDomain, chartYDomain, deltaTone } from '../resources/js/progressChart.ts';
@@ -142,13 +144,11 @@ test('omits the goal series when no target is set', () => {
     assert.equal(rows.every((row) => row.goal === undefined), true);
 });
 
-test('starts the y-axis slightly below the goal when the goal is the lowest value', () => {
+test('scales the y-axis to recorded values rather than a distant goal', () => {
     const [min, max] = chartYDomain([82.4, 83, 84.2], 80);
 
-    assert.equal(max, undefined);
-    assert.ok(min !== undefined);
-    assert.ok(min < 80);
-    assert.ok(min > 0);
+    assert.equal(min, 82.1);
+    assert.equal(max, 84.5);
 });
 
 test('keeps the y-axis below measured values that undershoot the goal', () => {
@@ -158,12 +158,12 @@ test('keeps the y-axis below measured values that undershoot the goal', () => {
     assert.ok(min < 78.5);
 });
 
-test('leaves the y-axis unconstrained when no goal is set', () => {
-    assert.deepEqual(chartYDomain([82.4, 83], null), [undefined, undefined]);
+test('keeps the same reading-based scale without a goal', () => {
+    assert.deepEqual(chartYDomain([82.4, 83], null), [82.2, 83.2]);
 });
 
 test('does not let the y-axis drop below zero', () => {
-    const [min] = chartYDomain([1.2], 1);
+    const [min] = chartYDomain([0.1], 1);
 
     assert.equal(min, 0);
 });
@@ -216,7 +216,7 @@ test('switches weight and body-fat trends with buttons instead of a swipe carous
     assert.doesNotMatch(source, /data-chart-carousel/);
     assert.doesNotMatch(source, /snap-x snap-mandatory/);
     assert.doesNotMatch(source, /touch-pan-x/);
-    assert.match(source, /aria-label="Trend chart"/);
+    assert.match(source, /label="Trend chart"/);
     assert.match(source, /activeChart === 0 \|\| !hasBodyFatChart/);
     assert.match(source, /aria-label="Weight chart"/);
     assert.match(source, /aria-label="Body fat chart"/);
@@ -229,4 +229,50 @@ test('colours a weight change by whether it moves toward the target', () => {
     assert.equal(deltaTone(-0.4, 70, 80), 'text-destructive');
     assert.equal(deltaTone(0.4, 80, 80), 'text-foreground');
     assert.equal(deltaTone(null, 82.4, 80), 'text-foreground');
+});
+
+test('keeps small changes visible even when the weight target is far away', () => {
+    assert.deepEqual(chartYDomain([50.1, 50.4, 50.6], 30), [49.9, 50.8]);
+    assert.deepEqual(chartYDomain([50.1, 50.4, 50.6], 80), [49.9, 50.8]);
+});
+
+test('pads a single reading and leaves an empty chart unconstrained', () => {
+    assert.deepEqual(chartYDomain([20], null), [19.8, 20.2]);
+    assert.deepEqual(chartYDomain([], 15), [undefined, undefined]);
+});
+
+test('plots recorded weigh-ins without the calculated weight trend', () => {
+    const metrics = [{date: '2026-12-01', weight: 80.8, trend: 81.1}, {date: '2026-12-03', weight: 80.5, trend: 80.9}];
+    const rows = buildWeightChartData(metrics, '2026-12-01', '2026-12-03', null);
+
+    assert.deepEqual(rows.map(row => row.weight), [80.8, 80.5]);
+    assert.equal(rows.some(row => 'trend' in row), false);
+    assert.equal(rows.length, 2);
+});
+
+function chartState(goal: number) {
+    const source = readFileSync(new URL('../resources/js/Components/ProgressTrendChart.vue', import.meta.url), 'utf8');
+    const declarations = source.slice(source.indexOf('const seriesValues ='), source.indexOf('const tooltipRoot ='));
+    const props = {
+        data: buildWeightChartData([{date: '2026-12-01', weight: 50.1}, {date: '2026-12-03', weight: 50.6}], '2026-12-01', '2026-12-03', goal),
+        lines: ['weight', 'goal'], dashed: ['goal'], xDomain: chartXDomain('2026-12-01', '2026-12-03'), config: {},
+    };
+
+    return new Function('props', 'computed', 'chartYDomain', 'chartTickValues', 'chartTickFormatter', `
+        ${stripTypeScriptTypes(declarations)}
+        return {yDomain, yTickValues, goalInView, goalLineData, solidKeys};
+    `)(props, computed, chartYDomain, chartTickValues, chartTickFormatter);
+}
+
+test('keeps a distant target out of the plot and draws a target inside the displayed range', () => {
+    const distant = chartState(30);
+    const nearby = chartState(50.3);
+
+    assert.equal(distant.goalInView.value, false);
+    assert.deepEqual(distant.goalLineData.value, []);
+    assert.equal(nearby.goalInView.value, true);
+    assert.equal(nearby.goalLineData.value.length, 2);
+    assert.deepEqual(distant.yDomain.value, nearby.yDomain.value);
+    assert.equal(distant.yTickValues.value.length, 4);
+    assert.deepEqual(distant.solidKeys.value, ['weight']);
 });

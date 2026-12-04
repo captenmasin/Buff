@@ -8,7 +8,9 @@
     "nightwatch": false,
     "packages": [
         "nativephp/mobile",
-        "nativephp/mobile-browser"
+        "nativephp/mobile-browser",
+        "buff/in-app-purchases",
+        "nativephp/mobile-ui"
     ],
     "sail": false,
     "skills": [
@@ -17,8 +19,10 @@
         "testing-best-practices",
         "inertia-vue-development",
         "tailwindcss-development",
+        "nativephp-agent-loop",
         "nativephp-mobile",
         "nativephp-v3-to-v4-upgrade",
-        "nativephp-webview-to-native"
+        "nativephp-webview-to-native",
+        "nativephp-mobile-ui"
     ]
 }

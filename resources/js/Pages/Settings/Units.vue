@@ -45,8 +45,7 @@ watch(
 
         <Card>
             <div class="space-y-3">
-                <div class="flex items-center justify-between gap-3">
-                    <h2 class="card-title">Units</h2>
+                <div v-if="saveStatus !== 'idle'" class="flex items-center justify-end gap-3">
                     <p class="text-sm text-muted-foreground" role="status" aria-live="polite">
                         {{ saveStatus === 'saving' ? 'Saving…' : saveStatus === 'saved' ? 'Saved' : saveStatus === 'error' ? 'Couldn’t save' : '' }}
                     </p>

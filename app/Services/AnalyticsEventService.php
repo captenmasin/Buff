@@ -35,7 +35,7 @@ class AnalyticsEventService
             return;
         }
 
-        defer(fn () => app(BuffSyncService::class)->sync(), 'buff-sync');
+        app(BuffSyncService::class)->deferSync();
     }
 
     public function flush(): void

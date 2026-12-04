@@ -50,11 +50,7 @@ function reminderSaveError(): string | undefined {
 
         <Card>
             <div class="space-y-3">
-                <div class="flex items-start justify-between gap-3">
-                    <div>
-                        <h2 class="card-title">Meal reminders</h2>
-                        <p class="mt-1 text-sm text-muted-foreground">Get a reminder to log each meal.</p>
-                    </div>
+                <div v-if="saveStatus !== 'idle'" class="flex items-start justify-end gap-3">
                     <p class="shrink-0 text-sm text-muted-foreground" role="status" aria-live="polite">
                         {{ saveStatus === 'saving' ? 'Saving…' : saveStatus === 'saved' ? (page.props.flash?.save_status ?? 'Saved') : saveStatus === 'error' ? 'Couldn’t save' : '' }}
                     </p>
@@ -73,7 +69,7 @@ function reminderSaveError(): string | undefined {
                                 v-model="mealReminderForm[meal.id].time"
                                 type="time"
                                 :aria-label="`${meal.label} reminder time`"
-                                class="w-[7.5rem] shrink-0 border-0 bg-transparent px-0 py-1 text-right text-sm tabular-nums shadow-none focus:border-transparent focus:bg-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                                class="w-[7.5rem] shrink-0 border-0 bg-transparent px-0 py-1 text-right text-sm tabular-nums shadow-none focus:bg-transparent"
                                 @change="saveMealReminders"
                             />
                             <Switch

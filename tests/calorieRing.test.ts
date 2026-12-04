@@ -18,14 +18,14 @@ test('stays green when there is no daily target yet', () => {
     assert.equal(calorieRingStrokeClass(500, 0), 'stroke-success');
 });
 
-test('says how many calories are left under the daily target', () => {
-    assert.equal(calorieRemainingLabel(300, 2300), '300 left of 2300');
-    assert.equal(calorieRemainingLabel(0, 2300), '0 left of 2300');
+test('labels the remaining amount at or below the target', () => {
+    assert.equal(calorieRemainingLabel(300, 2300), 'Calories left');
+    assert.equal(calorieRemainingLabel(0, 2300), 'Calories left');
 });
 
-test('says how far over budget calories are instead of a negative left amount', () => {
-    assert.equal(calorieRemainingLabel(-300, 2300), "You're 300 over");
-    assert.equal(calorieRemainingLabel(-1.4, 2300), "You're 1 over");
+test('labels the amount over the target', () => {
+    assert.equal(calorieRemainingLabel(-300, 2300), 'Over target');
+    assert.equal(calorieRemainingLabel(-1.4, 2300), 'Over target');
 });
 
 test('falls back when there is no daily calorie target', () => {
@@ -46,5 +46,13 @@ test('binds the stroke class from the calorie ring helper', () => {
     assert.match(source, /calorieRemainingLabel\(props\.remaining, props\.goal\)/);
     assert.match(source, /:class="strokeClass"/);
     assert.match(source, /\{\{ remainingLabel \}\}/);
+    assert.match(source, /Math\.abs\(Math\.round\(props\.remaining\)\)/);
+    assert.match(source, /\{\{ remainingAmount\.toLocaleString\(\) \}\}/);
     assert.doesNotMatch(source, /\{\{ remaining \}\} left of \{\{ goal \}\}/);
+});
+
+test('uses the soft green theme token for the calorie ring track', () => {
+    const source = readFileSync(new URL('../resources/js/Components/CalorieRing.vue', import.meta.url), 'utf8');
+
+    assert.match(source, /<circle[^>]*class="stroke-success-soft"[^>]*\/>/);
 });

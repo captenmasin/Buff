@@ -10,7 +10,7 @@ import {
 } from '../../appearance';
 import Card from '../../Components/Card.vue';
 import SettingsPageHeader from '../../Components/SettingsPageHeader.vue';
-import Button from '../../Components/ui/button/Button.vue';
+import Tabs from '../../Components/Tabs.vue';
 import Switch from '../../Components/ui/switch/Switch.vue';
 
 const appearance = ref<Appearance>(storedAppearance());
@@ -38,48 +38,19 @@ function updateReducedMotion() {
         <SettingsPageHeader>Appearance</SettingsPageHeader>
 
         <Card class="gap-4">
-            <div>
-                <h2 class="card-title">Theme</h2>
-                <p class="mt-1 text-sm text-muted-foreground">Choose how Buff looks on this device.</p>
-            </div>
-
-            <div class="mt-1 grid grid-cols-3 gap-1 rounded-xl bg-muted p-1 dark:bg-secondary" role="group" aria-label="Appearance">
-                <Button
-                    v-for="option in appearanceOptions"
-                    :key="option.value"
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    class="h-10 w-full"
-                    :class="appearance === option.value
-                        ? 'bg-card text-foreground shadow-sm hover:bg-card'
-                        : 'text-muted-foreground'"
-                    :aria-pressed="appearance === option.value"
-                    @click="selectAppearance(option.value)"
-                >
-                    {{ option.label }}
-                </Button>
-            </div>
+            <Tabs :model-value="appearance" :options="appearanceOptions" label="Appearance" @update:model-value="selectAppearance" />
 
             <div class="border-t border-border/70 pt-4" aria-label="Appearance preview">
-                <div class="flex items-center justify-between gap-3">
-                    <div>
-                        <p class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Preview</p>
-                        <p class="mt-0.5 page-title-compact page-title">Today</p>
-                    </div>
-                    <span class="rounded-full bg-success-soft px-2.5 py-1 text-xs font-semibold text-success-soft-foreground">On track</span>
-                </div>
-
-                <div class="mt-3">
+                <div>
                     <div class="flex items-end justify-between gap-3">
                         <div>
-                            <p class="text-xs font-medium text-muted-foreground">Calories</p>
-                            <p class="mt-0.5 text-xl font-semibold">1,420</p>
+                            <p class="text-xs text-muted-foreground">Calories left</p>
+                            <p class="mt-1 text-3xl font-semibold tracking-tight">1,420 <span class="text-sm font-normal text-muted-foreground">kcal</span></p>
                         </div>
-                        <p class="text-xs font-medium text-muted-foreground">of 2,100 kcal</p>
+                        <p class="text-xs text-muted-foreground">630 logged</p>
                     </div>
-                    <div class="mt-3 h-2 overflow-hidden rounded-full bg-muted">
-                        <div class="h-full w-2/3 rounded-full bg-success transition-[width] duration-500"></div>
+                    <div class="mt-3 h-1 overflow-hidden rounded-full bg-muted">
+                        <div class="h-full w-[30%] rounded-full bg-brand-violet"></div>
                     </div>
                 </div>
             </div>
@@ -90,7 +61,7 @@ function updateReducedMotion() {
                 <label for="reduce-motion" class="min-w-0 flex-1">
                     <span class="card-title block">Reduce motion</span>
                     <span class="mt-1 block text-sm text-muted-foreground">
-                        Limit animations and page transitions. Your device’s accessibility setting is always respected.
+                        Limit movement and page transitions.
                     </span>
                 </label>
                 <Switch

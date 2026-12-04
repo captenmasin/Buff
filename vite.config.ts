@@ -23,6 +23,7 @@ function nativeAssetPlatform(): Plugin {
 }
 
 export default defineConfig({
+    base: process.argv.includes('--mode=android') && process.argv.includes('build') ? '/_assets/build/' : undefined,
     resolve: {
         alias: {
             '@': path.resolve(import.meta.dirname, 'resources/js'),
@@ -45,7 +46,13 @@ export default defineConfig({
                 }),
             ],
         }),
-        vue(),
+        vue({
+            template: {
+                compilerOptions: {
+                    isCustomElement: (tag) => tag === 'search',
+                },
+            },
+        }),
         tailwindcss(),
         nativephpMobile(),
         nativeAssetPlatform(),

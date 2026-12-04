@@ -4,7 +4,6 @@ import axios from 'axios';
 import { computed, onMounted, ref, watch } from 'vue';
 import Card from '../Components/Card.vue';
 import DailyTargetsEditor from '../Components/DailyTargetsEditor.vue';
-import OfflineBanner from '../Components/OfflineBanner.vue';
 import SetupFlow from '../Components/SetupFlow.vue';
 import Button from '../Components/ui/button/Button.vue';
 import Input from '../Components/ui/input/Input.vue';
@@ -230,7 +229,7 @@ const paceOptions = computed(() => {
 
 function optionClasses(selected: boolean): string {
     return selected
-        ? 'border-brand-violet bg-brand-violet/10 ring-1 ring-brand-violet'
+        ? 'border-brand-violet bg-brand-violet/10'
         : 'border-border bg-card hover:bg-muted';
 }
 
@@ -295,9 +294,23 @@ async function loadPlan(): Promise<void> {
 }
 
 async function nextStep(): Promise<void> {
+    if (form.processing || planLoading.value) return;
     if (nextDisabled.value) {
+        const feedback: Record<string, [string, string]> = {
+            age: ['age', 'Age must be between 13 and 120.'],
+            height: ['height_cm', 'Check your height.'],
+            current_weight: ['current_weight_kg', 'Enter a valid current weight.'],
+            goal: ['goal', 'Choose a goal.'],
+            target_weight: ['target_weight_kg', 'Choose a target weight that matches your goal.'],
+            pace: ['weekly_goal_kg', 'Choose a weekly pace.'],
+            body_fat: ['target_body_fat_percent', 'Body fat must be between 1 and 80%.'],
+            plan: ['calories', 'Check your calorie and macro targets.'],
+        };
+        const [field, message] = feedback[currentStep.value];
+        form.setError(field as keyof typeof form.errors, message);
         return;
     }
+    form.clearErrors();
 
     if (currentStep.value === 'plan') {
         form.post('/onboarding', {
@@ -401,13 +414,12 @@ onMounted(() => {
 <template>
     <div>
         <Head title="Set up Buff" />
-        <OfflineBanner />
-
         <SetupFlow
             :phase="phase"
             :progress="progress"
             :next-label="nextLabel"
-            :next-disabled="nextDisabled"
+            :next-disabled="form.processing || planLoading"
+            :form-feedback="form"
             :processing="form.processing"
             :back-disabled="currentStepIndex === 0"
             @back="previousStep"
@@ -430,7 +442,7 @@ onMounted(() => {
                         </header>
                         <label class="block">
                             <span class="field-label">Age</span>
-                            <Input v-model="form.age" type="number" inputmode="numeric" min="13" max="120" autofocus class="mt-2 h-16 rounded-xl px-4 text-lg" :aria-invalid="Boolean(form.errors.age)" @keyup.enter="nextStep" />
+                            <Input v-model="form.age" type="number" inputmode="numeric" min="13" max="120" autofocus class="mt-2 h-16 rounded-xl px-4 text-lg" :aria-invalid="Boolean(form.errors.age)" @keyup.enter="nextStep" name="age" />
                             <span v-if="form.errors.age" class="mt-2 block text-sm text-destructive">{{ form.errors.age }}</span>
                         </label>
                     </template>
@@ -441,7 +453,7 @@ onMounted(() => {
                             <p class="mt-2 text-lg font-medium text-muted-foreground">This changes the energy equation. You can leave it unanswered.</p>
                         </header>
                         <div class="grid gap-3" role="radiogroup" aria-label="Sex used for energy estimate">
-                            <button v-for="option in sexOptions" :key="option.value" type="button" role="radio" class="min-h-16 rounded-xl border px-4 text-left text-lg font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" :class="optionClasses(form.sex === option.value)" :aria-checked="form.sex === option.value" @click="form.sex = option.value">
+                            <button v-for="option in sexOptions" :key="option.value" type="button" role="radio" class="min-h-16 rounded-xl border px-4 text-left text-lg font-semibold transition-colors" :class="optionClasses(form.sex === option.value)" :aria-checked="form.sex === option.value" @click="form.sex = option.value">
                                 {{ option.label }}
                             </button>
                         </div>
@@ -452,23 +464,23 @@ onMounted(() => {
                             <h1 class="page-title">How tall are you?</h1>
                             <p class="mt-2 text-lg font-medium text-muted-foreground">This is optional, but it improves your estimate.</p>
                         </header>
-                        <div class="grid grid-cols-2 gap-2 rounded-xl bg-muted p-1" role="radiogroup" aria-label="Height unit">
-                            <button type="button" role="radio" class="h-11 rounded-lg font-semibold" :class="form.height_unit === 'cm' ? 'bg-card shadow-sm' : 'text-muted-foreground'" :aria-checked="form.height_unit === 'cm'" @click="setHeightUnit('cm')">Centimetres</button>
-                            <button type="button" role="radio" class="h-11 rounded-lg font-semibold" :class="form.height_unit === 'in' ? 'bg-card shadow-sm' : 'text-muted-foreground'" :aria-checked="form.height_unit === 'in'" @click="setHeightUnit('in')">Feet & inches</button>
+                        <div class="grid grid-cols-2 gap-2 rounded-2xl bg-muted p-1" role="radiogroup" aria-label="Height unit">
+                            <button type="button" role="radio" class="h-11 rounded-xl font-medium" :class="form.height_unit === 'cm' ? 'bg-card shadow-sm' : 'text-muted-foreground'" :aria-checked="form.height_unit === 'cm'" @click="setHeightUnit('cm')">Centimetres</button>
+                            <button type="button" role="radio" class="h-11 rounded-xl font-medium" :class="form.height_unit === 'in' ? 'bg-card shadow-sm' : 'text-muted-foreground'" :aria-checked="form.height_unit === 'in'" @click="setHeightUnit('in')">Feet & inches</button>
                         </div>
                         <div v-if="form.height_unit === 'in'" class="grid grid-cols-2 gap-3">
                             <label>
                                 <span class="field-label">Feet</span>
-                                <Input v-model="heightFeet" type="number" inputmode="numeric" min="1" max="8" autofocus class="mt-2 h-16 rounded-xl px-4 text-lg" />
+                                <Input v-model="heightFeet" type="number" inputmode="numeric" min="1" max="8" autofocus class="mt-2 h-16 rounded-xl px-4 text-lg" name="height_cm" />
                             </label>
                             <label>
                                 <span class="field-label">Inches</span>
-                                <Input v-model="heightInches" type="number" inputmode="decimal" min="0" max="11.9" step="0.1" class="mt-2 h-16 rounded-xl px-4 text-lg" @keyup.enter="nextStep" />
+                                <Input v-model="heightInches" type="number" inputmode="decimal" min="0" max="11.9" step="0.1" class="mt-2 h-16 rounded-xl px-4 text-lg" @keyup.enter="nextStep" name="height_cm" />
                             </label>
                         </div>
                         <label v-else class="block">
                             <span class="field-label">Height in centimetres</span>
-                            <Input v-model="heightDisplay" type="number" inputmode="decimal" min="50" max="260" step="0.1" autofocus class="mt-2 h-16 rounded-xl px-4 text-lg" :aria-invalid="Boolean(form.errors.height_cm)" @keyup.enter="nextStep" />
+                            <Input v-model="heightDisplay" type="number" inputmode="decimal" min="50" max="260" step="0.1" autofocus class="mt-2 h-16 rounded-xl px-4 text-lg" :aria-invalid="Boolean(form.errors.height_cm)" @keyup.enter="nextStep" name="height_cm" />
                         </label>
                         <span v-if="form.errors.height_cm" class="block text-sm text-destructive">{{ form.errors.height_cm }}</span>
                     </template>
@@ -478,13 +490,13 @@ onMounted(() => {
                             <h1 class="page-title">What’s your current weight?</h1>
                             <p class="mt-2 text-lg font-medium text-muted-foreground">Buff uses this as the starting point for progress.</p>
                         </header>
-                        <div class="grid grid-cols-2 gap-2 rounded-xl bg-muted p-1" role="radiogroup" aria-label="Weight unit">
-                            <button type="button" role="radio" class="h-11 rounded-lg font-semibold" :class="form.weight_unit === 'kg' ? 'bg-card shadow-sm' : 'text-muted-foreground'" :aria-checked="form.weight_unit === 'kg'" @click="setWeightUnit('kg')">Kilograms</button>
-                            <button type="button" role="radio" class="h-11 rounded-lg font-semibold" :class="form.weight_unit === 'lb' ? 'bg-card shadow-sm' : 'text-muted-foreground'" :aria-checked="form.weight_unit === 'lb'" @click="setWeightUnit('lb')">Pounds</button>
+                        <div class="grid grid-cols-2 gap-2 rounded-2xl bg-muted p-1" role="radiogroup" aria-label="Weight unit">
+                            <button type="button" role="radio" class="h-11 rounded-xl font-medium" :class="form.weight_unit === 'kg' ? 'bg-card shadow-sm' : 'text-muted-foreground'" :aria-checked="form.weight_unit === 'kg'" @click="setWeightUnit('kg')">Kilograms</button>
+                            <button type="button" role="radio" class="h-11 rounded-xl font-medium" :class="form.weight_unit === 'lb' ? 'bg-card shadow-sm' : 'text-muted-foreground'" :aria-checked="form.weight_unit === 'lb'" @click="setWeightUnit('lb')">Pounds</button>
                         </div>
                         <label class="block">
                             <span class="field-label">Current {{ form.weight_unit }}</span>
-                            <Input v-model="currentWeightDisplay" type="number" inputmode="decimal" :min="currentWeightMinimum" :max="weightMaximum" step="0.1" autofocus class="mt-2 h-16 rounded-xl px-4 text-lg" :aria-invalid="Boolean(form.errors.current_weight_kg) || (currentWeightDisplay !== '' && !currentWeightIsValid)" @keyup.enter="nextStep" />
+                            <Input v-model="currentWeightDisplay" type="number" inputmode="decimal" :min="currentWeightMinimum" :max="weightMaximum" step="0.1" autofocus class="mt-2 h-16 rounded-xl px-4 text-lg" :aria-invalid="Boolean(form.errors.current_weight_kg) || (currentWeightDisplay !== '' && !currentWeightIsValid)" @keyup.enter="nextStep" name="current_weight_kg" />
                             <span v-if="currentWeightDisplay !== '' && !currentWeightIsValid" class="mt-2 block text-sm text-destructive">Current weight must be between {{ currentWeightMinimum }} and {{ weightMaximum }} {{ form.weight_unit }}.</span>
                             <span v-if="form.errors.current_weight_kg" class="mt-2 block text-sm text-destructive">{{ form.errors.current_weight_kg }}</span>
                         </label>
@@ -496,7 +508,7 @@ onMounted(() => {
                             <p class="mt-2 text-lg font-medium text-muted-foreground">Choose the closest match, or leave it unanswered.</p>
                         </header>
                         <div class="grid gap-3" role="radiogroup" aria-label="Typical activity">
-                            <button v-for="option in activityLevelOptions" :key="option.value" type="button" role="radio" class="rounded-xl border px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" :class="optionClasses(form.activity_level === option.value)" :aria-checked="form.activity_level === option.value" @click="form.activity_level = option.value">
+                            <button v-for="option in activityLevelOptions" :key="option.value" type="button" role="radio" class="rounded-xl border px-4 py-3 text-left transition-colors" :class="optionClasses(form.activity_level === option.value)" :aria-checked="form.activity_level === option.value" @click="form.activity_level = option.value">
                                 <span class="block font-semibold">{{ option.label }}</span>
                                 <span class="mt-0.5 block text-sm text-muted-foreground">{{ option.description }}</span>
                             </button>
@@ -509,9 +521,9 @@ onMounted(() => {
                             <p class="mt-2 text-lg font-medium text-muted-foreground">{{ isTeen ? 'Buff will keep your recommendation at maintenance while you’re still growing.' : 'This sets the direction of your starting plan.' }}</p>
                         </header>
                         <div class="grid gap-3" role="radiogroup" aria-label="Weight goal">
-                            <button type="button" role="radio" class="min-h-16 rounded-xl border px-4 text-left text-lg font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" :class="optionClasses(form.goal === 'lose')" :aria-checked="form.goal === 'lose'" @click="selectGoal('lose')">Lose weight</button>
-                            <button type="button" role="radio" class="min-h-16 rounded-xl border px-4 text-left text-lg font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" :class="optionClasses(form.goal === 'maintain')" :aria-checked="form.goal === 'maintain'" @click="selectGoal('maintain')">Maintain weight</button>
-                            <button type="button" role="radio" class="min-h-16 rounded-xl border px-4 text-left text-lg font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" :class="optionClasses(form.goal === 'gain')" :aria-checked="form.goal === 'gain'" @click="selectGoal('gain')">Gain weight</button>
+                            <button type="button" role="radio" class="min-h-16 rounded-xl border px-4 text-left text-lg font-semibold transition-colors" :class="optionClasses(form.goal === 'lose')" :aria-checked="form.goal === 'lose'" @click="selectGoal('lose')">Lose weight</button>
+                            <button type="button" role="radio" class="min-h-16 rounded-xl border px-4 text-left text-lg font-semibold transition-colors" :class="optionClasses(form.goal === 'maintain')" :aria-checked="form.goal === 'maintain'" @click="selectGoal('maintain')">Maintain weight</button>
+                            <button type="button" role="radio" class="min-h-16 rounded-xl border px-4 text-left text-lg font-semibold transition-colors" :class="optionClasses(form.goal === 'gain')" :aria-checked="form.goal === 'gain'" @click="selectGoal('gain')">Gain weight</button>
                         </div>
                     </template>
 
@@ -522,7 +534,7 @@ onMounted(() => {
                         </header>
                         <label class="block">
                             <span class="field-label">Target {{ form.weight_unit }}</span>
-                            <Input v-model="targetWeightDisplay" type="number" inputmode="decimal" :min="targetWeightMinimum" :max="weightMaximum" step="0.1" autofocus class="mt-2 h-16 rounded-xl px-4 text-lg" :aria-invalid="Boolean(form.errors.target_weight_kg) || (targetWeightDisplay !== '' && !selectedTargetIsValid)" @keyup.enter="nextStep" />
+                            <Input v-model="targetWeightDisplay" type="number" inputmode="decimal" :min="targetWeightMinimum" :max="weightMaximum" step="0.1" autofocus class="mt-2 h-16 rounded-xl px-4 text-lg" :aria-invalid="Boolean(form.errors.target_weight_kg) || (targetWeightDisplay !== '' && !selectedTargetIsValid)" @keyup.enter="nextStep" name="target_weight_kg" />
                             <span v-if="targetWeightDisplay !== '' && !targetWeightIsWithinBounds" class="mt-2 block text-sm text-destructive">Target weight must be between {{ targetWeightMinimum }} and {{ weightMaximum }} {{ form.weight_unit }}.</span>
                             <span v-else-if="targetWeightDisplay !== '' && !selectedTargetIsValid" class="mt-2 block text-sm text-destructive">Target weight must be {{ form.goal === 'lose' ? 'below' : 'above' }} your current weight.</span>
                             <span v-if="form.errors.target_weight_kg" class="mt-2 block text-sm text-destructive">{{ form.errors.target_weight_kg }}</span>
@@ -535,7 +547,7 @@ onMounted(() => {
                             <p class="mt-2 text-lg font-medium text-muted-foreground">Buff caps the calorie adjustment at 20% of estimated maintenance.</p>
                         </header>
                         <div class="grid gap-3" role="radiogroup" aria-label="Weekly goal pace">
-                            <button v-for="option in paceOptions" :key="option.value" type="button" role="radio" class="rounded-xl border px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" :class="optionClasses(Number(form.weekly_goal_kg) === option.value)" :aria-checked="Number(form.weekly_goal_kg) === option.value" @click="form.weekly_goal_kg = option.value">
+                            <button v-for="option in paceOptions" :key="option.value" type="button" role="radio" class="rounded-xl border px-4 py-3 text-left transition-colors" :class="optionClasses(Number(form.weekly_goal_kg) === option.value)" :aria-checked="Number(form.weekly_goal_kg) === option.value" @click="form.weekly_goal_kg = option.value">
                                 <span class="block font-semibold">{{ option.title }}</span>
                                 <span class="mt-0.5 block text-sm text-muted-foreground">{{ option.label }}</span>
                             </button>
@@ -549,7 +561,7 @@ onMounted(() => {
                         </header>
                         <label class="block">
                             <span class="field-label">Target body fat %</span>
-                            <Input v-model="form.target_body_fat_percent" type="number" inputmode="decimal" min="1" max="80" step="0.1" autofocus class="mt-2 h-16 rounded-xl px-4 text-lg" :aria-invalid="Boolean(form.errors.target_body_fat_percent)" @keyup.enter="nextStep" />
+                            <Input v-model="form.target_body_fat_percent" type="number" inputmode="decimal" min="1" max="80" step="0.1" autofocus class="mt-2 h-16 rounded-xl px-4 text-lg" :aria-invalid="Boolean(form.errors.target_body_fat_percent)" @keyup.enter="nextStep" name="target_body_fat_percent" />
                             <span v-if="form.errors.target_body_fat_percent" class="mt-2 block text-sm text-destructive">{{ form.errors.target_body_fat_percent }}</span>
                         </label>
                     </template>

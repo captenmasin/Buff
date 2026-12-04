@@ -1,41 +1,51 @@
 <?php
 
-it('shows an add workout action above the workouts card', function (): void {
+it('keeps workout add actions on the Workouts tab', function (): void {
     $todayPage = file_get_contents(__DIR__.'/../../resources/js/Pages/Today.vue');
 
-    expect($todayPage)->toContain('<Button :as="Link" :href="`/add?mode=workout&date=${summary.date}`" size="sm"><Plus class="w-4" />Add workout</Button>');
+    expect($todayPage)
+        ->toContain('aria-labelledby="workouts-heading"')
+        ->toContain('<section v-if="workoutsOnly"')
+        ->toContain('@click="openWorkout?.(summary.date)"')
+        ->toContain('aria-label="Log workout"')
+        ->not->toContain('group/workouts');
 });
 
 it('labels the workout sync action and matches the small action size', function (): void {
     $todayPage = file_get_contents(__DIR__.'/../../resources/js/Pages/Today.vue');
 
     expect($todayPage)
-        ->toContain('v-if="canSyncHealthConnect"'.PHP_EOL.'                            variant="outline"'.PHP_EOL.'                            size="sm"')
-        ->toContain('<RefreshCw :size="16" :class="{ \'animate-spin\': healthConnectLoading }"/>'.PHP_EOL.'                            Sync');
+        ->toContain('aria-label="Sync health workouts"')
+        ->toMatch('/<RefreshCw\b[^>]*:size="16"[^>]*:class="\{ \'animate-spin\': healthConnectLoading \}"/');
 });
 
-it('shows the start today card only for the selected current day', function (): void {
+it('shows macros above the food diary without a redundant logging toolbar', function (): void {
     $todayPage = file_get_contents(__DIR__.'/../../resources/js/Pages/Today.vue');
 
     expect($todayPage)
         ->toContain('const isToday = computed(() => props.week.some((day) => day.is_selected && day.is_today));')
-        ->toContain('<Card v-if="hasGoal && isEmptyDay && isToday">')
-        ->toContain('const showDayLists = computed(() => !isEmptyDay.value || !isToday.value);');
+        ->toContain('aria-label="Daily macros"')
+        ->toContain('aria-label="Food diary"')
+        ->not->toContain('<FoodLoggingBar')
+        ->not->toContain('<QuickFoodLog')
+        ->not->toContain('<details')
+        ->not->toContain('Today’s diary')
+        ->not->toContain('mealCount');
+
+    expect(strpos($todayPage, 'aria-label="Daily macros"'))
+        ->toBeLessThan(strpos($todayPage, 'aria-label="Food diary"'));
 });
 
-it('opens the add sheet from the start today food action', function (): void {
-    $appShell = file_get_contents(__DIR__.'/../../resources/js/Layouts/AppShell.vue');
+it('opens the shared Add card from each meal add button', function (): void {
     $todayPage = file_get_contents(__DIR__.'/../../resources/js/Pages/Today.vue');
 
-    expect($appShell)->toContain("provide<() => void>('openAddDrawer', openAddDrawer);");
     expect($todayPage)
-        ->toContain("const openAddDrawer = inject<() => void>('openAddDrawer')!;")
-        ->toContain('<Button variant="default" @click="openAddDrawer()">Add food</Button>')
-        ->not->toContain('<Button :as="Link" :href="`/add?mode=food&date=${summary.date}`" variant="default">Add food</Button>');
+        ->toContain(':aria-label="`Add ${mealLabels[mealType].toLowerCase()}`"')
+        ->toContain('@click="openAddDrawer?.(mealType)"');
 });
 
 it('shows the food logging streak at the bottom of today', function (): void {
     $todayPage = file_get_contents(__DIR__.'/../../resources/js/Pages/Today.vue');
 
-    expect($todayPage)->toContain('<p class="text-center text-xs text-muted-foreground">🔥 {{ summary.streak }} day streak</p>');
+    expect($todayPage)->toContain('🔥 {{ summary.streak }} day streak</p>');
 });

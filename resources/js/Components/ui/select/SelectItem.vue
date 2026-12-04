@@ -2,7 +2,7 @@
 import type { SelectItemProps } from 'reka-ui'
 
 import type { HTMLAttributes } from 'vue'
-import { CheckIcon } from '@lucide/vue'
+import {PhCheck as CheckIcon} from '@phosphor-icons/vue'
 import { reactiveOmit } from '@vueuse/core'
 import {
   SelectItem,
@@ -25,7 +25,7 @@ const forwardedProps = useForwardProps(delegatedProps)
     v-bind="forwardedProps"
     :class="
       cn(
-        'focus:bg-muted focus:text-foreground not-data-[variant=destructive]:focus:**:text-foreground gap-0.5 rounded-md py-2 pr-8 pl-2.5 text-sm [&_svg:not([class*=size-])]:size-4 relative flex w-full cursor-default outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0',
+        'data-highlighted:bg-muted data-highlighted:text-foreground gap-0.5 min-h-11 rounded-xl py-2.5 pr-9 pl-3 text-sm font-medium [&_svg:not([class*=size-])]:size-4 relative flex w-full cursor-default outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0',
         $slots.description ? 'flex-col items-start' : 'items-center',
         props.class,
       )
@@ -33,11 +33,11 @@ const forwardedProps = useForwardProps(delegatedProps)
   >
     <span
       class="pointer-events-none absolute right-2 flex size-4 items-center justify-center"
-      :class="$slots.description ? 'top-2' : ''"
+      :class="$slots.description ? 'top-3.5' : ''"
     >
       <SelectItemIndicator>
         <slot name="indicator-icon">
-          <CheckIcon class="pointer-events-none" />
+          <CheckIcon weight="regular" class="pointer-events-none" />
         </slot>
       </SelectItemIndicator>
     </span>

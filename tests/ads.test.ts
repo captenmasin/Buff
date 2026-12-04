@@ -125,10 +125,10 @@ function harness(options: {
 
 test('allowlists only the three exact top-level routes', () => {
     assert.equal(isAdRoute('/'), true);
-    assert.equal(isAdRoute('/goals?tab=macros'), true);
+    assert.equal(isAdRoute('/settings/goals?tab=macros'), true);
     assert.equal(isAdRoute('/progress'), true);
     assert.equal(isAdRoute('/add?mode=food&scan=1'), false);
-    assert.equal(isAdRoute('/goals/edit'), false);
+    assert.equal(isAdRoute('/settings/goals/edit'), false);
     assert.equal(isAdRoute('/settings'), false);
     assert.equal(isAdRoute('/account/login'), false);
     assert.equal(isAdRoute('/account/register'), false);

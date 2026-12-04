@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\AppPreference;
 use App\Models\BodyMetric;
 use App\Models\BodyProfile;
+use App\Models\CustomFood;
 use App\Models\DailyGoal;
 use App\Models\DailyLog;
 use App\Models\HealthConnectIgnoredWorkout;
@@ -23,15 +24,18 @@ class LocalAccountData
     public function __construct(
         private readonly MealReminderBridge $mealReminders,
         private readonly BodyMetricPhotoUploader $bodyMetricPhotos,
+        private readonly ProgressPhotoUploader $progressPhotos,
     ) {}
 
     public function wipe(): void
     {
         $this->mealReminders->sync((new AppPreference)->mealReminders());
         $this->bodyMetricPhotos->discardAll();
+        $this->progressPhotos->discardAll();
 
         DB::transaction(function (): void {
             MealEntry::query()->delete();
+            CustomFood::query()->delete();
             Recipe::query()->delete();
             WorkoutEntry::query()->delete();
             BodyMetric::query()->delete();

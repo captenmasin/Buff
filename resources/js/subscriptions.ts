@@ -8,6 +8,7 @@ export interface SubscriptionAccount {
     revenuecat_app_user_id?: string | null;
     subscription?: {
         entitled?: boolean;
+        override_enabled?: boolean;
         expires_at?: string | null;
         management_url?: string | null;
         product_id?: string | null;
@@ -57,8 +58,12 @@ const fallbackManagementUrls: Record<Exclude<SubscriptionPlatform, 'unsupported'
     android: 'https://play.google.com/store/account/subscriptions',
 };
 
-export function isSubscriptionActive(expiresAt?: string | null, now = Date.now()): boolean {
-    const expiry = expiresAt ? Date.parse(expiresAt) : Number.NaN;
+export function isSubscriptionActive(subscription?: SubscriptionAccount['subscription'], now = Date.now()): boolean {
+    if (subscription?.override_enabled === true) {
+        return true;
+    }
+
+    const expiry = subscription?.expires_at ? Date.parse(subscription.expires_at) : Number.NaN;
 
     return Number.isFinite(expiry) && expiry > now;
 }
@@ -145,6 +150,11 @@ export function nativeError(payload: unknown, fallback: string): {category: stri
 }
 
 export async function subscriptionPlatform(): Promise<SubscriptionPlatform> {
+    const platform = typeof document === 'undefined' ? undefined : document.documentElement.dataset.nativePlatform;
+    if (platform === 'ios' || platform === 'android') {
+        return platform;
+    }
+
     try {
         const {System} = await import('#nativephp');
 

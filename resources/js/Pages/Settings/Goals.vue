@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { Head, useForm } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
-import Card from '../Components/Card.vue';
-import DailyTargetsEditor from '../Components/DailyTargetsEditor.vue';
-import PageHeader from '../Components/PageHeader.vue';
-import Button from '../Components/ui/button/Button.vue';
-import Input from '../Components/ui/input/Input.vue';
-import { weightFromKg, weightToKg, type WeightUnit } from '../bodyUnits';
+import DailyTargetsEditor from '../../Components/DailyTargetsEditor.vue';
+import SettingsPageHeader from '../../Components/SettingsPageHeader.vue';
+import Button from '../../Components/ui/button/Button.vue';
+import Input from '../../Components/ui/input/Input.vue';
+import { weightFromKg, weightToKg, type WeightUnit } from '../../bodyUnits';
 
 const props = defineProps<{
     preferences: { weight_unit: WeightUnit };
@@ -38,10 +37,14 @@ const targetWeightIsValid = computed(() => {
 });
 
 function save(): void {
+    if (!targetsValid.value) {
+        form.setError('calories', 'Enter a valid calorie target.');
+        return;
+    }
     form.transform((data) => ({
         ...data,
         target_weight_kg: weightToKg(data.target_weight_kg, props.preferences.weight_unit),
-    })).put('/goals', {
+    })).put('/settings/goals', {
         preserveScroll: true,
         onSuccess: () => form.defaults(),
     });
@@ -49,10 +52,10 @@ function save(): void {
 </script>
 
 <template>
-    <Head title="Goals" />
     <section class="space-y-5">
-        <PageHeader>Goals</PageHeader>
-        <form class="space-y-4" @submit.prevent="save">
+        <Head title="Goals" />
+        <SettingsPageHeader>Goals</SettingsPageHeader>
+        <form class="space-y-4" @submit.prevent="save" v-form-feedback="form">
             <DailyTargetsEditor
                 v-model:calories="form.calories"
                 v-model:protein_g="form.protein_g"
@@ -61,29 +64,29 @@ function save(): void {
                 :errors="form.errors"
                 @valid="targetsValid = $event"
             />
-            <Card class="space-y-3">
+            <section class="space-y-3 border-t border-border pt-5">
                 <div>
                     <h2 class="card-title">Body targets</h2>
                     <p class="mt-1 text-sm text-muted-foreground">Shown on Progress trends when set.</p>
                 </div>
                 <div class="grid grid-cols-2 gap-3">
                     <label>
-                        <span class="field-label">Target {{ preferences.weight_unit }}</span>
-                        <Input v-model="form.target_weight_kg" type="number" :min="targetWeightMinimum" :max="targetWeightMaximum" step="0.1" class="mt-1" :aria-invalid="Boolean(form.errors.target_weight_kg) || !targetWeightIsValid" />
+                        <span class="field-label">Weight ({{ preferences.weight_unit }})</span>
+                        <Input v-model="form.target_weight_kg" type="number" :min="targetWeightMinimum" :max="targetWeightMaximum" step="0.1" class="mt-1" :aria-invalid="Boolean(form.errors.target_weight_kg) || !targetWeightIsValid" name="target_weight_kg" />
                         <span v-if="form.target_weight_kg !== '' && !targetWeightIsValid" class="text-sm text-destructive">Target weight must be between {{ targetWeightMinimum }} and {{ targetWeightMaximum }} {{ preferences.weight_unit }}.</span>
                         <span v-else-if="form.errors.target_weight_kg" class="text-sm text-destructive">{{ form.errors.target_weight_kg }}</span>
                     </label>
                     <label>
                         <span class="field-label">Target body fat %</span>
-                        <Input v-model="form.target_body_fat_percent" type="number" min="1" max="80" step="0.1" class="mt-1" />
+                        <Input v-model="form.target_body_fat_percent" type="number" min="1" max="80" step="0.1" class="mt-1" name="target_body_fat_percent" />
                         <span v-if="form.errors.target_body_fat_percent" class="text-sm text-destructive">{{ form.errors.target_body_fat_percent }}</span>
                     </label>
                 </div>
-            </Card>
+            </section>
             <Button
                 class="w-full"
                 size="lg"
-                :disabled="!targetsValid || !targetWeightIsValid || !form.isDirty"
+                :disabled="!form.isDirty"
                 :loading="form.processing"
                 loading-label="Saving goals…"
             >

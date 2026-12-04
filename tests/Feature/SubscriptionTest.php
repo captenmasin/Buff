@@ -8,8 +8,38 @@ use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia as Assert;
 
 beforeEach(function (): void {
+    config()->set('buff.plus_enabled', false);
     $this->withMiddleware(EnsureBuffAccount::class);
     Http::preventStrayRequests();
+});
+
+it('grants Plus to cached accounts only while the override is enabled', function (): void {
+    storeSubscriptionAccount();
+    config()->set('buff.plus_enabled', true);
+
+    $this->get('/settings/subscription')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('buff.account.subscription.entitled', true)
+            ->where('buff.account.subscription.override_enabled', true)
+            ->where('buff.account.subscription.expires_at', null));
+
+    config()->set('buff.plus_enabled', false);
+    app()->forgetInstance(BuffCredentialStore::class);
+
+    expect(app(BuffCredentialStore::class)->account()['subscription']['entitled'])->toBeFalse();
+});
+
+it('refreshes overridden Plus access without contacting the subscription provider', function (): void {
+    storeSubscriptionAccount();
+    config()->set('buff.plus_enabled', true);
+
+    $this->postJson('/subscription/refresh')
+        ->assertOk()
+        ->assertJsonPath('data.subscription.entitled', true)
+        ->assertJsonPath('data.subscription.override_enabled', true);
+
+    Http::assertNothingSent();
 });
 
 it('requires a signed-in Buff account', function (): void {

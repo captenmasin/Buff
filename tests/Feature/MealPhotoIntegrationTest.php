@@ -71,6 +71,72 @@ it('preserves the subscription-required API contract for the paywall CTA', funct
         ->assertJsonPath('message', 'Access requires a Buff+ subscription purchased in the iOS or Android app; restore from Settings.');
 });
 
+it('sends nutrition label photos to the label reader and preserves printed nutrition', function (): void {
+    Http::preventStrayRequests();
+    Http::fake(['*/nutrition-labels' => Http::response([
+        'analysis' => [
+            'id' => '20000000-0000-4000-8000-000000000002',
+            'draft' => [
+                'kind' => 'nutrition_label',
+                'name' => null,
+                'portion_quantity' => 1,
+                'portion_unit' => 'serving',
+                'calories' => 180,
+                'protein_g' => 5,
+                'carbs_g' => 20,
+                'fat_g' => 8,
+            ],
+        ],
+    ], 201)]);
+    $photo = UploadedFile::fake()->image('label.jpg');
+
+    $this->postJson('/meal-analyses', [
+        'kind' => 'nutrition_label',
+        'photos' => ['data:image/jpeg;base64,'.base64_encode((string) file_get_contents($photo->getPathname()))],
+    ])->assertOk()
+        ->assertJsonPath('analysis.draft.kind', 'nutrition_label')
+        ->assertJsonPath('analysis.draft.calories', 180)
+        ->assertJsonPath('analysis.draft.portion_unit', 'serving');
+
+    Http::assertSent(fn (ClientRequest $request): bool => $request->url() === 'https://api.usebuff.app/api/v1/nutrition-labels'
+        && $request->hasHeader('Authorization', 'Bearer photo-token')
+        && $request->hasFile('photos[]'));
+    Http::assertSentCount(1);
+});
+
+it('rejects invalid label requests before contacting the server', function (string $kind, int $photoCount, string $field): void {
+    Http::preventStrayRequests();
+    Http::fake();
+
+    $this->postJson('/meal-analyses', [
+        'kind' => $kind,
+        'photos' => array_map(fn (): UploadedFile => UploadedFile::fake()->image('label.jpg'), range(1, $photoCount)),
+    ])->assertUnprocessable()->assertJsonValidationErrors($field);
+
+    Http::assertNothingSent();
+})->with([
+    'too many label photos' => ['nutrition_label', 2, 'photos'],
+    'unknown photo kind' => ['unknown', 1, 'kind'],
+]);
+
+it('passes unreadable label errors back for a clearer photo', function (): void {
+    Http::preventStrayRequests();
+    $message = 'Could not read the full nutrition label. Take a clearer photo that includes the serving size.';
+    Http::fake(['*/nutrition-labels' => Http::response([
+        'message' => $message,
+        'code' => 'unreadable_nutrition_label',
+    ], 422)]);
+
+    $this->post('/meal-analyses', [
+        'kind' => 'nutrition_label',
+        'photos' => [UploadedFile::fake()->image('label.jpg')],
+    ])->assertUnprocessable()
+        ->assertJsonPath('code', 'unreadable_nutrition_label')
+        ->assertJsonPath('message', $message);
+
+    Http::assertSentCount(1);
+});
+
 it('accepts bridge-safe meal photo data URLs', function (): void {
     Http::fake(['*/meal-analyses' => Http::response([
         'analysis' => ['id' => '20000000-0000-4000-8000-000000000002'],

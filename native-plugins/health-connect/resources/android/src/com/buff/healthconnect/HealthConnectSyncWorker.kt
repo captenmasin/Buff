@@ -11,7 +11,6 @@ import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.nativephp.mobile.bridge.LaravelEnvironment
 import com.nativephp.mobile.bridge.PHPBridge
 import org.json.JSONArray
 import org.json.JSONObject
@@ -46,7 +45,6 @@ class HealthConnectSyncWorker(
             val resultFile = File("${file.absolutePath}.result")
             file.writeText(payload.toString())
 
-            LaravelEnvironment(applicationContext).initializeForBackground()
             try {
                 val output = runImportCommand(file, resultFile)
                 Log.d("BuffHealthConnect", "Import output: ${output.take(300)}")
@@ -63,29 +61,19 @@ class HealthConnectSyncWorker(
     }
 
     private fun runImportCommand(file: File, resultFile: File): String {
-        val bridge = PHPBridge(applicationContext)
-        val bootstrap = "${bridge.getLaravelPath()}/vendor/nativephp/mobile/bootstrap/android/persistent.php"
+        resultFile.delete()
+        val output = PHPBridge.runArtisan(
+            applicationContext,
+            "health-connect:import --payload=${file.absolutePath} --result=${resultFile.absolutePath}"
+        ) ?: throw IllegalStateException("Could not boot NativePHP background runtime.")
 
-        if (bridge.nativeEphemeralBoot(bootstrap) != 0) {
-            throw IllegalStateException("Could not boot NativePHP ephemeral runtime.")
+        if (!resultFile.exists() || resultFile.readText() != IMPORT_SUCCESS_MARKER) {
+            throw IllegalStateException(output.trim().ifEmpty {
+                "Health Connect import did not report success."
+            })
         }
 
-        return try {
-            resultFile.delete()
-            val output = bridge.nativeEphemeralArtisan(
-                "health-connect:import --payload=${file.absolutePath} --result=${resultFile.absolutePath}"
-            )
-
-            if (!resultFile.exists() || resultFile.readText() != IMPORT_SUCCESS_MARKER) {
-                throw IllegalStateException(output.trim().ifEmpty {
-                    "Health Connect import did not report success."
-                })
-            }
-
-            output
-        } finally {
-            bridge.nativeEphemeralShutdown()
-        }
+        return output
     }
 
     private suspend fun readPayload(): JSONObject {

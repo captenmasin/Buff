@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {createSSRApp} from 'vue';
+import {parse} from 'vue/compiler-sfc';
+import {renderToString} from 'vue/server-renderer';
+import {publicAssetUrl} from '../resources/js/publicAssetUrl.ts';
 import {
     completeSubscriptionConfiguration,
     configureSubscriptions,
@@ -16,9 +20,33 @@ import {
 test('derives access only from a future server expiry', () => {
     const now = Date.parse('2026-08-29T12:00:00Z');
 
-    assert.equal(isSubscriptionActive('2026-08-29T12:00:01Z', now), true);
-    assert.equal(isSubscriptionActive('2026-08-29T12:00:00Z', now), false);
+    assert.equal(isSubscriptionActive({expires_at: '2026-08-29T12:00:01Z'}, now), true);
+    assert.equal(isSubscriptionActive({expires_at: '2026-08-29T12:00:00Z'}, now), false);
     assert.equal(isSubscriptionActive(null, now), false);
+});
+
+test('grants Plus through the override without requiring or changing an expiry', () => {
+    assert.equal(isSubscriptionActive({override_enabled: true, expires_at: null}), true);
+    assert.equal(isSubscriptionActive({override_enabled: true, expires_at: '2020-01-01T00:00:00Z'}), true);
+    assert.equal(isSubscriptionActive({override_enabled: false, expires_at: null}), false);
+    assert.equal(isSubscriptionActive({entitled: true, expires_at: '2020-01-01T00:00:00Z'}), false);
+});
+
+test('shows Plus beside the Buff logo only for active subscribers', async () => {
+    const source = readFileSync(new URL('../resources/js/Components/BuffLogo.vue', import.meta.url), 'utf8');
+    const template = parse(source).descriptor.template!.content;
+    const renderLogo = (subscriptionActive: boolean) => renderToString(createSSRApp({
+        template,
+        setup: () => ({subscriptionActive, large: false, publicAssetUrl}),
+    }));
+
+    const active = await renderLogo(true);
+    const inactive = await renderLogo(false);
+
+    assert.match(active, /alt="Buff Plus"/);
+    assert.match(active, /aria-hidden="true">\s*Plus\s*<\/span>/);
+    assert.match(inactive, /alt="Buff"/);
+    assert.doesNotMatch(inactive, /Plus/);
 });
 
 test('labels only the purchased package as the current plan', () => {
@@ -84,6 +112,24 @@ test('uses the provider management URL before platform fallbacks', () => {
 
 test('reports an ordinary browser as unsupported', async () => {
     assert.equal(await subscriptionPlatform(), 'unsupported');
+});
+
+test('uses the native document platform without fetching full device information', async (context) => {
+    const {System} = await import('#nativephp');
+    const ios = context.mock.method(System, 'isIos', async () => { throw new Error('Unexpected bridge call'); });
+    const android = context.mock.method(System, 'isAndroid', async () => { throw new Error('Unexpected bridge call'); });
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    try {
+        for (const nativePlatform of ['android', 'ios']) {
+            Object.defineProperty(globalThis, 'document', {configurable: true, value: {documentElement: {dataset: {nativePlatform}}}});
+            assert.equal(await subscriptionPlatform(), nativePlatform);
+        }
+        assert.equal(ios.mock.callCount(), 0);
+        assert.equal(android.mock.callCount(), 0);
+    } finally {
+        if (original) Object.defineProperty(globalThis, 'document', original);
+        else Reflect.deleteProperty(globalThis, 'document');
+    }
 });
 
 test('selects the store from the running native platform, never the asset build mode', async (context) => {
@@ -257,10 +303,10 @@ test('removes every registered native listener', () => {
 
 test('keeps unlock server-authoritative and renders the required store controls', () => {
     const page = readFileSync(new URL('../resources/js/Pages/Settings/Subscription.vue', import.meta.url), 'utf8');
-    const add = readFileSync(new URL('../resources/js/Pages/Add.vue', import.meta.url), 'utf8');
+    const add = readFileSync(new URL('../resources/js/Components/Add/MealEditor.vue', import.meta.url), 'utf8');
 
     assert.match(page, /axios\.post\('\/subscription\/refresh'\)/);
-    assert.match(page, /isSubscriptionActive\(account\.value\?\.subscription\?\.expires_at\)/);
+    assert.match(page, /isSubscriptionActive\(account\.value\?\.subscription\)/);
     assert.match(page, /platformResolved && platform === 'unsupported'/);
     assert.match(page, /<SettingsPageHeader>Subscription<\/SettingsPageHeader>/);
     assert.match(page, /<h2 class="card-title">Buff\+<\/h2>/);

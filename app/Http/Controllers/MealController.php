@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\CustomFood;
 use App\Models\FoodProduct;
 use App\Models\MealEntry;
 use App\Models\PendingMealAnalysisConfirmation;
@@ -11,7 +12,7 @@ use App\Services\BuffSyncService;
 use App\Services\NutritionCalculator;
 use App\Services\OpenFoodFactsService;
 use App\Services\PortionParser;
-use Illuminate\Database\Eloquent\Builder;
+use App\Services\RecentFoodService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -26,20 +27,21 @@ class MealController extends Controller
 {
     public function __construct(private readonly AnalyticsEventService $analytics) {}
 
-    public function create(Request $request): Response
+    public function create(Request $request, RecentFoodService $foods): Response|JsonResponse
     {
         $validated = $request->validate(['date' => ['nullable', 'date']]);
         $mode = $request->string('mode')->toString();
         $mode = match ($mode) {
             'barcode', 'search' => 'food',
+            'recipe' => 'custom',
             default => $mode,
         };
 
         $meal = $request->string('meal')->toString();
         $meal = in_array($meal, MealEntry::MEAL_TYPES, true) ? $meal : null;
-        $availableModes = ['food', 'custom', 'workout', 'photo', 'recipe'];
+        $availableModes = ['food', 'custom', 'workout', 'photo'];
 
-        return Inertia::render('Add', [
+        $props = [
             'date' => isset($validated['date'])
                 ? Carbon::parse($validated['date'])->toDateString()
                 : today()->toDateString(),
@@ -47,14 +49,16 @@ class MealController extends Controller
             'meal' => $meal,
             'mode' => in_array($mode, $availableModes, true) ? $mode : 'choose',
             'autoScan' => $request->boolean('scan'),
-            'previousFoodEntries' => $this->previousFoodEntries(),
+            'previousFoodEntries' => $foods->entries(),
+            'recentMeals' => $foods->meals(isset($validated['date']) ? Carbon::parse($validated['date'])->toDateString() : today()->toDateString()),
             'previousCustomMeals' => $this->previousCustomMeals(),
-            'recipes' => Recipe::query()
-                ->latest()
-                ->get()
-                ->map(fn (Recipe $recipe): array => $recipe->toPayload())
-                ->all(),
-        ]);
+        ];
+
+        if ($request->expectsJson() && ! $request->header('X-Inertia')) {
+            return response()->json(['props' => $props]);
+        }
+
+        return Inertia::render('Add', $props);
     }
 
     public function lookupBarcode(Request $request, OpenFoodFactsService $openFoodFacts, PortionParser $portionParser): JsonResponse
@@ -127,11 +131,12 @@ class MealController extends Controller
             'meal_type' => ['required', Rule::in(MealEntry::MEAL_TYPES)],
             'name' => ['required', 'string', 'max:120'],
             'portion_quantity' => ['required', 'numeric', 'min:0.1', 'max:10000'],
-            'portion_unit' => ['required', Rule::in(['g', 'ml'])],
+            'portion_unit' => ['required', Rule::in(['g', 'ml', 'serving'])],
             'protein_g' => ['required', 'numeric', 'min:0', 'max:1000'],
             'carbs_g' => ['required', 'numeric', 'min:0', 'max:1000'],
             'fat_g' => ['required', 'numeric', 'min:0', 'max:1000'],
             'analysis_id' => ['nullable', 'uuid'],
+            'calories' => ['nullable', 'numeric', 'min:0', 'max:20000'],
         ]);
 
         $analysisId = $validated['analysis_id'] ?? null;
@@ -140,7 +145,9 @@ class MealController extends Controller
         $meal = MealEntry::query()->create([
             ...$validated,
             'source_type' => MealEntry::SOURCE_CUSTOM,
-            'calories' => $calculator->macroCalories($validated['protein_g'], $validated['carbs_g'], $validated['fat_g']),
+            'calories' => isset($validated['calories'])
+                ? (int) round($validated['calories'])
+                : $calculator->macroCalories($validated['protein_g'], $validated['carbs_g'], $validated['fat_g']),
         ]);
 
         if (is_string($analysisId)) {
@@ -149,7 +156,7 @@ class MealController extends Controller
                 ['meal_record_id' => $meal->id, 'last_error' => null],
             );
 
-            defer(fn () => $sync->sync(), 'buff-sync');
+            $sync->deferSync();
         }
 
         $this->analytics->record($analysisId ? 'meal_added_photo' : 'meal_added_custom');
@@ -228,7 +235,7 @@ class MealController extends Controller
         return redirect('/?date='.$validated['date'])->with('message', 'Recipe logged.');
     }
 
-    public function update(Request $request, MealEntry $mealEntry, NutritionCalculator $calculator): RedirectResponse
+    public function update(Request $request, MealEntry $mealEntry, NutritionCalculator $calculator): RedirectResponse|JsonResponse
     {
         $request->merge([
             'edit_mode' => $request->input('edit_mode', 'macros'),
@@ -240,7 +247,7 @@ class MealController extends Controller
             'name' => ['required', 'string', 'max:120'],
             'edit_mode' => ['required', Rule::in(['portion', 'macros'])],
             'portion_quantity' => ['exclude_unless:edit_mode,portion', 'required', 'numeric', 'min:0.1', 'max:10000'],
-            'portion_unit' => ['exclude_unless:edit_mode,portion', 'nullable', Rule::in(['g', 'ml'])],
+            'portion_unit' => ['exclude_unless:edit_mode,portion', 'nullable', Rule::in(['g', 'ml', 'serving'])],
             'protein_g' => ['exclude_unless:edit_mode,macros', 'required', 'numeric', 'min:0', 'max:1000'],
             'carbs_g' => ['exclude_unless:edit_mode,macros', 'required', 'numeric', 'min:0', 'max:1000'],
             'fat_g' => ['exclude_unless:edit_mode,macros', 'required', 'numeric', 'min:0', 'max:1000'],
@@ -273,6 +280,10 @@ class MealController extends Controller
 
         $this->analytics->record('meal_updated');
 
+        if ($request->expectsJson()) {
+            return response()->json(['entry' => app(RecentFoodService::class)->payload($mealEntry->load('foodProduct'))]);
+        }
+
         return redirect('/?date='.$validated['date'])->with('message', 'Meal updated.');
     }
 
@@ -282,7 +293,7 @@ class MealController extends Controller
             'date' => ['required', 'date'],
             'meal_type' => ['nullable', Rule::in(MealEntry::MEAL_TYPES)],
             'portion_quantity' => ['nullable', 'required_with:portion_unit', 'numeric', 'min:0.1', 'max:10000'],
-            'portion_unit' => ['nullable', 'required_with:portion_quantity', Rule::in(['g', 'ml'])],
+            'portion_unit' => ['nullable', 'required_with:portion_quantity', Rule::in(['g', 'ml', 'serving'])],
         ]);
 
         $copy = $mealEntry->replicate([
@@ -373,73 +384,12 @@ class MealController extends Controller
 
     private function previousMealsForSearch(string $query): Collection
     {
-        return $this->previousFoodEntryQuery()
-            ->where('name', 'like', "%{$query}%")
-            ->latest()
-            ->limit(100)
-            ->get()
-            ->unique(fn (MealEntry $entry): string => $this->previousFoodEntryKey($entry))
-            ->take(8)
-            ->map(fn (MealEntry $entry): array => $this->previousFoodEntryPayload($entry))
-            ->values();
-    }
-
-    private function previousFoodEntries(): array
-    {
-        return $this->previousFoodEntryQuery()
-            ->latest()
-            ->limit(200)
-            ->get()
-            ->unique(fn (MealEntry $entry): string => $this->previousFoodEntryKey($entry))
-            ->take(12)
-            ->map(fn (MealEntry $entry): array => $this->previousFoodEntryPayload($entry))
-            ->values()
-            ->all();
-    }
-
-    private function previousFoodEntryQuery(): Builder
-    {
-        return MealEntry::query()
-            ->with('foodProduct')
-            ->whereIn('source_type', [MealEntry::SOURCE_CUSTOM, MealEntry::SOURCE_BARCODE, MealEntry::SOURCE_RECIPE]);
-    }
-
-    private function previousFoodEntryKey(MealEntry $entry): string
-    {
-        return implode('|', [
-            $entry->source_type,
-            (string) $entry->food_product_id,
-            mb_strtolower($entry->name),
-            (float) $entry->portion_quantity,
-            (string) $entry->portion_unit,
-            (float) $entry->protein_g,
-            (float) $entry->carbs_g,
-            (float) $entry->fat_g,
-        ]);
-    }
-
-    private function previousFoodEntryPayload(MealEntry $entry): array
-    {
-        return [
-            'type' => 'previous_meal',
-            'id' => $entry->id,
-            'source_type' => $entry->source_type,
-            'name' => $entry->name,
-            'brand' => $entry->foodProduct?->brand ?: 'Previous item',
-            'image_url' => $entry->foodProduct?->image_url,
-            'portion_quantity' => $entry->portion_quantity !== null ? (float) $entry->portion_quantity : null,
-            'portion_unit' => $entry->portion_unit,
-            'calories' => $entry->calories,
-            'protein_g' => (float) $entry->protein_g,
-            'carbs_g' => (float) $entry->carbs_g,
-            'fat_g' => (float) $entry->fat_g,
-            'last_used_at' => $entry->created_at?->toDateTimeString(),
-        ];
+        return collect(app(RecentFoodService::class)->entries($query));
     }
 
     private function previousCustomMeals(): array
     {
-        return MealEntry::query()
+        $recent = MealEntry::query()
             ->where('source_type', MealEntry::SOURCE_CUSTOM)
             ->latest()
             ->limit(200)
@@ -466,5 +416,14 @@ class MealController extends Controller
             ])
             ->values()
             ->all();
+
+        return CustomFood::query()->latest()->orderByDesc('id')->get()
+            ->map(fn (CustomFood $food): array => $food->toPayload())
+            ->concat($recent)
+            ->unique(fn (array $food): string => implode('|', [
+                mb_strtolower($food['name']), $food['portion_quantity'], $food['portion_unit'],
+                $food['calories'], $food['protein_g'], $food['carbs_g'], $food['fat_g'],
+            ]))
+            ->values()->all();
     }
 }

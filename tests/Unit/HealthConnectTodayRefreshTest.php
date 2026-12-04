@@ -7,6 +7,6 @@ it('refreshes the visible workout summary after a health connect sync changes st
         ->toContain("['permission_requested', 'sync_queued'].includes(healthImport.value?.state.status ?? '')")
         ->toContain('waitForSummaryRefresh && ! summaryRefreshed')
         ->toContain('refreshTodaySummaryWhenHealthConnectChanged();')
-        ->toContain("only: ['summary', 'week', 'healthConnect', 'appleHealth']")
+        ->toContain("only: ['summary', 'week', 'trackedDates', 'healthConnect', 'appleHealth']")
         ->toContain("prefix: '/apple-health'");
 });

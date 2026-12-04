@@ -45,9 +45,8 @@ function saveEatBack(eatBack: EatBack) {
             <div class="space-y-3">
                 <div class="flex items-start justify-between gap-3">
                     <div>
-                        <h2 class="card-title">Exercise calories</h2>
-                        <p class="mt-1 text-sm text-muted-foreground">
-                            How much of a workout to add to today’s food target. Wearables often overestimate burn, and eating every unlocked calorie can stall a cut. The ring still shows everything you burned — this only changes remaining calories and macros.
+                        <p class="text-sm text-muted-foreground">
+                            Choose how many workout calories to add to your food target and macros. This does not change the calories recorded for your workouts.
                         </p>
                     </div>
                     <p class="shrink-0 text-sm text-muted-foreground" role="status" aria-live="polite">

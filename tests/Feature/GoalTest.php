@@ -3,11 +3,15 @@
 use App\Models\DailyGoal;
 use Inertia\Testing\AssertableInertia as Assert;
 
+it('redirects old goal links to Settings with their query intact', function (): void {
+    $this->get('/goals?tab=macros')->assertRedirect('/settings/goals?tab=macros');
+});
+
 it('renders default calorie and macro targets when none are saved', function (): void {
-    $this->get('/goals')
+    $this->get('/settings/goals')
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
-            ->component('Goals')
+            ->component('Settings/Goals')
             ->where('goal.calories', 2000)
             ->where('goal.protein_g', 170)
             ->where('goal.carbs_g', 195)
@@ -29,10 +33,10 @@ it('renders the goals editor with the saved daily target', function (): void {
         'target_body_fat_percent' => 15,
     ]);
 
-    $this->get('/goals')
+    $this->get('/settings/goals')
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
-            ->component('Goals')
+            ->component('Settings/Goals')
             ->where('goal.calories', 2100)
             ->where('goal.protein_g', 157.5)
             ->where('goal.carbs_g', 210)
@@ -42,22 +46,22 @@ it('renders the goals editor with the saved daily target', function (): void {
         );
 });
 
-it('saves a goal when macro calories match', function (): void {
-    $this->put('/goals', [
+it('saves a goal when macro calories match and returns to Settings', function (string $path): void {
+    $this->put($path, [
         'calories' => 2000,
         'protein_g' => 170,
         'carbs_g' => 195,
         'fat_g' => 60,
         'target_weight_kg' => 20,
         'target_body_fat_percent' => 15,
-    ])->assertRedirect('/goals');
+    ])->assertRedirect('/settings/goals');
 
     $goal = DailyGoal::query()->first();
 
     expect($goal->macro_calories)->toBe(2000)
         ->and((float) $goal->target_weight_kg)->toBe(20.0)
         ->and((float) $goal->target_body_fat_percent)->toBe(15.0);
-});
+})->with(['/settings/goals', '/goals']);
 
 it('updates the existing goal', function (): void {
     DailyGoal::query()->create([
@@ -69,14 +73,14 @@ it('updates the existing goal', function (): void {
         'target_weight_kg' => 80,
     ]);
 
-    $this->put('/goals', [
+    $this->put('/settings/goals', [
         'calories' => 2000,
         'protein_g' => 170,
         'carbs_g' => 195,
         'fat_g' => 60,
         'target_weight_kg' => 78,
         'target_body_fat_percent' => '',
-    ])->assertRedirect('/goals');
+    ])->assertRedirect('/settings/goals');
 
     $this->assertDatabaseCount('daily_goals', 1);
 
@@ -88,37 +92,37 @@ it('updates the existing goal', function (): void {
 });
 
 it('rejects a goal when macro calories do not match', function (): void {
-    $this->from('/goals')->put('/goals', [
+    $this->from('/settings/goals')->put('/settings/goals', [
         'calories' => 1900,
         'protein_g' => 170,
         'carbs_g' => 195,
         'fat_g' => 60,
         'target_weight_kg' => '',
         'target_body_fat_percent' => '',
-    ])->assertRedirect('/goals')
+    ])->assertRedirect('/settings/goals')
         ->assertSessionHasErrors('calories');
 
     $this->assertDatabaseCount('daily_goals', 0);
 });
 
 it('saves preset and odd-calorie custom macro payloads', function (): void {
-    $this->put('/goals', [
+    $this->put('/settings/goals', [
         'calories' => 2000,
         'protein_g' => 150,
         'carbs_g' => 200,
         'fat_g' => 66.67,
         'target_weight_kg' => '',
         'target_body_fat_percent' => '',
-    ])->assertRedirect('/goals');
+    ])->assertRedirect('/settings/goals');
 
-    $this->put('/goals', [
+    $this->put('/settings/goals', [
         'calories' => 1999,
         'protein_g' => 174.91,
         'carbs_g' => 224.89,
         'fat_g' => 44.42,
         'target_weight_kg' => '',
         'target_body_fat_percent' => '',
-    ])->assertRedirect('/goals');
+    ])->assertRedirect('/settings/goals');
 
     $this->assertDatabaseCount('daily_goals', 1);
     $this->assertDatabaseHas('daily_goals', ['calories' => 1999]);
@@ -137,10 +141,10 @@ it('requires body target fields and bounds them', function (): void {
     foreach (['target_weight_kg', 'target_body_fat_percent'] as $field) {
         $missing = $payload;
         unset($missing[$field]);
-        $this->put('/goals', $missing)->assertSessionHasErrors($field);
+        $this->put('/settings/goals', $missing)->assertSessionHasErrors($field);
     }
 
-    $this->put('/goals', [
+    $this->put('/settings/goals', [
         ...$payload,
         'target_weight_kg' => 19.9,
         'target_body_fat_percent' => 81,

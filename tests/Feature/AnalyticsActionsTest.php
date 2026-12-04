@@ -50,8 +50,8 @@ it('records saved daily goals only after valid persistence', function (): void {
         'target_body_fat_percent' => null,
     ];
 
-    $this->put('/goals', $payload)->assertRedirect('/goals');
-    $this->put('/goals', [...$payload, 'calories' => 1900])->assertSessionHasErrors('calories');
+    $this->put('/settings/goals', $payload)->assertRedirect('/settings/goals');
+    $this->put('/settings/goals', [...$payload, 'calories' => 1900])->assertSessionHasErrors('calories');
 
     expect(DailyGoal::query()->sole()->calories)->toBe(2000);
     expect(PendingAnalyticsEvent::query()->pluck('name')->all())->toBe(['daily_goals_saved']);
@@ -63,7 +63,7 @@ it('records workout edits and deletion without counting a rejected edit', functi
         'title' => 'Run',
         'calories_burned' => 200,
         'time' => '08:00',
-    ])->assertRedirect('/?date=2026-05-19');
+    ])->assertRedirect('/workouts?date=2026-05-19');
     $workout = WorkoutEntry::query()->sole();
 
     $this->put("/workouts/{$workout->id}", [
@@ -71,10 +71,10 @@ it('records workout edits and deletion without counting a rejected edit', functi
         'title' => 'Long run',
         'calories_burned' => 250,
         'time' => '08:00',
-    ])->assertRedirect('/?date=2026-05-19');
+    ])->assertRedirect('/workouts?date=2026-05-19');
     $this->put("/workouts/{$workout->id}", ['title' => 'Invalid'])
         ->assertSessionHasErrors(['date', 'calories_burned', 'time']);
-    $this->delete("/workouts/{$workout->id}")->assertRedirect('/?date=2026-05-19');
+    $this->delete("/workouts/{$workout->id}")->assertRedirect('/workouts?date=2026-05-19');
 
     $this->assertDatabaseEmpty('workout_entries');
     expect(PendingAnalyticsEvent::query()->pluck('name')->all())

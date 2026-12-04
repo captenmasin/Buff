@@ -11,7 +11,7 @@ it('creates a workout entry', function (): void {
         'title' => 'Strength training',
         'calories_burned' => 250,
         'time' => '07:45',
-    ])->assertRedirect('/?date=2026-05-19');
+    ])->assertRedirect('/workouts?date=2026-05-19');
 
     $workout = WorkoutEntry::query()->first();
 
@@ -35,7 +35,7 @@ it('updates a workout entry', function (): void {
         'title' => 'Evening run',
         'calories_burned' => 320,
         'time' => '18:30',
-    ])->assertRedirect('/?date=2026-05-20');
+    ])->assertRedirect('/workouts?date=2026-05-20');
 
     expect($workout->refresh())
         ->title->toBe('Evening run')
@@ -60,7 +60,7 @@ it('keeps edits to imported workouts on the next health sync', function (): void
         'title' => 'Edited run',
         'calories_burned' => 275,
         'time' => '08:00',
-    ])->assertRedirect('/?date=2026-05-19');
+    ])->assertRedirect('/workouts?date=2026-05-19');
 
     expect($workout->refresh()->source_type)->toBe(WorkoutEntry::SOURCE_MANUAL);
     $this->assertDatabaseHas('health_connect_ignored_workouts', ['external_id' => 'health-workout-1']);
@@ -116,7 +116,7 @@ it('creates manual workouts at the allowed boundaries on future dates', function
     $this->travelTo('2026-09-04 12:00:00');
 
     $this->post('/workouts', $payload)
-        ->assertRedirect('/?date='.$payload['date'])
+        ->assertRedirect('/workouts?date='.rawurlencode($payload['date']))
         ->assertSessionHasNoErrors()
         ->assertSessionHas('message', 'Workout added.');
 
@@ -154,7 +154,7 @@ it('updates manual workouts at the allowed boundaries on future dates', function
     ]);
 
     $this->put("/workouts/{$workout->id}", $payload)
-        ->assertRedirect('/?date='.$payload['date'])
+        ->assertRedirect('/workouts?date='.rawurlencode($payload['date']))
         ->assertSessionHasNoErrors()
         ->assertSessionHas('message', 'Workout updated.');
 

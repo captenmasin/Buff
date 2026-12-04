@@ -73,6 +73,13 @@ XML,
         $mainActivity = $files->get($buildPath.'/app/src/main/java/com/nativephp/mobile/ui/MainActivity.kt');
         $webViewManager = $files->get($buildPath.'/app/src/main/java/com/nativephp/mobile/network/WebViewManager.kt');
 
+        expect(substr_count($webViewManager, 'fun finishEmbeddedCameraPermissionRequest('))->toBe(1);
+        expect(substr_count($webViewManager, 'fun finishFileChooserResult('))->toBe(1);
+        expect(substr_count($webViewManager, 'fun finishFileChooserPermissionRequest('))->toBe(1);
+        expect(str($webViewManager)->after('class JSBridge(')->toString())
+            ->not->toContain('embeddedCameraPermissionOwner')
+            ->not->toContain('fileChooserOwner');
+
         $manifest = $files->get($manifestPath);
         $mainActivityManifest = (string) str($manifest)->between('android:name=".ui.MainActivity"', '</activity>');
         $bundleMetadata = json_decode($files->get($assetsPath.'/bundle_meta.json'), true, flags: JSON_THROW_ON_ERROR);
@@ -83,10 +90,15 @@ XML,
 
         expect($mainActivity)
             ->toContain('webRenderer?.manager?.handleFileChooserResult(requestCode, resultCode, data) == true')
+            ->toContain('WebViewManager.finishFileChooserResult(requestCode, resultCode, data)')
+            ->toContain('WebViewManager.finishFileChooserPermissionRequest(requestCode, grantResults)')
+            ->toContain('WebViewManager.finishEmbeddedCameraPermissionRequest(requestCode, grantResults)')
             ->toContain('webRenderer?.manager?.handleCameraPermissionResult(requestCode, grantResults) == true')
             ->toContain('private var swipeRefreshLayout: SwipeRefreshLayout? = null')
             ->toContain('SwipeRefreshLayout(context).apply')
             ->toContain('val webView = renderer.webView')
+            ->toContain("// Keep pull-to-refresh and drawer gestures in the WebView.\n                                            isEnabled = false")
+            ->not->toContain('setOnRefreshListener { webView.reload() }')
             ->toContain('fun finishPullRefresh()')
             ->toContain('window.__buffHandleAndroidBack')
             ->toContain('web.evaluateJavascript(')
@@ -105,12 +117,14 @@ XML,
             ->not->toContain('Intent.EXTRA_INITIAL_INTENTS')
             ->toContain('fun handleFileChooserResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean')
             ->toContain('fun handleCameraPermissionResult(requestCode: Int, grantResults: IntArray): Boolean')
+            ->toContain('embeddedCameraPermissionOwner = java.lang.ref.WeakReference(this@WebViewManager)')
+            ->toContain('fileChooserOwner = java.lang.ref.WeakReference(this@WebViewManager)')
+            ->toContain('return manager.handleFileChooserResult(requestCode, resultCode, data)')
+            ->toContain('return manager.handleCameraPermissionResult(requestCode, grantResults)')
             ->toContain('(context as? MainActivity)?.finishPullRefresh()')
-            ->toContain('webView, nativeJavaScript(), setOf("http://127.0.0.1")')
-            ->toContain('private fun nativeJavaScript(): String = """')
-            ->toContain('view.evaluateJavascript(nativeJavaScript())')
-            ->toContain('observer.observe(document, {')
-            ->not->toContain('observer.observe(document.body, {')
+            ->toContain('private fun installRequestBodyShimAtDocumentStart()')
+            ->toContain('RequestBodyShim.SCRIPT')
+            ->toContain('APP_ORIGIN_RULES')
             ->toContain('url.startsWith("buff://")')
             ->not->toContain('nativephp://')
             ->and($files->get($buildPath.'/app/build.gradle.kts'))
@@ -147,6 +161,51 @@ XML,
 
         expect($files->get($buildPath.'/app/src/main/java/com/nativephp/mobile/network/WebViewManager.kt'))
             ->toBe($webViewManager);
+
+        expect($files->get($buildPath.'/app/src/main/java/com/nativephp/mobile/ui/MainActivity.kt'))
+            ->toBe($mainActivity);
+
+        $files->put(
+            $buildPath.'/app/src/main/java/com/nativephp/mobile/ui/MainActivity.kt',
+            str_replace(
+                "// Keep pull-to-refresh and drawer gestures in the WebView.\n                                            isEnabled = false",
+                'setOnRefreshListener { webView.reload() }',
+                $mainActivity,
+            ),
+        );
+
+        $this->artisan('native-shell:install', [
+            '--platform' => 'android',
+            '--build-path' => $buildPath,
+            '--plugin-path' => $originalBasePath.'/native-plugins/native-refresh',
+            '--app-id' => 'com.mason.buff',
+        ])->assertSuccessful();
+
+        expect($files->get($buildPath.'/app/src/main/java/com/nativephp/mobile/ui/MainActivity.kt'))
+            ->toBe($mainActivity);
+
+        $embeddedCameraPermissionHandler = str($webViewManager)
+            ->between("    companion object {\n", '        var shared:')
+            ->toString();
+        $files->put(
+            $buildPath.'/app/src/main/java/com/nativephp/mobile/network/WebViewManager.kt',
+            str($webViewManager)->replaceLast(
+                "    companion object {\n",
+                "    companion object {\n".$embeddedCameraPermissionHandler,
+            )->toString(),
+        );
+
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            $this->artisan('camera-permissions:install-webview-camera-access', [
+                '--platform' => 'android',
+                '--build-path' => $buildPath,
+                '--plugin-path' => $originalBasePath.'/native-plugins/camera-permissions',
+                '--app-id' => 'com.mason.buff',
+            ])->assertSuccessful();
+
+            expect($files->get($buildPath.'/app/src/main/java/com/nativephp/mobile/network/WebViewManager.kt'))
+                ->toBe($webViewManager);
+        }
     } finally {
         app()->setBasePath($originalBasePath);
         config([
@@ -299,9 +358,15 @@ it('installs the iOS shell integrations', function (): void {
     $appIconPath = $buildPath.'/NativePHP/AppIcon.icon';
     $privacyManifestPath = $buildPath.'/NativePHP/PrivacyInfo.xcprivacy';
     $toastPath = $buildPath.'/NativePHP/Components/Toast.swift';
+    $tabsRendererPath = $buildPath.'/NativePHP/NativeRender/NativeRootTabsRenderer.swift';
 
     $files->ensureDirectoryExists(dirname($appDelegatePath));
     $files->ensureDirectoryExists(dirname($toastPath));
+    $files->ensureDirectoryExists(dirname($tabsRendererPath));
+    $files->copy(
+        base_path('vendor/nativephp/mobile/resources/xcode/NativePHP/NativeRender/NativeRootTabsRenderer.swift'),
+        $tabsRendererPath,
+    );
     $files->copy(
         base_path('vendor/nativephp/mobile/resources/xcode/NativePHP/Components/Toast.swift'),
         $toastPath,
@@ -341,6 +406,14 @@ it('installs the iOS shell integrations', function (): void {
         ])->assertSuccessful();
 
         $toast = $files->get($toastPath);
+        $tabsRenderer = $files->get($tabsRendererPath);
+        expect($tabsRenderer)
+            ->toContain('@Environment(\.accessibilityReduceMotion) private var reduceMotion')
+            ->toContain('forceHide || (!isRoot && hidesOnPush && !forceShow)')
+            ->toContain('.toolbar(buffTabBarHidden ? .hidden : .automatic, for: .tabBar)')
+            ->toContain('.ignoresSafeArea(.container, edges: buffTabBarHidden ? .bottom : [])')
+            ->toContain('reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: buffTabBarHidden ? 0.35 : 0.4)')
+            ->toContain('value: buffTabBarHidden');
         expect($toast)
             ->toContain('let yPosition = safeAreaInsets.top + 16')
             ->toContain('toastLabel.backgroundColor = .darkGray')
@@ -354,6 +427,16 @@ it('installs the iOS shell integrations', function (): void {
         ])->assertSuccessful();
 
         expect($files->get($toastPath))->toBe($toast);
+        expect($files->get($tabsRendererPath))->toBe($tabsRenderer);
+
+        foreach ([$infoPlistPath, $simulatorInfoPlistPath] as $plistPath) {
+            $plist = $files->get($plistPath);
+            expect($plist)
+                ->toMatch('~<key>UIStatusBarStyle</key>\s*<string>UIStatusBarStyleDarkContent</string>~')
+                ->toMatch('~<key>UIViewControllerBasedStatusBarAppearance</key>\s*<false/>~');
+            expect(substr_count($plist, '<key>UIStatusBarStyle</key>'))->toBe(1);
+            expect(substr_count($plist, '<key>UIViewControllerBasedStatusBarAppearance</key>'))->toBe(1);
+        }
 
         expect($files->get($appDelegatePath))
             ->toContain('performActionFor shortcutItem: UIApplicationShortcutItem')
@@ -364,8 +447,8 @@ it('installs the iOS shell integrations', function (): void {
             ->toContain('webView.scrollView.refreshControl?.endRefreshing()')
             ->and($files->get($schemeHandlerPath))
             ->toContain('uri = encodedPath.isEmpty ? "/" : encodedPath')
-            ->toContain('request.query = redirectComponents?.percentEncodedQuery')
-            ->toContain('if !trimmedLocation.hasPrefix("http://")')
+            ->toContain('request.query = target.query')
+            ->toContain('internalRedirectTarget(for: trimmedLocation)')
             ->not->toContain('request.uri = location.trimmingCharacters(in: .whitespaces)')
             ->and($files->get($infoPlistPath))
             ->toContain('<key>UIApplicationShortcutItems</key>')
@@ -397,6 +480,40 @@ it('installs the iOS shell integrations', function (): void {
                 'CODE_SIGN_ENTITLEMENTS = NativePHP/NativePHP.entitlements;',
             ))
             ->toBe(4);
+
+        $files->put($tabsRendererPath, 'import SwiftUI');
+
+        expect(fn () => Artisan::call('native-shell:install', [
+            '--platform' => 'ios',
+            '--build-path' => $buildPath,
+            '--plugin-path' => base_path('native-plugins/native-refresh'),
+            '--app-id' => 'com.mason.buff',
+        ]))->toThrow(RuntimeException::class, 'Could not install iOS tab bar motion');
+    } finally {
+        $files->deleteDirectory($buildPath);
+    }
+});
+
+it('waits for captured Android photo payloads and keeps the short wait for requests without a body id', function (): void {
+    $files = new Filesystem;
+    $buildPath = storage_path('framework/testing/native-photo-body-'.uniqid());
+    $relative = '/app/src/main/java/com/nativephp/mobile/bridge/PHPBridge.kt';
+    $files->ensureDirectoryExists(dirname($buildPath.$relative));
+    $files->copy(base_path('vendor/nativephp/mobile/resources/androidstudio').$relative, $buildPath.$relative);
+
+    try {
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            $this->artisan('camera-permissions:install-webview-camera-access', [
+                '--platform' => 'android', '--build-path' => $buildPath,
+                '--plugin-path' => base_path('native-plugins/camera-permissions'), '--app-id' => 'com.mason.buff',
+            ])->assertSuccessful();
+        }
+
+        $bridge = $files->get($buildPath.$relative);
+        expect($bridge)->toContain('val bodyDeliveryWaitMillis = if (key.startsWith("nphp_")) 5000 else 50')
+            ->toContain('for (i in 1..(bodyDeliveryWaitMillis / 5))')
+            ->toContain('stored = postDataByKey.remove(key)');
+        expect(substr_count($bridge, 'val bodyDeliveryWaitMillis'))->toBe(1);
     } finally {
         $files->deleteDirectory($buildPath);
     }

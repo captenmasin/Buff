@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\DailyGoal;
 use App\Models\MealEntry;
+use App\Models\WorkoutEntry;
 use App\Services\DailySummaryService;
 use App\Services\WeekSummaryService;
 use Illuminate\Http\RedirectResponse;
@@ -30,8 +31,16 @@ class DashboardController extends Controller
             : today();
 
         return Inertia::render('Today', [
+            'workoutsOnly' => $request->routeIs('workouts.index'),
             'summary' => $summary->forDate($date),
             'week' => $weekSummary->forDate($date)['days'],
+            'trackedDates' => fn (): array => MealEntry::query()
+                ->selectRaw('date(date) as tracked_date')
+                ->toBase()
+                ->union(WorkoutEntry::query()->selectRaw('date(date) as tracked_date')->toBase())
+                ->orderBy('tracked_date')
+                ->pluck('tracked_date')
+                ->all(),
             'mealTypes' => MealEntry::MEAL_TYPES,
             'subscriptionPromptEligible' => MealEntry::query()
                 ->where('date', '<', today()->addDay()->toDateString())

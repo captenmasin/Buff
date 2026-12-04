@@ -10,8 +10,8 @@ export interface BuffSyncStatus {
     retry: boolean;
 }
 
-export function buffSyncStatus(state: BuffSyncState | null | undefined, syncing: boolean): BuffSyncStatus | null {
-    if (!state) {
+export function buffSyncStatus(state: BuffSyncState | null | undefined, syncing: boolean, online = true): BuffSyncStatus | null {
+    if (!state || !online) {
         return null;
     }
 

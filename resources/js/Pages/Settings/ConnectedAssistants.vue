@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {Head, useForm} from '@inertiajs/vue3';
-import {Bot, ChevronDown, Clock3, Copy, Share2} from '@lucide/vue';
+import {PhRobot as Bot, PhCaretDown as ChevronDown, PhClock as Clock3, PhCopy as Copy, PhShareNetwork as Share2} from '@phosphor-icons/vue';
 import {computed, ref} from 'vue';
 import Card from '../../Components/Card.vue';
 import SettingsPageHeader from '../../Components/SettingsPageHeader.vue';
@@ -288,7 +288,7 @@ function revoke(connection: Connection) {
                 <details class="group">
                     <summary class="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-foreground">
                         Per-assistant tips
-                        <ChevronDown class="transition-transform group-open:rotate-180" :size="18" aria-hidden="true"/>
+                        <ChevronDown weight="regular" class="transition-transform group-open:rotate-180" :size="18" aria-hidden="true"/>
                     </summary>
 
                     <div class="mt-3 grid gap-3">
@@ -341,7 +341,7 @@ function revoke(connection: Connection) {
                             <span class="block text-sm font-semibold text-foreground">Connection history</span>
                             <span class="mt-1 block text-sm text-muted-foreground">{{ revokedConnections.length }} revoked</span>
                         </span>
-                        <ChevronDown class="transition-transform group-open:rotate-180" :size="18" aria-hidden="true"/>
+                        <ChevronDown weight="regular" class="transition-transform group-open:rotate-180" :size="18" aria-hidden="true"/>
                     </summary>
 
                     <div class="mt-4 divide-y divide-border border-t border-border">

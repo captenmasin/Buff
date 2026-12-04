@@ -4,6 +4,7 @@ export type TrendChartRow = {
     date: Date;
     weight?: number;
     bodyFat?: number;
+    measurement?: number;
     goal?: number;
 };
 
@@ -66,17 +67,18 @@ export function chartTickFormatter(domain: [number, number]): (value: number | D
     return (value) => formatter.format(value);
 }
 
-export function chartYDomain(values: number[], goal: number | null): [number | undefined, number | undefined] {
-    if (goal === null) {
+export function chartYDomain(values: number[], _goal: number | null = null): [number | undefined, number | undefined] {
+    const readings = values.filter(Number.isFinite);
+
+    if (readings.length === 0) {
         return [undefined, undefined];
     }
 
-    const lowest = values.length > 0 ? Math.min(...values, goal) : goal;
-    const highest = values.length > 0 ? Math.max(...values, goal) : goal;
-    const span = highest - lowest;
-    const padding = Math.max(span * 0.12, Math.abs(goal) * 0.03, 1);
+    const lowest = Math.min(...readings);
+    const highest = Math.max(...readings);
+    const padding = Math.max((highest - lowest) * 0.15, 0.2);
 
-    return [Math.max(0, lowest - padding), undefined];
+    return [Math.max(0, Math.floor(Number((lowest - padding).toFixed(6)) * 10) / 10), Math.ceil(Number((highest + padding).toFixed(6)) * 10) / 10];
 }
 
 export function buildWeightChartData(

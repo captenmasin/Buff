@@ -2,7 +2,7 @@
 import {Head} from '@inertiajs/vue3';
 import axios from 'axios';
 import {computed, onBeforeUnmount, onMounted, ref} from 'vue';
-import {Link2} from '@lucide/vue';
+import {PhLink as Link2} from '@phosphor-icons/vue';
 import Card from '../../Components/Card.vue';
 import SettingsPageHeader from '../../Components/SettingsPageHeader.vue';
 import Button from '../../Components/ui/button/Button.vue';

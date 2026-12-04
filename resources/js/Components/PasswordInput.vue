@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Eye, EyeOff } from '@lucide/vue';
+import {PhEye as Eye, PhEyeSlash as EyeOff} from '@phosphor-icons/vue';
 import type { HTMLAttributes } from 'vue';
 import { ref } from 'vue';
 import { cn } from '@/lib/utils';
@@ -21,7 +21,7 @@ const passwordVisible = ref(false);
 </script>
 
 <template>
-    <span :class="cn('relative block', props.class)">
+    <span data-form-field :class="cn('relative block', props.class)">
         <Input
             v-bind="$attrs"
             v-model="model"
@@ -31,7 +31,7 @@ const passwordVisible = ref(false);
         />
         <button
             type="button"
-            class="absolute inset-y-0 right-0 grid w-12 place-items-center rounded-r-lg text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+            class="absolute inset-y-0 right-0 grid w-12 place-items-center rounded-r-lg text-muted-foreground hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
             :aria-label="passwordVisible ? 'Hide password' : 'Show password'"
             :disabled="disabled"
             @pointerdown.prevent

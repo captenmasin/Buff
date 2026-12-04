@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import OfflineStatus from './OfflineStatus.vue';
 import { computed } from 'vue';
-import { ArrowLeft } from '@lucide/vue';
+import {PhCaretLeft as ChevronLeft} from '@phosphor-icons/vue';
 import { publicAssetUrl } from '../publicAssetUrl';
 import Button from './ui/button/Button.vue';
+import type {FormFeedback} from '../formFeedback';
 
 const props = withDefaults(defineProps<{
     phase: string;
@@ -12,6 +14,7 @@ const props = withDefaults(defineProps<{
     backDisabled?: boolean;
     processing?: boolean;
     showNext?: boolean;
+    formFeedback?: FormFeedback;
 }>(), {
     nextLabel: 'Next',
     nextDisabled: false,
@@ -30,11 +33,15 @@ const progressWidth = computed(() => `${Math.min(100, Math.max(0, props.progress
 
 <template>
     <main class="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
-        <header class="mx-auto w-full max-w-md px-5 min-[480px]:px-0 pb-4 pt-[calc(env(safe-area-inset-top,0px)+1.25rem)] sm:max-w-lg">
+        <form v-form-feedback="formFeedback" class="flex min-h-0 flex-1 flex-col" @submit.prevent="emit('next')">
+        <header class="mx-auto w-full max-w-md px-5 min-[480px]:px-0 pb-4 pt-[calc(var(--app-inset-top)+1.25rem)] sm:max-w-lg">
             <div class="flex items-center justify-between gap-4">
                 <img :src="publicAssetUrl('/logo.svg')" alt="Buff" class="h-auto w-24 dark:hidden" />
                 <img :src="publicAssetUrl('/logo-dark.svg')" alt="Buff" class="hidden h-auto w-24 dark:block" />
-                <p class="text-sm font-semibold">{{ phase }}</p>
+                <div class="flex items-center gap-3">
+                    <OfflineStatus />
+                    <p class="text-sm font-semibold">{{ phase }}</p>
+                </div>
             </div>
             <div
                 class="mt-5 h-1.5 overflow-hidden rounded-full bg-secondary"
@@ -48,41 +55,41 @@ const progressWidth = computed(() => `${Math.min(100, Math.max(0, props.progress
             </div>
         </header>
 
-        <section class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-8">
+        <section class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5">
             <div class="mx-auto w-full max-w-md sm:max-w-lg">
                 <slot />
             </div>
         </section>
 
-        <footer class="border-t border-border/70 bg-background px-5 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] pt-4">
+        <footer class="border-t border-border/70 bg-background px-5 pb-[calc(var(--app-inset-bottom)+1rem)] pt-4">
             <div
                 class="mx-auto w-full max-w-md gap-3 sm:max-w-lg"
-                :class="showNext ? 'grid grid-cols-[3.5rem_1fr]' : 'flex'"
+                :class="showNext ? 'grid grid-cols-[3.25rem_1fr]' : 'flex'"
             >
                 <Button
                     type="button"
                     variant="surface"
                     size="icon"
-                    class="size-14 rounded-full"
+                    class="size-13 rounded-full"
                     aria-label="Go back"
                     :disabled="backDisabled"
                     @click="emit('back')"
                 >
-                    <ArrowLeft :size="24" />
+                    <ChevronLeft weight="regular" :size="24" />
                 </Button>
                 <Button
                     v-if="showNext"
-                    type="button"
+                    type="submit"
                     size="lg"
-                    class="h-14 rounded-full text-lg font-semibold"
+                    class="h-13 rounded-xl text-base font-medium"
                     :disabled="nextDisabled"
                     :loading="processing"
                     loading-label="Please wait…"
-                    @click="emit('next')"
                 >
                     {{ nextLabel }}
                 </Button>
             </div>
         </footer>
+        </form>
     </main>
 </template>

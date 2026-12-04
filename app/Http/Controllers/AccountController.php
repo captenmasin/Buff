@@ -274,7 +274,7 @@ class AccountController extends Controller
         $this->credentials->clear();
         $localData->wipe();
 
-        return redirect()->route('account.login')->with('message', 'Signed out');
+        return redirect()->route('account.login');
     }
 
     public function destroyLocalData(LocalAccountData $localData): RedirectResponse
@@ -342,7 +342,7 @@ class AccountController extends Controller
     private function accountRedirect(): RedirectResponse
     {
         if (DailyGoal::query()->doesntExist()) {
-            $this->sync->sync();
+            $this->sync->sync(stopAfterOnboarding: true);
         }
 
         return redirect()->intended('/');

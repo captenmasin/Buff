@@ -29,9 +29,7 @@ import com.nativephp.mobile.R
 import com.nativephp.mobile.bridge.BridgeError
 import com.nativephp.mobile.bridge.BridgeFunction
 import com.nativephp.mobile.bridge.BridgeResponse
-import com.nativephp.mobile.bridge.LaravelEnvironment
 import com.nativephp.mobile.bridge.PHPBridge
-import com.nativephp.mobile.bridge.plugins.registerContextOnlyBridgeFunctions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -511,27 +509,15 @@ fun startBackgroundTaskNotifications(context: Context) {
 private fun runBackgroundArtisan(context: Context, command: String): String =
     synchronized(BACKGROUND_ARTISAN_LOCK) {
         val bridge = PHPBridge(context)
-        var booted = false
 
         try {
             if (bridge.nativeSetEnv(BACKGROUND_ENV, "1", 1) != 0) {
                 throw IllegalStateException("Could not mark the NativePHP background runtime.")
             }
 
-            LaravelEnvironment(context).initializeForBackground()
-            registerContextOnlyBridgeFunctions(context)
-
-            val bootstrap = "${bridge.getLaravelPath()}/vendor/nativephp/mobile/bootstrap/android/persistent.php"
-            if (bridge.nativeEphemeralBoot(bootstrap) != 0) {
-                throw IllegalStateException("Could not boot the NativePHP background runtime.")
-            }
-            booted = true
-
-            bridge.nativeEphemeralArtisan(command)
+            PHPBridge.runArtisan(context, command)
+                ?: throw IllegalStateException("Could not boot the NativePHP background runtime.")
         } finally {
-            if (booted) {
-                bridge.nativeEphemeralShutdown()
-            }
             bridge.nativeSetEnv(BACKGROUND_ENV, "0", 1)
         }
     }

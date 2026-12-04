@@ -1,17 +1,22 @@
 <script setup lang="ts">
-import { BridgeCall } from '#nativephp';
+import CloseButton from '../Components/CloseButton.vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import axios from 'axios';
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
-import { Camera, Check, Circle, Image as ImageIcon, LoaderCircle, SwitchCamera, Trash2, TrendingDown, TrendingUp, X } from '@lucide/vue';
+import {useMediaQuery} from '@vueuse/core';
+import MobileProgressPhotos from '../Components/MobileProgressPhotos.vue';
+import { computed, defineAsyncComponent, nextTick, onUnmounted, ref, watch, type ObjectDirective } from 'vue';
+import {PhCamera as Camera, PhCaretDown as CaretDown, PhImage as ImageIcon, PhPencilSimple as Pencil, PhPlus as Plus, PhSpinnerGap as LoaderCircle, PhTrash as Trash2} from '@phosphor-icons/vue';
 import AppSheet from '../Components/AppSheet.vue';
-import Card from '../Components/Card.vue';
 import ConfirmSheet from '../Components/ConfirmSheet.vue';
 import PageHeader from '../Components/PageHeader.vue';
-import ProgressTrendChart from '../Components/ProgressTrendChart.vue';
+import Tabs from '../Components/Tabs.vue';
+import SwipeActions from '../Components/SwipeActions.vue';
+import BodyMeasurements from '../Components/BodyMeasurements.vue';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../Components/ui/select';
 import Button from '../Components/ui/button/Button.vue';
 import type { ChartConfig } from '../Components/ui/chart';
 import Input from '../Components/ui/input/Input.vue';
+import { NumberField, NumberFieldDecrement, NumberFieldIncrement, NumberFieldInput } from '../Components/ui/number-field';
 import Textarea from '../Components/ui/textarea/Textarea.vue';
 import {
     formatBodyValue,
@@ -24,11 +29,12 @@ import {
     type MeasurementUnit,
     type WeightUnit,
 } from '../bodyUnits';
+import { formatDisplayDate, parseLocalDate } from '../dateFormat';
 import { responseErrorMessage } from '../foodRequests';
 import { hapticImpact } from '../haptics';
 import { photoDataUrl } from '../photoDataUrl';
-import { resizePhoto } from '../photoResize';
-import { buildBodyFatChartData, buildWeightChartData, chartXDomain, deltaTone } from '../progressChart';
+import { measurementFields, type MeasurementKey } from '../progressMeasurements';
+import { buildBodyFatChartData, buildWeightChartData, chartXDomain } from '../progressChart';
 import {
     isProgressPhotoPose,
     progressPhotoCaptureLabels,
@@ -37,7 +43,11 @@ import {
     selectPoseOverlays,
     sortProgressPhotos,
     type ProgressPhotoPose,
+    type SelectedProgressPhoto,
 } from '../progressPhotos';
+
+const ProgressTrendChart = defineAsyncComponent(() => import('../Components/ProgressTrendChart.vue'));
+const ProgressPhotoSession = defineAsyncComponent(() => import('../Components/ProgressPhotoSession.vue'));
 
 interface BodyMetric {
     id: string;
@@ -67,17 +77,8 @@ interface BodyDelta { weight_kg: number; body_fat_percent: number | null }
 interface WeightTrend { weight_kg: number; delta_kg: number | null }
 interface UnitPreferences { weight_unit: WeightUnit; height_unit: HeightUnit; measurement_unit: MeasurementUnit }
 interface MeasurementSummaryItem { value_cm: number; delta_cm: number | null }
-interface SelectedPhoto { file: File; preview: string; pose: ProgressPhotoPose }
 interface ProgressPhoto { id: string; url: string; mime_type?: string; pose?: string | null; pending?: boolean }
 
-const measurementFields = [
-    { key: 'chest_cm', label: 'Chest' },
-    { key: 'waist_cm', label: 'Waist' },
-    { key: 'hips_cm', label: 'Hips' },
-    { key: 'upper_arm_cm', label: 'Upper arm' },
-    { key: 'thigh_cm', label: 'Thigh' },
-] as const;
-type MeasurementKey = typeof measurementFields[number]['key'];
 type MeasurementSummary = Record<MeasurementKey, MeasurementSummaryItem | null>;
 
 const props = withDefaults(defineProps<{
@@ -96,41 +97,42 @@ const props = withDefaults(defineProps<{
     history: BodyMetric[];
 }>(), { latest: null, goals: null, energy: null, trend: null, delta: null });
 
+const isMobile = useMediaQuery('(width < 40rem)');
+const pendingMetricAction = ref<string | null>(null);
+const metricDateInputKey = ref(0);
+const mobilePhotos = ref<InstanceType<typeof MobileProgressPhotos> | null>(null);
+const metricDrawerOpen = ref(false);
+const editingMetric = ref(false);
+const formMetric = ref<BodyMetric | null>(null);
+const photosExpanded = ref(false);
+const photosPanel = ref<HTMLElement | null>(null);
+const notesExpanded = ref(false);
+const notesPanel = ref<HTMLElement | null>(null);
 const pendingDelete = ref<BodyMetric | null>(null);
 const pendingPhotoDelete = ref<ProgressPhoto | null>(null);
 const deleteProcessing = ref(false);
 const deleteError = ref('');
 const activeChart = ref(0);
-const photoInput = ref<HTMLInputElement | null>(null);
-const sheetPhotoInput = ref<HTMLInputElement | null>(null);
-const selectedPhotos = ref<Partial<Record<ProgressPhotoPose, SelectedPhoto>>>({});
+const selectedPhotos = ref<Partial<Record<ProgressPhotoPose, SelectedProgressPhoto>>>({});
 const metricDateLoading = ref(false);
 const metricLoadError = ref('');
 const photoUploadError = ref('');
 const photoUploading = ref(false);
 const photosMetric = ref<BodyMetric | null>(null);
+const viewingPhotoId = ref('');
 const remotePhotos = ref<ProgressPhoto[]>([]);
 const remotePhotosLoading = ref(false);
 const photoCache = ref<Record<string, ProgressPhoto[]>>({});
 const overlayByPose = ref<Partial<Record<ProgressPhotoPose, { photo: ProgressPhoto; date: string }>>>({});
-const overlayOpacity = ref(0.35);
 const capturingPose = ref<ProgressPhotoPose>('front');
-const libraryPose = ref<ProgressPhotoPose>('front');
+const chooseInitialPose = ref(false);
 const cameraOpen = ref(false);
-const cameraStarting = ref(false);
-const cameraReady = ref(false);
-const cameraError = ref('');
-const cameraPermissionDenied = ref(false);
-const cameraFacing = ref<'user' | 'environment'>('user');
-const cameraVideo = ref<HTMLVideoElement | null>(null);
 const photoTargetMetric = ref<BodyMetric | null>(null);
-let cameraStream: MediaStream | null = null;
 let photoRequest = 0;
 let metricDateRequest = 0;
 let overlayRequest = 0;
 let photoTrigger: HTMLElement | null = null;
 const photoLoads: Record<string, Promise<ProgressPhoto[]>> = {};
-const canOpenCameraSettings = import.meta.env.MODE === 'ios' || import.meta.env.MODE === 'android';
 
 const metricForm = useForm({
     date: props.today,
@@ -144,16 +146,36 @@ const metricForm = useForm({
     notes: props.latest?.date === props.today ? props.latest.notes : '',
 });
 
+const metricTitle = computed(() => editingMetric.value ? 'Edit measurement' : 'Log measurement');
+const metricBusy = computed(() => metricForm.processing || photoUploading.value);
 const hasHistory = computed(() => props.history.length > 0);
-const hasDelta = computed(() => Boolean(props.delta));
-const hasTrendDelta = computed(() => props.trend?.delta_kg !== null && props.trend?.delta_kg !== undefined);
+const historyMonths = computed(() => {
+    const formatter = new Intl.DateTimeFormat('en-GB', {month: 'long', year: 'numeric'});
+    const sorted = props.history.toSorted((left, right) => right.date.localeCompare(left.date));
+    const groups = Object.groupBy(sorted, metric => metric.date.slice(0, 7));
+
+    return Object.entries(groups).map(([key, metrics]) => ({
+        key,
+        label: formatter.format(parseLocalDate(`${key}-01`)),
+        metrics: metrics ?? [],
+    }));
+});
+const historyMonthOverrides = ref<Record<string, boolean>>({});
+const collapsedHistoryMonths = computed(() => new Set(historyMonths.value
+    .filter((month, index) => !(historyMonthOverrides.value[month.key] ?? index === 0))
+    .map(month => month.key)));
+
+function toggleHistoryMonth(key: string): void {
+    historyMonthOverrides.value[key] = collapsedHistoryMonths.value.has(key);
+}
+
 const rangeOptions = [
-    { key: '30', label: '30', accessibleLabel: '30 days' },
-    { key: '90', label: '90', accessibleLabel: '90 days' },
-    { key: '180', label: '180', accessibleLabel: '180 days' },
-    { key: 'all', label: 'All', accessibleLabel: 'All time' },
+    { key: '30', label: '30 days', accessibleLabel: '30 days' },
+    { key: '90', label: '90 days', accessibleLabel: '90 days' },
+    { key: '180', label: '180 days', accessibleLabel: '180 days' },
+    { key: 'all', label: 'All time', accessibleLabel: 'All time' },
 ] as const;
-const latestWeight = computed(() => weightFromKg(props.trend?.weight_kg ?? props.latest?.weight_kg, props.preferences.weight_unit));
+const latestWeight = computed(() => weightFromKg(props.latest?.weight_kg, props.preferences.weight_unit));
 const weightMinimum = computed(() => weightFromKg(20, props.preferences.weight_unit) ?? 20);
 const weightMaximum = computed(() => weightFromKg(1000, props.preferences.weight_unit) ?? 1000);
 const previousWeight = computed(() => {
@@ -161,16 +183,33 @@ const previousWeight = computed(() => {
 
     return weight === null ? undefined : String(weight);
 });
-const previousBodyFat = computed(() => {
-    if (props.latest?.body_fat_percent != null) {
-        return String(props.latest.body_fat_percent);
+
+async function toggleMetricSection(section: 'photos' | 'notes'): Promise<void> {
+    const expanded = section === 'photos' ? photosExpanded : notesExpanded;
+    const panelRef = section === 'photos' ? photosPanel : notesPanel;
+    expanded.value = !expanded.value;
+    if (!expanded.value) return;
+
+    await nextTick();
+    const panel = panelRef.value;
+    if (!panel) return;
+
+    try {
+        await Promise.all(panel.getAnimations().map(animation => animation.finished));
+    } catch {
+        return;
     }
 
-    const prior = props.history.find((metric) => metric.body_fat_percent !== null);
+    if (!expanded.value || panelRef.value !== panel) return;
+    const reducedMotion = document.documentElement.hasAttribute('data-reduce-motion') || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    panel.scrollIntoView({block: 'nearest', behavior: reducedMotion ? 'instant' : 'smooth'});
+}
 
-    return prior?.body_fat_percent == null ? undefined : String(prior.body_fat_percent);
-});
-const displayTrendDelta = computed(() => weightFromKg(props.trend?.delta_kg, props.preferences.weight_unit));
+function updateMetricNumber(field: 'weight_kg' | 'body_fat_percent' | MeasurementKey, value: number | undefined): void {
+    metricForm[field] = value ?? '';
+    metricForm.clearErrors(field);
+}
+
 const displayHeight = computed(() => heightFromCm(props.profile.height_cm, props.preferences.height_unit));
 const displayTargetWeight = computed(() => weightFromKg(props.goals?.target_weight_kg, props.preferences.weight_unit));
 const currentBmi = computed(() => props.latest?.weight_kg && props.profile.height_cm ? (Number(props.latest.weight_kg) / (Number(props.profile.height_cm) / 100) ** 2).toFixed(1) : null);
@@ -197,16 +236,6 @@ const hasBodyFatChart = computed(() => bodyFatChartData.value.some((row) => row.
 const hasMeasurements = computed(() => measurementFields.some(({ key }) => props.measurements[key] !== null));
 const weightChartLines = computed(() => displayTargetWeight.value === null ? ['weight'] : ['weight', 'goal']);
 const bodyFatChartLines = computed(() => props.goals?.target_body_fat_percent == null ? ['bodyFat'] : ['bodyFat', 'goal']);
-const weightDeltaClass = computed(() => deltaTone(
-    props.trend?.delta_kg,
-    props.latest?.weight_kg,
-    props.goals?.target_weight_kg,
-));
-const bodyFatDeltaClass = computed(() => deltaTone(
-    props.delta?.body_fat_percent,
-    props.latest?.body_fat_percent,
-    props.goals?.target_body_fat_percent,
-));
 const weightChartConfig: ChartConfig = {
     weight: { label: 'Weight', color: 'var(--chart-1)' },
     goal: { label: 'Goal', color: 'var(--food)' },
@@ -216,13 +245,35 @@ const bodyFatChartConfig: ChartConfig = {
     goal: { label: 'Goal', color: 'var(--food)' },
 };
 const selectedPhotoCount = computed(() => progressPhotoPoses.filter((pose) => Boolean(selectedPhotos.value[pose])).length);
-const activeOverlay = computed(() => overlayByPose.value[capturingPose.value] ?? null);
-const activeOverlayPhoto = computed(() => activeOverlay.value?.photo ?? null);
-const overlaySourceDate = computed(() => activeOverlay.value?.date ?? null);
-const mirrorPreview = computed(() => cameraFacing.value === 'user');
+const mobileWeightChange = computed(() => {
+    const readings = props.history.toSorted((a, b) => a.date.localeCompare(b.date));
+    return readings.length > 1 ? Math.round((weightFromKg(readings.at(-1)!.weight_kg, props.preferences.weight_unit)! - weightFromKg(readings[0].weight_kg, props.preferences.weight_unit)!) * 10) / 10 : null;
+});
+const mobileFormPhotos = computed(() => sortProgressPhotos([
+    ...formPhotos().filter(photo => !isProgressPhotoPose(photo.pose) || !selectedPhotos.value[photo.pose])
+        .map(photo => ({...photo, draft: false, status: photo.pending ? 'Waiting to upload' : 'Saved'})),
+    ...progressPhotoPoses.filter(pose => selectedPhotos.value[pose])
+        .map(pose => ({id: `draft-${pose}`, pose, url: selectedPhotos.value[pose]!.preview, draft: true, status: 'Unsaved'})),
+]));
 
-function measurementDisplay(value: number | null | undefined): number | null {
-    return measurementFromCm(value, props.preferences.measurement_unit);
+function requestMetricDate(value: string | number): void {
+    const date = String(value);
+    if (date === metricForm.date || metricBusy.value) return;
+    if (isMobile.value && (metricForm.isDirty || selectedPhotoCount.value > 0)) {
+        pendingMetricAction.value = date;
+        metricDateInputKey.value++;
+        return;
+    }
+    metricForm.date = date;
+}
+
+function discardMetricDraft(): void {
+    const action = pendingMetricAction.value;
+    pendingMetricAction.value = null;
+    if (action === 'close') {
+        clearSelectedPhotos();
+        metricDrawerOpen.value = false;
+    } else if (action !== null) metricForm.date = action;
 }
 
 function measurementFormPayload(data: Record<MeasurementKey, number | string>): Partial<Record<MeasurementKey, number | string>> {
@@ -270,6 +321,32 @@ async function loadHistoryPhotos(): Promise<void> {
     await Promise.allSettled(props.history.map((metric) => loadPhotosForMetric(metric.id)));
 }
 
+const historyPhotoIds = new WeakMap<Element, string>();
+let historyPhotoObserver: IntersectionObserver | undefined;
+const vHistoryPhotos: ObjectDirective<HTMLElement, string> = {
+    mounted(element, {value}) {
+        historyPhotoIds.set(element, value);
+        historyPhotoObserver ??= new IntersectionObserver((entries) => {
+            for (const entry of entries) {
+                if (!entry.isIntersecting || entry.intersectionRatio === 0) {
+                    continue;
+                }
+
+                const metricId = historyPhotoIds.get(entry.target);
+                if (metricId) {
+                    historyPhotoObserver?.unobserve(entry.target);
+                    void loadPhotosForMetric(metricId).catch(() => undefined);
+                }
+            }
+        }, {rootMargin: '160px', threshold: 0.01});
+        historyPhotoObserver.observe(element);
+    },
+    unmounted(element) {
+        historyPhotoObserver?.unobserve(element);
+        historyPhotoIds.delete(element);
+    },
+};
+
 function clearSelectedPhotos(): void {
     progressPhotoPoses.forEach((pose) => {
         const photo = selectedPhotos.value[pose];
@@ -288,29 +365,18 @@ async function assignPhoto(pose: ProgressPhotoPose, file: File): Promise<void> {
         URL.revokeObjectURL(existing.preview);
     }
 
-    const resized = await resizePhoto(file);
-    selectedPhotos.value[pose] = {file: resized, preview: URL.createObjectURL(resized), pose};
-}
-
-function nextEmptyPose(after: ProgressPhotoPose): ProgressPhotoPose | null {
-    const start = progressPhotoPoses.indexOf(after) + 1;
-
-    for (let offset = 0; offset < progressPhotoPoses.length; offset++) {
-        const pose = progressPhotoPoses[(start + offset) % progressPhotoPoses.length];
-
-        if (!selectedPhotos.value[pose]) {
-            return pose;
-        }
-    }
-
-    return null;
+    selectedPhotos.value[pose] = {file, preview: URL.createObjectURL(file), pose};
 }
 
 async function loadOverlayPhotos(): Promise<void> {
+    if (!cameraOpen.value) {
+        return;
+    }
+
     const request = ++overlayRequest;
     await loadHistoryPhotos();
 
-    if (request !== overlayRequest) {
+    if (request !== overlayRequest || !cameraOpen.value) {
         return;
     }
 
@@ -323,26 +389,8 @@ async function loadOverlayPhotos(): Promise<void> {
     );
 }
 
-async function selectProgressPhotos(event: Event): Promise<void> {
-    const input = event.target instanceof HTMLInputElement ? event.target : null;
-    const file = input?.files?.[0];
-
-    try {
-        if (file) {
-            photoUploadError.value = '';
-            await assignPhoto(libraryPose.value, file);
-        }
-
-        if (file && photoTargetMetric.value) {
-            await uploadTargetedPhotos();
-        }
-    } catch {
-        photoUploadError.value = 'Could not prepare that image. Choose another photo.';
-    } finally {
-        if (input) {
-            input.value = '';
-        }
-    }
+function formPhotos(): ProgressPhoto[] {
+    return formMetric.value ? cachedPhotos(formMetric.value.id) ?? [] : [];
 }
 
 function removeSelectedPhoto(pose: ProgressPhotoPose): void {
@@ -358,164 +406,47 @@ function removeSelectedPhoto(pose: ProgressPhotoPose): void {
     selectedPhotos.value = next;
 }
 
-function openLibrary(pose: ProgressPhotoPose): void {
-    libraryPose.value = pose;
-    stopCamera();
-    photoInput.value?.click();
-}
-
-function cameraPermissionWasDenied(error: unknown): boolean {
-    const errorName = error instanceof DOMException || error instanceof Error ? error.name : null;
-
-    return errorName === 'NotAllowedError' || errorName === 'PermissionDeniedError';
-}
-
-function cameraErrorMessage(error: unknown): string {
-    if (cameraPermissionWasDenied(error)) {
-        return 'Camera permission was denied. Allow camera access for Buff, or choose a photo from your library.';
-    }
-
-    const errorName = error instanceof DOMException || error instanceof Error ? error.name : null;
-
-    if (errorName === 'NotFoundError' || errorName === 'DevicesNotFoundError') {
-        return 'No usable camera was found. Choose a photo from your library instead.';
-    }
-
-    return 'Could not open the camera. Choose a photo from your library instead.';
-}
-
-async function acquireCameraStream(): Promise<MediaStream | null> {
-    cameraPermissionDenied.value = false;
-
-    if (!navigator.mediaDevices?.getUserMedia) {
-        cameraError.value = 'Camera is not available on this device. Choose a photo from your library instead.';
-        return null;
-    }
-
-    try {
-        return await navigator.mediaDevices.getUserMedia({
-            audio: false,
-            video: {
-                facingMode: { ideal: cameraFacing.value },
-            },
-        });
-    } catch (error) {
-        cameraPermissionDenied.value = cameraPermissionWasDenied(error);
-        cameraError.value = cameraErrorMessage(error);
-        return null;
-    }
-}
-
-async function openCameraSettings(): Promise<void> {
-    try {
-        await BridgeCall('System.OpenAppSettings');
-    } catch {
-        cameraError.value = 'Could not open Settings. Open Buff in your device Settings to allow camera access.';
-    }
-}
-
-async function attachCameraStream(stream: MediaStream): Promise<void> {
-    cameraStream = stream;
-    await nextTick();
-
-    if (cameraVideo.value) {
-        cameraVideo.value.srcObject = stream;
-        await cameraVideo.value.play().catch(() => undefined);
-    }
-}
-
-function openFormCamera(pose: ProgressPhotoPose): void {
+function openFormCamera(pose?: ProgressPhotoPose, startAtPose = false): void {
+    chooseInitialPose.value = startAtPose;
     photoTargetMetric.value = null;
-    void startCamera(pose);
-}
-
-async function startCamera(pose: ProgressPhotoPose = capturingPose.value): Promise<void> {
-    capturingPose.value = pose;
-    stopCameraStream();
-    cameraError.value = '';
-    cameraStarting.value = true;
+    capturingPose.value = pose ?? progressPhotoPoses.find(key => !selectedPhotos.value[key] && !formPhotos().some(photo => photo.pose === key)) ?? 'front';
+    photoUploadError.value = '';
     cameraOpen.value = true;
-    cameraReady.value = false;
     void loadOverlayPhotos();
+}
 
-    const stream = await acquireCameraStream();
-
-    if (!stream) {
-        cameraOpen.value = false;
-        cameraStarting.value = false;
+async function savePhotoSession(photos: Partial<Record<ProgressPhotoPose, SelectedProgressPhoto>>): Promise<void> {
+    clearSelectedPhotos();
+    for (const pose of progressPhotoPoses) {
+        if (photos[pose]) {
+            await assignPhoto(pose, photos[pose].file);
+        }
+    }
+    const metric = photoTargetMetric.value;
+    if (metric && !await uploadSelectedPhotos(metric.id)) {
         return;
     }
-
-    try {
-        await attachCameraStream(stream);
-    } finally {
-        cameraStarting.value = false;
-    }
-}
-
-function stopCameraStream(): void {
-    cameraStream?.getTracks().forEach((track) => track.stop());
-    cameraStream = null;
-
-    if (cameraVideo.value) {
-        cameraVideo.value.srcObject = null;
-    }
-}
-
-function stopCamera(): void {
-    stopCameraStream();
     cameraOpen.value = false;
-    cameraReady.value = false;
-    cameraStarting.value = false;
-}
-
-function markCameraReady(): void {
-    cameraReady.value = true;
-}
-
-async function flipCamera(): Promise<void> {
-    cameraFacing.value = cameraFacing.value === 'user' ? 'environment' : 'user';
-    await startCamera();
-}
-
-async function captureProgressPhoto(): Promise<void> {
-    const video = cameraVideo.value;
-
-    if (!video || !cameraReady.value) {
-        return;
-    }
-
-    hapticImpact();
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, video.videoWidth);
-    canvas.height = Math.max(1, video.videoHeight);
-    const context = canvas.getContext('2d');
-
-    if (!context) {
-        return;
-    }
-
-    if (mirrorPreview.value) {
-        context.translate(canvas.width, 0);
-        context.scale(-1, 1);
-    }
-
-    context.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
-
-    if (!blob) {
-        return;
-    }
-
-    const file = new File([blob], `${capturingPose.value}-${Date.now()}.jpg`, {type: 'image/jpeg'});
-    await assignPhoto(capturingPose.value, file);
-
-    const next = nextEmptyPose(capturingPose.value);
-
-    if (next) {
-        capturingPose.value = next;
+    photoTargetMetric.value = null;
+    if (metric) {
+        clearSelectedPhotos();
+        await showPhotos(metric);
     } else {
-        await closeCamera();
+        metricDrawerOpen.value = true;
+    }
+}
+
+function closePhotoSession(): void {
+    if (photoUploading.value) {
+        return;
+    }
+    const metric = photoTargetMetric.value;
+    cameraOpen.value = false;
+    photoTargetMetric.value = null;
+    photoUploadError.value = '';
+    if (metric) {
+        clearSelectedPhotos();
+        void showPhotos(metric);
     }
 }
 
@@ -555,8 +486,37 @@ async function uploadSelectedPhotos(metricId: string): Promise<boolean> {
     }
 }
 
+function openMetricDrawer(date: string = props.today): void {
+    metricForm.clearErrors();
+    metricLoadError.value = '';
+    photoUploadError.value = '';
+    clearSelectedPhotos();
+    photosExpanded.value = false;
+    notesExpanded.value = false;
+    metricDrawerOpen.value = true;
+
+    if (metricForm.date !== date) {
+        metricForm.date = date;
+    } else {
+        hydrateMetricForm(null);
+        void loadMetricForDate(date);
+    }
+}
+
+function closeMetricDrawer(): void {
+    if (metricBusy.value) {
+        return;
+    }
+
+    if (isMobile.value && (metricForm.isDirty || selectedPhotoCount.value > 0)) {
+        pendingMetricAction.value = 'close';
+        return;
+    }
+    metricDrawerOpen.value = false;
+}
+
 function saveMetric(): void {
-    if (metricDateLoading.value || metricLoadError.value || metricForm.errors.date) {
+    if (metricDateLoading.value || metricLoadError.value || metricForm.errors.date || metricBusy.value) {
         return;
     }
 
@@ -586,6 +546,7 @@ function saveMetric(): void {
                 }
 
                 clearSelectedPhotos();
+                metricDrawerOpen.value = false;
                 photoUploadError.value = '';
                 void loadOverlayPhotos();
             },
@@ -593,14 +554,13 @@ function saveMetric(): void {
 }
 
 function visitRange(range: string): void {
-    router.visit(`/progress?range=${range}`, { preserveScroll: true });
+    router.visit(`/progress?range=${range}`, { preserveScroll: true, preserveState: true });
 }
 
 function showChart(index: number): void {
     activeChart.value = index;
 }
 
-function deltaLabel(value: number | null | undefined, suffix: string): string { return value === null || value === undefined ? 'No change' : `${value > 0 ? '+' : ''}${value}${suffix}`; }
 function requestDelete(metric: BodyMetric): void {
     deleteError.value = '';
     pendingDelete.value = metric;
@@ -679,11 +639,18 @@ async function confirmPhotoDelete(): Promise<void> {
     }
 }
 
-function openPhotos(metric: BodyMetric, event: Event): void {
+function openPhotos(metric: BodyMetric, event: Event, trigger?: HTMLElement, photoId = ''): void {
+    if (isMobile.value) {
+        event.preventDefault();
+        event.stopPropagation();
+        mobilePhotos.value?.showDate(metric.date, photoId);
+        return;
+    }
+    viewingPhotoId.value = photoId;
     event.preventDefault();
     event.stopPropagation();
     hapticImpact();
-    photoTrigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+    photoTrigger = trigger ?? (event.currentTarget instanceof HTMLElement ? event.currentTarget : null);
 
     window.setTimeout(() => {
         void showPhotos(metric);
@@ -695,6 +662,7 @@ async function showPhotos(metric: BodyMetric): Promise<void> {
     const cached = cachedPhotos(metric.id);
     remotePhotos.value = cached ?? [];
     const request = ++photoRequest;
+    if (isMobile.value) void loadHistoryPhotos();
     remotePhotosLoading.value = cached === undefined;
 
     try {
@@ -716,98 +684,29 @@ async function showPhotos(metric: BodyMetric): Promise<void> {
 }
 
 function retakeRemotePhoto(photo: ProgressPhoto): void {
+    if (isProgressPhotoPose(photo.pose)) {
+        addPhotosForMetric(photo.pose);
+    }
+}
+
+function addPhotosForMetric(pose?: ProgressPhotoPose): void {
+    if (isMobile.value && metricDrawerOpen.value) {
+        closePhotos();
+        openFormCamera(pose, Boolean(pose));
+        return;
+    }
     const metric = photosMetric.value;
-
-    if (!metric || !isProgressPhotoPose(photo.pose)) {
+    if (!metric || photoUploading.value) {
         return;
     }
-
-    photoTargetMetric.value = metric;
-    closePhotos();
-    void startCamera(photo.pose);
-}
-
-async function addPhotosForMetric(): Promise<void> {
-    const metric = photosMetric.value;
-
-    if (!metric) {
-        return;
-    }
-
-    photoTargetMetric.value = metric;
-    hapticImpact();
-    capturingPose.value = 'front';
-    stopCameraStream();
-    cameraError.value = '';
-    cameraStarting.value = true;
-    cameraReady.value = false;
-
-    const stream = await acquireCameraStream();
-
-    if (!stream) {
-        cameraStarting.value = false;
-        return;
-    }
-
-    closePhotos();
-    cameraOpen.value = true;
-    void loadOverlayPhotos();
-
-    try {
-        await attachCameraStream(stream);
-    } finally {
-        cameraStarting.value = false;
-    }
-}
-
-function addPhotosFromLibrary(): void {
-    const metric = photosMetric.value;
-
-    if (!metric) {
-        return;
-    }
-
-    photoTargetMetric.value = metric;
-    libraryPose.value = progressPhotoPoses.find((pose) => !selectedPhotos.value[pose]) ?? 'front';
-    hapticImpact();
-    sheetPhotoInput.value?.click();
-}
-
-async function closeCamera(): Promise<void> {
-    const metric = photoTargetMetric.value;
-    stopCamera();
-    await uploadTargetedPhotos();
-
-    if (metric && photosMetric.value === null) {
-        await showPhotos(metric);
-    }
-}
-
-function handleNativeAndroidBack(event: Event): void {
-    if (!cameraOpen.value) {
-        return;
-    }
-
-    event.preventDefault();
-    void closeCamera();
-}
-
-async function uploadTargetedPhotos(): Promise<void> {
-    const metric = photoTargetMetric.value;
-
-    if (!metric || selectedPhotoCount.value === 0) {
-        return;
-    }
-
-    const uploaded = await uploadSelectedPhotos(metric.id);
-
-    if (!uploaded) {
-        return;
-    }
-
-    photoTargetMetric.value = null;
     clearSelectedPhotos();
-    await showPhotos(metric);
+    photoTargetMetric.value = metric;
+    chooseInitialPose.value = Boolean(pose);
+    capturingPose.value = pose ?? progressPhotoPoses.find(key => !remotePhotos.value.some(photo => photo.pose === key)) ?? 'front';
+    photoUploadError.value = '';
+    cameraOpen.value = true;
+    closePhotos();
+    void loadOverlayPhotos();
 }
 
 function closePhotos(): void {
@@ -816,7 +715,7 @@ function closePhotos(): void {
     remotePhotos.value = [];
     remotePhotosLoading.value = false;
 
-    if (!cameraStarting.value && !cameraOpen.value) {
+    if (!cameraOpen.value) {
         photoTrigger?.focus();
     }
 
@@ -824,6 +723,11 @@ function closePhotos(): void {
 }
 
 function hydrateMetricForm(metric: BodyMetric | null): void {
+    formMetric.value = metric;
+    if (metric) {
+        void loadPhotosForMetric(metric.id).catch(() => undefined);
+    }
+    editingMetric.value = metric !== null;
     metricForm.weight_kg = metric ? weightFromKg(metric.weight_kg, props.preferences.weight_unit) ?? '' : '';
     metricForm.body_fat_percent = metric?.body_fat_percent ?? '';
     metricForm.chest_cm = metric ? measurementFromCm(metric.chest_cm, props.preferences.measurement_unit) ?? '' : '';
@@ -832,6 +736,7 @@ function hydrateMetricForm(metric: BodyMetric | null): void {
     metricForm.upper_arm_cm = metric ? measurementFromCm(metric.upper_arm_cm, props.preferences.measurement_unit) ?? '' : '';
     metricForm.thigh_cm = metric ? measurementFromCm(metric.thigh_cm, props.preferences.measurement_unit) ?? '' : '';
     metricForm.notes = metric?.notes ?? '';
+    metricForm.defaults();
 }
 
 async function loadMetricForDate(date: string): Promise<void> {
@@ -841,6 +746,21 @@ async function loadMetricForDate(date: string): Promise<void> {
         metricDateLoading.value = false;
         metricLoadError.value = '';
         metricForm.setError('date', date ? 'Choose today or an earlier date.' : 'Choose a date.');
+
+        return;
+    }
+
+    const metric = props.history.find((entry) => entry.date === date)
+        ?? (props.latest?.date === date ? props.latest : null);
+    const dateIsLoaded = props.range === 'all'
+        || (date >= props.range_start && date <= props.range_end);
+
+    if (metric || dateIsLoaded) {
+        hydrateMetricForm(metric);
+        metricDateLoading.value = false;
+        metricLoadError.value = '';
+        metricForm.clearErrors('date');
+        void loadOverlayPhotos();
 
         return;
     }
@@ -885,329 +805,336 @@ watch(() => metricForm.date, (date) => {
     void loadMetricForDate(date);
 });
 
-watch(() => props.history.map((metric) => metric.id).join(','), () => {
-    void loadHistoryPhotos().then(() => {
-        void loadOverlayPhotos();
-    });
-}, { immediate: true });
-
-onMounted(() => {
-    window.addEventListener('buff:android-back', handleNativeAndroidBack);
-});
-
 onUnmounted(() => {
-    window.removeEventListener('buff:android-back', handleNativeAndroidBack);
+    historyPhotoObserver?.disconnect();
     overlayRequest++;
     metricDateRequest++;
-    stopCamera();
     clearSelectedPhotos();
 });
 </script>
 
 <template>
     <Head title="Progress" />
-    <section class="space-y-5">
+    <section class="space-y-6">
         <PageHeader>
             Progress
             <template #actions>
-                <Button :as="Link" href="/goals" variant="outline" size="sm">Edit goals</Button>
+                <Button type="button" size="sm" aria-label="Log measurement" aria-haspopup="dialog" :aria-expanded="metricDrawerOpen" @click="openMetricDrawer()">
+                    <Plus weight="regular" :size="17" aria-hidden="true" />Log
+                </Button>
             </template>
         </PageHeader>
 
-        <template v-if="hasHistory">
-            <article class="grid grid-cols-3 gap-2">
-                <Card class="px-3">
-                    <p class="field-label">Weight</p>
-                    <p class="mt-2 text-2xl font-semibold tracking-tight">{{ formatBodyValue(latestWeight) }}<span class="text-sm font-medium text-muted-foreground"> {{ preferences.weight_unit }}</span></p>
-                    <p class="mt-1 flex items-center gap-1 text-sm" :class="weightDeltaClass">
-                        <component :is="(trend?.delta_kg ?? 0) > 0 ? TrendingUp : TrendingDown" v-if="hasTrendDelta" :size="15" />
-                        {{ hasTrendDelta ? deltaLabel(displayTrendDelta, ` ${preferences.weight_unit}`) : 'First entry' }}
-                    </p>
-                </Card>
-                <Card class="px-3">
-                    <p class="field-label">Body fat</p>
-                    <p class="mt-2 text-2xl font-semibold tracking-tight">{{ latest?.body_fat_percent ?? '--' }}<span v-if="latest?.body_fat_percent !== null" class="text-sm font-medium text-muted-foreground">%</span></p>
-                    <p class="mt-1 text-sm" :class="bodyFatDeltaClass">{{ hasDelta ? deltaLabel(delta?.body_fat_percent, '%') : 'First entry' }}</p>
-                </Card>
-                <Card class="px-3">
-                    <p class="field-label">BMI</p>
-                    <p class="mt-2 text-2xl font-semibold tracking-tight">{{ currentBmi ?? '--' }}</p>
-                    <p class="mt-1 text-sm text-muted-foreground">
-                        <Link v-if="!displayHeight" href="/settings/body-profile" class="underline underline-offset-2">Set height</Link>
-                        <template v-else>{{ formatBodyValue(displayHeight) }} {{ preferences.height_unit }}</template>
-                    </p>
-                </Card>
-            </article>
-            <p v-if="energy" class="text-sm text-muted-foreground">
-                <span class="font-semibold text-foreground">{{ energy.tdee.toLocaleString() }} kcal</span>
-                estimated daily energy · BMR {{ energy.bmr.toLocaleString() }}
+        <template v-if="latest">
+            <section aria-label="Latest measurements" class="space-y-4">
+                <h2 class="text-sm font-medium">Latest measurements</h2>
+                <dl class="grid grid-cols-2 gap-5">
+                    <div class="min-w-0">
+                        <dt class="text-xs text-muted-foreground">Weight</dt>
+                        <dd class="mt-1 text-4xl font-semibold tracking-tight tabular-nums">{{ formatBodyValue(latestWeight) }}<span class="ml-1 text-sm font-normal text-muted-foreground">{{ preferences.weight_unit }}</span></dd>
+                        <p v-if="isMobile && mobileWeightChange !== null" class="mt-2 text-xs tabular-nums text-muted-foreground">{{ mobileWeightChange > 0 ? '+' : '' }}{{ formatBodyValue(mobileWeightChange) }} {{ preferences.weight_unit }} · {{ range === 'all' ? 'all time' : `${range} days` }}</p>
+                    </div>
+                    <div class="min-w-0 border-l border-border pl-5">
+                        <dt class="text-xs text-muted-foreground">Body fat</dt>
+                        <dd class="mt-1 text-4xl font-semibold tracking-tight tabular-nums">{{ latest.body_fat_percent ?? '—' }}<span v-if="latest.body_fat_percent !== null" class="ml-1 text-sm font-normal text-muted-foreground">%</span></dd>
+                    </div>
+                </dl>
+                <div class="-mx-4 flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 pt-3 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+                    <p class="text-xs text-muted-foreground">{{ formatDisplayDate(latest.date, {weekday: 'short'}) }}</p>
+                    <Link href="/settings/goals" class="inline-flex min-h-11 items-center text-xs font-medium">
+                        <template v-if="displayTargetWeight !== null">Target {{ formatBodyValue(displayTargetWeight) }} {{ preferences.weight_unit }}</template>
+                        <template v-else>Set target weight</template>
+                    </Link>
+                </div>
+            </section>
+
+            <section class="space-y-4" aria-label="Trends">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <Tabs
+                        v-if="hasBodyFatChart"
+                        :model-value="activeChart"
+                        :options="[{value: 0, label: 'Weight'}, {value: 1, label: 'Body fat'}]"
+                        label="Trend chart"
+                        @update:model-value="showChart"
+                    />
+                    <h2 v-else class="card-title">Weight</h2>
+                    <Select :model-value="range" name="range" class="w-32 shrink-0" @update:model-value="value => visitRange(String(value))">
+                        <SelectTrigger aria-label="Trend date range" class="data-[size=default]:h-11 gap-2 rounded-xl border-0 bg-muted px-3 text-sm dark:bg-muted">
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent align="end">
+                            <SelectItem v-for="option in rangeOptions" :key="option.key" :value="option.key">{{ option.label }}</SelectItem>
+                        </SelectContent>
+                    </Select>
+                </div>
+                <p v-if="!hasHistory" class="py-10 text-center text-sm text-muted-foreground">No measurements in this period. Choose a longer date range to see earlier entries.</p>
+                <div v-else-if="activeChart === 0 || !hasBodyFatChart" class="min-h-56" role="group" aria-label="Weight chart">
+                    <ProgressTrendChart
+                        :key="`weight-${range}`"
+                        :data="weightChartData"
+                        :config="weightChartConfig"
+                        :x-domain="chartDomain"
+                        :lines="weightChartLines"
+                        :dashed="['goal']"
+                        :value-suffix="` ${preferences.weight_unit}`"
+                    />
+                </div>
+                <div v-else class="min-h-56" role="group" aria-label="Body fat chart">
+                    <ProgressTrendChart
+                        :key="`body-fat-${range}`"
+                        :data="bodyFatChartData"
+                        :config="bodyFatChartConfig"
+                        :x-domain="chartDomain"
+                        :lines="bodyFatChartLines"
+                        :dashed="['goal']"
+                        value-suffix="%"
+                    />
+                </div>
+            </section>
+
+            <div class="-mx-4 flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 pt-4 text-sm sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+                <p class="text-muted-foreground">BMI <span class="ml-1 font-semibold tabular-nums text-foreground">{{ currentBmi ?? '—' }}</span></p>
+                <Link v-if="!displayHeight" href="/settings/body-profile" class="inline-flex min-h-11 items-center text-xs underline underline-offset-2">Set height</Link>
+                <p v-else class="text-xs text-muted-foreground">Height {{ formatBodyValue(displayHeight) }} {{ preferences.height_unit }}</p>
+            </div>
+            <p v-if="energy" class="text-xs leading-relaxed text-muted-foreground">
+                Estimated daily energy <span class="font-medium tabular-nums text-foreground">{{ energy.tdee.toLocaleString() }} kcal</span> · BMR {{ energy.bmr.toLocaleString() }} kcal
             </p>
-            <Card>
-                <div class="flex items-center justify-between gap-3">
-                    <h2 class="card-title">Trends</h2>
-                    <div class="flex rounded-xl bg-muted p-1 dark:bg-secondary" role="group" aria-label="Trend date range">
-                        <Button
-                            v-for="option in rangeOptions"
-                            :key="option.key"
-                            type="button"
-                            size="sm"
-                            class="h-8 min-w-10 rounded-lg px-2.5"
-                            :class="range === option.key
-                                ? 'bg-primary-container text-primary-container-foreground hover:bg-primary-container dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary'
-                                : 'text-foreground hover:bg-foreground/8'"
-                            :variant="range === option.key ? 'default' : 'ghost'"
-                            :aria-label="option.accessibleLabel"
-                            :aria-pressed="range === option.key"
-                            @click="visitRange(option.key)"
-                        >
-                            {{ option.label }}
-                        </Button>
-                    </div>
-                </div>
-                <div v-if="hasBodyFatChart" class="mt-4 flex rounded-xl bg-muted p-1 dark:bg-secondary" role="group" aria-label="Trend chart">
-                    <Button
-                        v-for="(label, index) in ['Weight', 'Body fat']"
-                        :key="label"
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        class="h-8 flex-1 rounded-lg"
-                        :class="activeChart === index ? 'bg-card text-foreground shadow-sm hover:bg-card' : 'text-muted-foreground'"
-                        :aria-pressed="activeChart === index"
-                        @click="showChart(index)"
-                    >
-                        {{ label }}
-                    </Button>
-                </div>
-                <div class="mt-4">
-                    <div v-if="activeChart === 0 || !hasBodyFatChart" role="group" aria-label="Weight chart">
-                        <div class="mb-2 flex justify-between">
-                            <span class="field-label">Weight</span>
-                            <span v-if="displayTargetWeight" class="text-xs text-muted-foreground">Goal {{ formatBodyValue(displayTargetWeight) }} {{ preferences.weight_unit }}</span>
-                        </div>
-                        <ProgressTrendChart
-                            :key="`weight-${range}`"
-                            :data="weightChartData"
-                            :config="weightChartConfig"
-                            :x-domain="chartDomain"
-                            :lines="weightChartLines"
-                            :dashed="['goal']"
-                            :dots="['weight']"
-                            :value-suffix="` ${preferences.weight_unit}`"
-                        />
-                    </div>
-                    <div v-else role="group" aria-label="Body fat chart">
-                        <div class="mb-2 flex justify-between">
-                            <span class="field-label">Body fat</span>
-                            <span v-if="goals?.target_body_fat_percent" class="text-xs text-muted-foreground">Goal {{ goals.target_body_fat_percent }}%</span>
-                        </div>
-                        <ProgressTrendChart
-                            :key="`body-fat-${range}`"
-                            :data="bodyFatChartData"
-                            :config="bodyFatChartConfig"
-                            :x-domain="chartDomain"
-                            :lines="bodyFatChartLines"
-                            :dashed="['goal']"
-                            :dots="['bodyFat']"
-                            value-suffix="%"
-                        />
-                    </div>
-                </div>
-            </Card>
         </template>
+        <div v-else class="space-y-2 py-10 text-center">
+            <h2 class="text-lg font-semibold tracking-tight">No measurements yet</h2>
+            <p class="text-sm text-muted-foreground">Log your weight to start tracking changes.</p>
+        </div>
 
-        <Card v-if="hasMeasurements">
-            <div>
-                <h2 class="card-title">Body measurements</h2>
-                <p class="mt-1 text-sm text-muted-foreground">Latest recorded values and change from the previous entry.</p>
-            </div>
-            <div class="mt-4 grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-5">
-                <div v-for="field in measurementFields" :key="field.key">
-                    <p class="field-label">{{ field.label }}</p>
-                    <p class="mt-1 text-xl font-semibold tracking-tight">
-                        {{ formatBodyValue(measurementDisplay(measurements[field.key]?.value_cm)) }}
-                        <span v-if="measurements[field.key]" class="text-xs font-medium text-muted-foreground">{{ preferences.measurement_unit }}</span>
-                    </p>
-                    <p class="mt-1 text-sm text-muted-foreground">
-                        <template v-if="measurements[field.key]?.delta_cm !== null && measurements[field.key]?.delta_cm !== undefined">
-                            {{ deltaLabel(measurementDisplay(measurements[field.key]?.delta_cm), ` ${preferences.measurement_unit}`) }}
-                        </template>
-                        <template v-else-if="measurements[field.key]">First entry</template>
-                        <template v-else>Not recorded</template>
-                    </p>
-                </div>
-            </div>
-        </Card>
+        <MobileProgressPhotos v-if="isMobile" ref="mobilePhotos" :today="today" />
 
-        <Card class="space-y-4">
-            <div>
-                <h2 class="card-title">Log measurement</h2>
-                <p class="mt-1 text-sm text-muted-foreground">
-                    {{ hasHistory ? 'Add or update a weigh-in for any day.' : 'Your first measurement unlocks trends and history.' }}
-                </p>
-            </div>
-            <form class="space-y-3" @submit.prevent="saveMetric">
-                <label class="block">
-                    <span class="field-label">Date</span>
-                    <Input v-model="metricForm.date" type="date" :max="today" class="mt-1" :aria-invalid="Boolean(metricForm.errors.date)" :aria-describedby="metricForm.errors.date ? 'metric-date-error' : undefined" />
-                    <span v-if="metricForm.errors.date" id="metric-date-error" class="text-sm text-destructive" role="alert">{{ metricForm.errors.date }}</span>
-                </label>
-                <p v-if="metricDateLoading" class="text-sm text-muted-foreground" role="status">Loading this check-in…</p>
-                <div v-if="metricLoadError" class="space-y-2">
-                    <p class="text-sm text-destructive" role="alert">{{ metricLoadError }}</p>
-                    <Button type="button" variant="surface" :disabled="metricDateLoading" @click="loadMetricForDate(metricForm.date)">Retry loading check-in</Button>
-                </div>
-                <fieldset :disabled="metricDateLoading || Boolean(metricLoadError) || Boolean(metricForm.errors.date)" class="space-y-3">
-                <div class="grid grid-cols-2 gap-3">
-                    <label>
-                        <span class="field-label">Weight {{ preferences.weight_unit }}</span>
-                        <Input v-model="metricForm.weight_kg" type="number" :min="weightMinimum" :max="weightMaximum" step="0.1" class="mt-1" :placeholder="previousWeight" :aria-invalid="Boolean(metricForm.errors.weight_kg)" :aria-describedby="metricForm.errors.weight_kg ? 'metric-weight-error' : undefined" @update:model-value="metricForm.clearErrors('weight_kg')" />
-                        <span v-if="metricForm.errors.weight_kg" id="metric-weight-error" class="text-sm text-destructive" role="alert">{{ metricForm.errors.weight_kg }}</span>
-                    </label>
-                    <label>
-                        <span class="field-label">Body fat %</span>
-                        <Input v-model="metricForm.body_fat_percent" type="number" min="1" max="80" step="0.1" class="mt-1" :placeholder="previousBodyFat" :aria-invalid="Boolean(metricForm.errors.body_fat_percent)" :aria-describedby="metricForm.errors.body_fat_percent ? 'metric-body-fat-error' : undefined" @update:model-value="metricForm.clearErrors('body_fat_percent')" />
-                        <span v-if="metricForm.errors.body_fat_percent" id="metric-body-fat-error" class="text-sm text-destructive" role="alert">{{ metricForm.errors.body_fat_percent }}</span>
-                    </label>
-                </div>
-                <details class="rounded-xl border border-border/60">
-                    <summary class="flex cursor-pointer items-center justify-between gap-3 px-3 py-3 text-sm font-semibold">
-                        <span>Body measurements</span>
-                        <span class="text-xs font-medium text-muted-foreground">Optional · {{ preferences.measurement_unit }}</span>
-                    </summary>
-                    <div class="grid grid-cols-2 gap-3 border-t border-border/60 p-3">
-                        <label v-for="field in measurementFields" :key="field.key" :class="field.key === 'thigh_cm' ? 'col-span-2' : ''">
-                            <span class="field-label">{{ field.label }} {{ preferences.measurement_unit }}</span>
-                            <Input
-                                v-model="metricForm[field.key]"
-                                type="number"
-                                :min="preferences.measurement_unit === 'cm' ? 1 : 0.4"
-                                :max="preferences.measurement_unit === 'cm' ? 500 : 196.9"
-                                step="0.1"
-                                class="mt-1"
-                                :placeholder="formatBodyValue(measurementDisplay(measurements[field.key]?.value_cm))"
-                                :aria-invalid="Boolean(metricForm.errors[field.key])"
-                                :aria-describedby="metricForm.errors[field.key] ? `metric-${field.key}-error` : undefined"
-                                @update:model-value="metricForm.clearErrors(field.key)"
-                            />
-                            <span v-if="metricForm.errors[field.key]" :id="`metric-${field.key}-error`" class="text-sm text-destructive" role="alert">{{ metricForm.errors[field.key] }}</span>
-                        </label>
-                    </div>
-                </details>
-                <div class="space-y-2 pt-4">
-                    <p class="text-sm font-semibold text-foreground">Progress photos</p>
-                    <div
-                        class="-mx-5 px-5 grid auto-cols-[calc((100%-1.5rem)/2.5)] grid-flow-col gap-3 overflow-x-auto overscroll-x-contain pb-1"
-                        aria-label="Progress photo poses"
-                    >
-                        <div v-for="pose in progressPhotoPoses" :key="pose" class="min-w-0 space-y-2">
-                            <span class="field-label">{{ progressPhotoLabels[pose] }}</span>
-                            <div class="relative aspect-square overflow-hidden rounded-2xl bg-muted">
-                                <button
-                                    v-if="selectedPhotos[pose]"
-                                    type="button"
-                                    class="h-full w-full"
-                                    :aria-label="`Retake ${progressPhotoLabels[pose].toLowerCase()} photo`"
-                                    @click="openFormCamera(pose)"
-                                >
-                                    <img :src="selectedPhotos[pose].preview" :alt="`${progressPhotoLabels[pose]} progress`" class="h-full w-full object-cover">
-                                </button>
-                                <button
-                                    v-else
-                                    type="button"
-                                    class="flex h-full w-full flex-col items-center justify-center gap-1.5 px-2 text-muted-foreground"
-                                    :aria-label="progressPhotoCaptureLabels[pose]"
-                                    @click="openFormCamera(pose)"
-                                >
-                                    <Camera :size="22" />
-                                    <span class="text-center text-xs font-medium leading-tight">{{ progressPhotoCaptureLabels[pose] }}</span>
-                                </button>
-                                <Button
-                                    v-if="selectedPhotos[pose]"
-                                    type="button"
-                                    size="icon"
-                                    variant="inverse"
-                                    class="absolute right-1.5 top-1.5 h-8 w-8"
-                                    aria-label="Remove photo"
-                                    @click="removeSelectedPhoto(pose)"
-                                >
-                                    <X :size="16" />
-                                </Button>
-                                <Button
-                                    v-else
-                                    type="button"
-                                    size="icon"
-                                    variant="inverse"
-                                    class="absolute right-1.5 top-1.5 h-8 w-8"
-                                    :aria-label="`Choose ${progressPhotoLabels[pose].toLowerCase()} from library`"
-                                    @click="openLibrary(pose)"
-                                >
-                                    <ImageIcon :size="16" />
-                                </Button>
-                            </div>
+        <BodyMeasurements
+            v-if="hasMeasurements"
+            :history="history"
+            :measurements="measurements"
+            :unit="preferences.measurement_unit"
+            :range="range"
+            :x-domain="chartDomain"
+        />
+
+        <section v-if="hasHistory" class="space-y-5">
+            <h2 class="card-title">History</h2>
+            <section v-for="month in historyMonths" :key="month.key" class="t-acc" :data-open="!collapsedHistoryMonths.has(month.key)" :aria-labelledby="`history-${month.key}`">
+                <h3 :id="`history-${month.key}`" class="text-sm font-semibold">
+                    <button type="button" class="flex min-h-11 w-full items-center justify-between gap-3 text-left" :aria-expanded="!collapsedHistoryMonths.has(month.key)" :aria-controls="`history-entries-${month.key}`" @click="toggleHistoryMonth(month.key)">
+                        <span>{{ month.label }}</span>
+                        <CaretDown weight="regular" :size="16" class="t-acc-chevron shrink-0 text-muted-foreground" aria-hidden="true" />
+                    </button>
+                </h3>
+                <div :id="`history-entries-${month.key}`" class="t-acc-panel -mx-4 sm:-mx-6 lg:-mx-8" :inert="collapsedHistoryMonths.has(month.key)" :aria-hidden="collapsedHistoryMonths.has(month.key)">
+                    <div class="t-acc-panel-inner">
+                        <div class="divide-y divide-border border-t border-border">
+                            <SwipeActions v-for="metric in month.metrics" :key="metric.id" :label="`measurements on ${metric.date}`" class="sm:rounded-none">
+                                <template #default>
+                                    <div v-history-photos="metric.id" class="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 sm:px-6 lg:px-8">
+                                        <button type="button" class="min-h-12 min-w-0 flex-1 text-left" :aria-label="`Edit measurement from ${metric.date}`" aria-haspopup="dialog" @click="openMetricDrawer(metric.date)">
+                                            <span class="block text-xs text-muted-foreground">{{ formatDisplayDate(metric.date, {weekday: 'short', year: false}) }}</span>
+                                            <span class="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 tabular-nums">
+                                                <span class="text-base font-semibold">{{ formatBodyValue(weightFromKg(metric.weight_kg, preferences.weight_unit)) }}<span class="ml-1 text-xs font-normal text-muted-foreground">{{ preferences.weight_unit }}</span></span>
+                                                <span v-if="metric.body_fat_percent !== null" class="text-xs text-muted-foreground">{{ metric.body_fat_percent }}% body fat</span>
+                                            </span>
+                                        </button>
+                                        <button
+                                            v-if="photoCache[metric.id]?.length"
+                                            type="button"
+                                            class="relative size-12 shrink-0 overflow-hidden rounded-lg bg-muted"
+                                            :aria-label="`View ${photoCache[metric.id].length} progress ${photoCache[metric.id].length === 1 ? 'photo' : 'photos'} from ${metric.date}`"
+                                            @click.stop="openPhotos(metric, $event)"
+                                        >
+                                            <img :src="photoCache[metric.id][0].url" :alt="photoPoseLabel(photoCache[metric.id][0].pose)" width="48" height="48" loading="lazy" class="size-full object-cover">
+                                            <span v-if="photoCache[metric.id].length > 1" class="absolute right-0 bottom-0 rounded-tl-md bg-foreground/80 px-1.5 text-[10px] leading-4 font-medium text-background" aria-hidden="true">{{ photoCache[metric.id].length }}</span>
+                                        </button>
+                                    </div>
+                                </template>
+                                <template #actions="{ trigger, close }">
+                                    <Button type="button" variant="surface" size="icon" :aria-label="`Edit measurements for ${metric.date}`" aria-haspopup="dialog" @click="openMetricDrawer(metric.date)">
+                                        <Pencil weight="regular" :size="20" aria-hidden="true" />
+                                    </Button>
+                                    <Button type="button" variant="surface" size="icon" :aria-label="`View progress photos for ${metric.date}`" @click="openPhotos(metric, $event, trigger); close()">
+                                        <ImageIcon weight="regular" :size="20" aria-hidden="true" />
+                                    </Button>
+                                    <Button type="button" variant="destructive" size="icon" :aria-label="`Remove progress item from ${metric.date}`" @click="requestDelete(metric)">
+                                        <Trash2 weight="regular" :size="20" aria-hidden="true" />
+                                    </Button>
+                                </template>
+                            </SwipeActions>
                         </div>
                     </div>
-                    <input
-                        ref="photoInput"
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,image/*"
-                        class="sr-only"
-                        @change="selectProgressPhotos"
-                    >
-                    <p v-if="cameraError" class="text-sm text-destructive" role="alert">{{ cameraError }}</p>
-                    <Button v-if="cameraPermissionDenied && canOpenCameraSettings" type="button" variant="surface" class="w-full" @click="openCameraSettings">
-                        Open Buff settings
-                    </Button>
-                    <p v-if="photoUploadError" class="text-sm text-destructive" role="alert">{{ photoUploadError }}</p>
                 </div>
-                <label class="block">
-                    <span class="field-label">Notes</span>
-                    <Textarea v-model="metricForm.notes" rows="3" maxlength="1000" class="mt-1" :aria-invalid="Boolean(metricForm.errors.notes)" :aria-describedby="metricForm.errors.notes ? 'metric-notes-error' : undefined" @update:model-value="metricForm.clearErrors('notes')" />
-                    <span v-if="metricForm.errors.notes" id="metric-notes-error" class="text-sm text-destructive" role="alert">{{ metricForm.errors.notes }}</span>
-                </label>
-                <Button
-                    class="w-full"
-                    :disabled="metricDateLoading || Boolean(metricLoadError) || Boolean(metricForm.errors.date)"
-                    :loading="metricForm.processing || photoUploading"
-                    :loading-label="photoUploading ? 'Uploading photos…' : 'Saving progress…'"
-                >
-                    Save progress
-                </Button>
-                </fieldset>
-            </form>
-        </Card>
-
-        <section v-if="hasHistory" class="space-y-3">
-            <h2 class="text-lg font-semibold tracking-tight">Recent history</h2>
-            <Card class="divide-y divide-border/60 py-2">
-                <div v-for="metric in history" :key="metric.id" class="py-3 first:pt-1 last:pb-1">
-                    <div class="flex items-center gap-2">
-                        <p class="min-w-0 flex-1 font-semibold">{{ metric.date }}</p>
-                        <p class="shrink-0 text-sm text-muted-foreground">{{ formatBodyValue(weightFromKg(metric.weight_kg, preferences.weight_unit)) }} {{ preferences.weight_unit }}<span v-if="metric.body_fat_percent !== null"> · {{ metric.body_fat_percent }}%</span></p>
-                        <Button type="button" variant="ghost" size="icon-sm" class="rounded-full text-muted-foreground" aria-label="View progress photos" @pointerdown.stop @click.stop="openPhotos(metric, $event)">
-                            <ImageIcon :size="18" />
-                        </Button>
-                        <Button variant="ghost" size="icon-sm" class="rounded-full text-muted-foreground" aria-label="Remove progress item" @click="requestDelete(metric)"><Trash2 :size="18" /></Button>
-                    </div>
-                    <p v-if="metric.notes" class="mt-1 text-sm text-muted-foreground">{{ metric.notes }}</p>
-                    <div v-if="photoCache[metric.id]?.length" class="mt-2 flex gap-1.5">
-                        <button
-                            v-for="photo in photoCache[metric.id].slice(0, 3)"
-                            :key="photo.id"
-                            type="button"
-                            class="h-12 w-12 overflow-hidden rounded-lg bg-muted"
-                            :aria-label="`View ${photoPoseLabel(photo.pose).toLowerCase()} photo`"
-                            @click.stop="openPhotos(metric, $event)"
-                        >
-                            <img :src="photo.url" :alt="photoPoseLabel(photo.pose)" class="h-full w-full object-cover">
-                        </button>
-                    </div>
-                </div>
-            </Card>
+            </section>
         </section>
 
         <AppSheet
-            :open="photosMetric !== null"
+            :open="metricDrawerOpen && !cameraOpen && !(isMobile && photosMetric)"
+            variant="drawer"
+            viewport
+            labelled-by="log-measurement-title"
+            :title="metricTitle"
+            description="Record weight, body measurements, and progress photos."
+            :dismissible="!metricBusy && pendingMetricAction === null"
+            class="h-[min(46rem,88dvh)]! px-5"
+            @close="closeMetricDrawer"
+        >
+            <header class="mb-3 flex shrink-0 items-center justify-between gap-3">
+                <h2 id="log-measurement-title" class="text-xl font-semibold tracking-tight outline-none" tabindex="-1">{{ metricTitle }}</h2>
+                <CloseButton :aria-label="`Close ${metricTitle.toLowerCase()}`" :disabled="metricBusy" @click="closeMetricDrawer" />
+            </header>
+            <form class="flex min-h-0 flex-1 flex-col" aria-label="Measurement" @submit.prevent="saveMetric" v-form-feedback="metricForm">
+                <div data-measurement-scroll class="-mx-5 min-h-0 flex-1 overflow-y-auto overscroll-contain px-5">
+                    <div class="mb-5">
+                        <div class="flex items-center justify-between gap-3">
+                            <label for="metric-date" class="text-sm font-medium">Date</label>
+                            <div class="w-48" :class="{'rounded-xl bg-muted pr-3': isMobile}">
+                                <Input id="metric-date" :key="metricDateInputKey" :model-value="metricForm.date" @update:model-value="requestMetricDate" type="date" :max="today" class="h-11 rounded-xl border-0" :class="isMobile ? 'bg-transparent pr-0 dark:bg-transparent' : 'bg-muted'" :disabled="metricBusy" :aria-invalid="Boolean(metricForm.errors.date)" :aria-describedby="metricForm.errors.date ? 'metric-date-error' : undefined" name="date" />
+                            </div>
+                        </div>
+                        <p v-if="metricForm.errors.date" id="metric-date-error" class="mt-1 text-sm text-destructive" role="alert">{{ metricForm.errors.date }}</p>
+                    </div>
+                    <p v-if="metricDateLoading" class="mb-3 text-sm text-muted-foreground" role="status">Loading this check-in…</p>
+                    <div v-if="metricLoadError" class="mb-4 space-y-2">
+                        <p class="text-sm text-destructive" role="alert">{{ metricLoadError }}</p>
+                        <Button type="button" variant="surface" :disabled="metricDateLoading" @click="loadMetricForDate(metricForm.date)">Retry loading check-in</Button>
+                    </div>
+                    <fieldset :disabled="metricDateLoading || Boolean(metricLoadError) || Boolean(metricForm.errors.date) || metricBusy" class="min-w-0">
+                        <div class="mb-6 grid grid-cols-2 gap-3 max-[360px]:grid-cols-1">
+                            <div class="min-w-0 rounded-2xl bg-muted p-3">
+                                <div class="flex items-center justify-between gap-2">
+                                    <label for="metric-weight" class="field-label">Weight</label>
+                                    <span class="text-xs text-muted-foreground">{{ preferences.weight_unit }}</span>
+                                </div>
+                                <NumberField id="metric-weight" :model-value="metricForm.weight_kg === '' ? null : Number(metricForm.weight_kg)" :starting-value="weightFromKg(latest?.weight_kg, preferences.weight_unit) ?? undefined" :min="weightMinimum" :max="weightMaximum" :step="0.1" :step-snapping="false" :format-options="{useGrouping: false, maximumFractionDigits: 1}" :focus-on-change="false" disable-wheel-change name="weight_kg" class="mt-1" @update:model-value="value => updateMetricNumber('weight_kg', value)">
+                                    <div class="relative -mx-3">
+                                        <NumberFieldDecrement class="flex size-11 items-center justify-center p-0" aria-label="Decrease weight" />
+                                        <NumberFieldInput class="h-12 border-0 bg-transparent px-11 text-2xl font-semibold tabular-nums disabled:bg-transparent md:text-2xl dark:bg-transparent dark:disabled:bg-transparent" :placeholder="isMobile ? previousWeight || '—' : previousWeight" :aria-label="`Weight ${preferences.weight_unit}`" :aria-invalid="Boolean(metricForm.errors.weight_kg)" :aria-describedby="metricForm.errors.weight_kg ? 'metric-weight-error' : undefined" />
+                                        <NumberFieldIncrement class="flex size-11 items-center justify-center p-0" aria-label="Increase weight" />
+                                    </div>
+                                </NumberField>
+                                <span v-if="metricForm.errors.weight_kg" id="metric-weight-error" class="mt-1 block text-sm text-destructive" role="alert">{{ metricForm.errors.weight_kg }}</span>
+                            </div>
+                            <div class="min-w-0 rounded-2xl bg-muted p-3">
+                                <div class="flex items-center justify-between gap-2">
+                                    <label for="metric-body-fat" class="field-label">Body fat</label>
+                                    <span class="text-xs text-muted-foreground">%</span>
+                                </div>
+                                <NumberField id="metric-body-fat" :model-value="metricForm.body_fat_percent == null || metricForm.body_fat_percent === '' ? null : Number(metricForm.body_fat_percent)" :starting-value="latest?.body_fat_percent ?? undefined" :min="1" :max="80" :step="0.1" :step-snapping="false" :format-options="{useGrouping: false, maximumFractionDigits: 1}" :focus-on-change="false" disable-wheel-change name="body_fat_percent" class="mt-1" @update:model-value="value => updateMetricNumber('body_fat_percent', value)">
+                                    <div class="relative -mx-3">
+                                        <NumberFieldDecrement class="flex size-11 items-center justify-center p-0" aria-label="Decrease body fat" />
+                                        <NumberFieldInput class="h-12 border-0 bg-transparent px-11 text-2xl font-semibold tabular-nums disabled:bg-transparent md:text-2xl dark:bg-transparent dark:disabled:bg-transparent" :placeholder="String(latest?.body_fat_percent ?? '—')" aria-label="Body fat %" :aria-invalid="Boolean(metricForm.errors.body_fat_percent)" :aria-describedby="metricForm.errors.body_fat_percent ? 'metric-body-fat-error' : undefined" />
+                                        <NumberFieldIncrement class="flex size-11 items-center justify-center p-0" aria-label="Increase body fat" />
+                                    </div>
+                                </NumberField>
+                                <span v-if="metricForm.errors.body_fat_percent" id="metric-body-fat-error" class="mt-1 block text-sm text-destructive" role="alert">{{ metricForm.errors.body_fat_percent }}</span>
+                            </div>
+                        </div>
+                        <section aria-labelledby="metric-measurements-title">
+                            <div class="mb-1 flex items-center justify-between gap-3">
+                                <h3 id="metric-measurements-title" class="text-sm font-semibold">Body measurements</h3>
+                                <span class="text-xs text-muted-foreground">{{ preferences.measurement_unit }}</span>
+                            </div>
+                            <div v-for="field in measurementFields" :key="field.key" class="py-1.5">
+                                <div class="flex min-h-12 items-center justify-between gap-4">
+                                    <div class="min-w-0"><label :for="`metric-${field.key}`" class="field-label text-foreground">{{ field.label }}</label></div>
+                                    <NumberField
+                                        :id="`metric-${field.key}`"
+                                        :model-value="metricForm[field.key] === '' ? null : Number(metricForm[field.key])"
+                                        :starting-value="measurementFromCm(measurements[field.key]?.value_cm, preferences.measurement_unit) ?? undefined"
+                                        :min="preferences.measurement_unit === 'cm' ? 1 : 0.4"
+                                        :max="preferences.measurement_unit === 'cm' ? 500 : 196.9"
+                                        :step="0.1"
+                                        :step-snapping="false"
+                                        :format-options="{useGrouping: false, maximumFractionDigits: 1}"
+                                        :focus-on-change="false"
+                                        disable-wheel-change
+                                        class="w-44 shrink-0 sm:w-48"
+                                        :name="field.key"
+                                        @update:model-value="value => updateMetricNumber(field.key, value)"
+                                    >
+                                        <div class="relative min-w-0 rounded-xl bg-muted">
+                                            <NumberFieldDecrement class="size-12" :aria-label="`Decrease ${field.label.toLowerCase()}`" />
+                                            <NumberFieldInput class="h-12 border-0 bg-transparent px-12 text-base font-medium tabular-nums disabled:bg-transparent dark:bg-transparent dark:disabled:bg-transparent" :placeholder="String(measurementFromCm(measurements[field.key]?.value_cm, preferences.measurement_unit) ?? '—')" :aria-label="`${field.label} ${preferences.measurement_unit}`" :aria-invalid="Boolean(metricForm.errors[field.key])" :aria-describedby="metricForm.errors[field.key] ? `metric-${field.key}-error` : undefined" />
+                                            <NumberFieldIncrement class="size-12" :aria-label="`Increase ${field.label.toLowerCase()}`" />
+                                        </div>
+                                    </NumberField>
+                                </div>
+                                <p v-if="metricForm.errors[field.key]" :id="`metric-${field.key}-error`" class="mt-1 text-sm text-destructive" role="alert">{{ metricForm.errors[field.key] }}</p>
+                            </div>
+                        </section>
+                        <div v-if="!isMobile" class="t-acc -mx-5 mt-4 border-t border-border px-5" :data-open="photosExpanded">
+                            <button type="button" class="flex min-h-14 w-full items-center justify-between gap-3 text-left text-sm font-semibold" :aria-expanded="photosExpanded" aria-controls="metric-progress-photos" @click="toggleMetricSection('photos')">
+                                <span class="text-sm font-semibold text-foreground">Progress photos</span>
+                                <span class="flex items-center gap-2">
+                                    <span v-if="isMobile ? mobileFormPhotos.length : selectedPhotoCount" class="text-xs font-normal text-muted-foreground">{{ isMobile ? `${mobileFormPhotos.length} ${mobileFormPhotos.length === 1 ? 'photo' : 'photos'}` : `${selectedPhotoCount} added` }}</span>
+                                    <CaretDown weight="regular" :size="16" class="t-acc-chevron text-muted-foreground" aria-hidden="true" />
+                                </span>
+                            </button>
+                            <div id="metric-progress-photos" ref="photosPanel" class="t-acc-panel" :inert="!photosExpanded" :aria-hidden="!photosExpanded">
+                                <div class="t-acc-panel-inner">
+                                    <div v-if="isMobile && mobileFormPhotos.length" class="grid grid-cols-3 gap-3 pb-3" aria-label="Saved and selected progress photos">
+                                        <figure v-for="photo in mobileFormPhotos" :key="photo.id" class="min-w-0 space-y-1">
+                                            <button type="button" class="block aspect-[3/4] w-full overflow-hidden rounded-xl bg-muted" :aria-label="`${photo.draft ? 'Review selected' : 'View saved'} ${photoPoseLabel(photo.pose).toLowerCase()} photo`" @click="photo.draft && isProgressPhotoPose(photo.pose) ? openFormCamera(photo.pose) : formMetric && showPhotos(formMetric)"><img :src="photo.url" :alt="photoPoseLabel(photo.pose)" class="size-full object-contain"></button>
+                                            <figcaption class="text-center text-xs text-muted-foreground">{{ photoPoseLabel(photo.pose) }} · {{ photo.status }}</figcaption>
+                                            <Button v-if="photo.draft && isProgressPhotoPose(photo.pose)" variant="ghost" size="sm" class="w-full" :aria-label="`Remove ${photo.pose} photo`" @click="removeSelectedPhoto(photo.pose)">Remove</Button>
+                                        </figure>
+                                    </div>
+                                    <div v-if="!isMobile && selectedPhotoCount" aria-label="Progress photo poses" class="grid grid-cols-3 gap-3 pb-3">
+                                        <div v-for="pose in progressPhotoPoses" :key="pose" class="min-w-0 space-y-1">
+                                            <button type="button" class="flex aspect-[3/4] w-full items-center justify-center overflow-hidden rounded-xl bg-muted text-muted-foreground" :aria-label="selectedPhotos[pose] ? `Retake ${progressPhotoLabels[pose].toLowerCase()} photo` : progressPhotoCaptureLabels[pose]" @click="openFormCamera(pose)">
+                                                <img v-if="selectedPhotos[pose]" :src="selectedPhotos[pose].preview" :alt="`${progressPhotoLabels[pose]} progress`" class="h-full w-full object-contain">
+                                                <Plus v-else weight="regular" :size="20" aria-hidden="true" />
+                                            </button>
+                                            <p class="text-center text-xs text-muted-foreground">{{ progressPhotoLabels[pose] }}</p>
+                                            <Button v-if="selectedPhotos[pose]" type="button" size="sm" variant="ghost" class="w-full px-1 text-xs" :aria-label="`Remove ${progressPhotoLabels[pose].toLowerCase()} photo`" @click="removeSelectedPhoto(pose)">Remove</Button>
+                                        </div>
+                                    </div>
+                                    <Button type="button" variant="surface" class="mb-3 w-full" @click="openFormCamera()"><Camera :size="20" aria-hidden="true" />{{ selectedPhotoCount ? 'Continue photo session' : isMobile && mobileFormPhotos.length ? 'Add or retake photos' : 'Add photos' }}</Button>
+                                </div>
+                            </div>
+                        </div>
+                        <p v-if="photoUploadError" class="mb-3 text-sm text-destructive" role="alert">{{ photoUploadError }}</p>
+                        <div class="t-acc -mx-5 border-t border-border px-5" :data-open="notesExpanded || Boolean(metricForm.errors.notes)">
+                            <button type="button" class="flex min-h-14 w-full items-center justify-between gap-3 text-left text-sm font-semibold" :aria-expanded="notesExpanded || Boolean(metricForm.errors.notes)" aria-controls="metric-notes" @click="toggleMetricSection('notes')">
+                                <span>Notes</span>
+                                <span class="flex min-w-0 items-center gap-2">
+                                    <span v-if="metricForm.notes" class="max-w-40 truncate text-xs font-normal text-muted-foreground">{{ metricForm.notes }}</span>
+                                    <CaretDown weight="regular" :size="16" class="t-acc-chevron shrink-0 text-muted-foreground" aria-hidden="true" />
+                                </span>
+                            </button>
+                            <div id="metric-notes" ref="notesPanel" class="t-acc-panel" :inert="!(notesExpanded || metricForm.errors.notes)" :aria-hidden="!(notesExpanded || metricForm.errors.notes)">
+                                <div class="t-acc-panel-inner">
+                                    <label class="block pb-3">
+                                        <span class="sr-only">Notes</span>
+                                        <Textarea v-model="metricForm.notes" rows="3" maxlength="1000" class="resize-none" :aria-invalid="Boolean(metricForm.errors.notes)" :aria-describedby="metricForm.errors.notes ? 'metric-notes-error' : undefined" @update:model-value="metricForm.clearErrors('notes')" name="notes" />
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                        <p v-if="metricForm.errors.notes" id="metric-notes-error" class="text-sm text-destructive" role="alert">{{ metricForm.errors.notes }}</p>
+                    </fieldset>
+                    <footer v-if="!isMobile" data-measurement-footer class="pt-3 pb-(--drawer-bottom-padding)">
+                        <Button
+                            type="submit"
+                            class="w-full"
+                            :disabled="metricDateLoading || Boolean(metricLoadError) || Boolean(metricForm.errors.date)"
+                            :loading="metricBusy"
+                            :loading-label="photoUploading ? 'Uploading photos…' : 'Saving measurement…'"
+                        >
+                            {{ editingMetric ? 'Save changes' : 'Add measurement' }}
+                        </Button>
+                    </footer>
+                </div>
+                <footer v-if="isMobile" data-mobile-measurement-footer class="-mx-5 shrink-0 border-t border-border bg-popover px-5 pt-3 pb-(--drawer-bottom-padding)">
+                    <Button type="submit" class="w-full" :disabled="metricDateLoading || Boolean(metricLoadError) || Boolean(metricForm.errors.date)" :loading="metricBusy" :loading-label="photoUploading ? 'Uploading photos…' : 'Saving measurement…'">{{ editingMetric ? 'Save changes' : 'Add measurement' }}</Button>
+                </footer>
+            </form>
+        </AppSheet>
+
+        <AppSheet
+            :open="photosMetric !== null && !isMobile"
             variant="drawer"
             labelled-by="progress-photos-title"
             title="Progress photos"
@@ -1218,18 +1145,18 @@ onUnmounted(() => {
                 <h2 id="progress-photos-title" class="text-xl font-semibold tracking-tight">
                     Photos · {{ photosMetric?.date }}
                 </h2>
-                <Button variant="ghost" size="icon" class="rounded-full" aria-label="Close" @click="closePhotos"><X :size="20" /></Button>
+                <CloseButton aria-label="Close" @click="closePhotos" />
             </div>
             <div v-if="remotePhotosLoading" class="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-                <LoaderCircle :size="16" class="animate-spin" />
+                <LoaderCircle weight="regular" :size="16" class="animate-spin" />
                 Loading progress photos…
             </div>
             <div v-else-if="remotePhotos.length" class="grid grid-cols-3 gap-2">
                 <figure v-for="photo in remotePhotos" :key="photo.id" class="relative space-y-1">
                     <button v-if="isProgressPhotoPose(photo.pose)" type="button" class="block w-full" :aria-label="`Retake ${photoPoseLabel(photo.pose).toLowerCase()} photo`" @click="retakeRemotePhoto(photo)">
-                        <img :src="photo.url" :alt="photoPoseLabel(photo.pose)" class="aspect-square w-full rounded-xl object-cover">
+                        <img :src="photo.url" :alt="photoPoseLabel(photo.pose)" class="aspect-[3/4] w-full rounded-xl bg-muted object-contain">
                     </button>
-                    <img v-else :src="photo.url" :alt="photoPoseLabel(photo.pose)" class="aspect-square w-full rounded-xl object-cover">
+                    <img v-else :src="photo.url" :alt="photoPoseLabel(photo.pose)" class="aspect-[3/4] w-full rounded-xl bg-muted object-contain">
                     <Button
                         v-if="!photo.pending"
                         type="button"
@@ -1246,26 +1173,13 @@ onUnmounted(() => {
             </div>
             <div v-if="!remotePhotosLoading" class="space-y-3" :class="remotePhotos.length ? 'mt-4' : ''">
                 <p v-if="remotePhotos.length === 0" class="text-sm text-muted-foreground">No photos for this measurement yet.</p>
-                <p v-if="cameraError" class="text-sm text-destructive" role="alert">{{ cameraError }}</p>
-                <Button v-if="cameraPermissionDenied && canOpenCameraSettings" type="button" variant="surface" class="w-full" @click.stop="openCameraSettings">
-                    Open Buff settings
-                </Button>
                 <p v-if="photoUploadError" class="text-sm text-destructive" role="alert">{{ photoUploadError }}</p>
-                <Button type="button" class="w-full" :loading="photoUploading" loading-label="Uploading photos…" @click.stop="addPhotosForMetric">
+                <Button type="button" class="w-full" :loading="photoUploading" loading-label="Uploading photos…" @click.stop="addPhotosForMetric()">
                     {{ remotePhotos.length ? 'Retake photos' : 'Add photos' }}
                 </Button>
-                <Button type="button" variant="surface" class="w-full" :disabled="photoUploading" @click.stop="addPhotosFromLibrary">
-                    Choose from library
-                </Button>
-                <input
-                    ref="sheetPhotoInput"
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,image/*"
-                    class="sr-only"
-                    @change="selectProgressPhotos"
-                >
             </div>
         </AppSheet>
+        <ConfirmSheet :open="pendingMetricAction !== null" title="Discard measurement changes?" :message="pendingMetricAction === 'close' ? 'Your measurement changes and selected photos have not been saved.' : 'Changing the date will discard your measurement changes and selected photos.'" cancel-label="Keep editing" confirm-label="Discard changes" @cancel="pendingMetricAction = null" @confirm="discardMetricDraft" />
         <ConfirmSheet
             :open="Boolean(pendingDelete)"
             title="Delete progress item"
@@ -1279,6 +1193,8 @@ onUnmounted(() => {
         <ConfirmSheet
             :open="Boolean(pendingPhotoDelete)"
             title="Delete progress photo"
+            :content-class="isMobile ? 'z-60' : undefined"
+            :overlay-class="isMobile ? 'z-60' : undefined"
             :message="pendingPhotoDelete ? `Delete the ${photoPoseLabel(pendingPhotoDelete.pose).toLowerCase()} photo?` : ''"
             :processing="deleteProcessing"
             processing-label="Deleting photo…"
@@ -1287,110 +1203,21 @@ onUnmounted(() => {
             @confirm="confirmPhotoDelete"
         />
 
-        <Teleport to="body">
-            <Transition
-                enter-active-class="transition-[opacity,transform] duration-sheet ease-drawer motion-reduce:duration-150 motion-reduce:transition-opacity"
-                enter-from-class="translate-y-full opacity-0 motion-reduce:translate-y-0"
-                enter-to-class="translate-y-0 opacity-100"
-                leave-active-class="transition-[opacity,transform] duration-sheet ease-drawer motion-reduce:duration-150 motion-reduce:transition-opacity"
-                leave-from-class="translate-y-0 opacity-100"
-                leave-to-class="translate-y-full opacity-0 motion-reduce:translate-y-0"
-            >
-                <div v-if="cameraOpen" data-motion-transform data-native-overlay class="fixed inset-0 z-[80] flex flex-col bg-foreground text-background">
-            <div class="flex items-center justify-between gap-3 bg-background px-4 py-3 text-foreground pt-[calc(env(safe-area-inset-top,0px)+0.75rem)]">
-                <div class="min-w-0">
-                    <p class="text-sm text-muted-foreground">{{ progressPhotoLabels[capturingPose] }} photo</p>
-                    <h2 class="truncate text-xl font-semibold">
-                        {{ cameraStarting ? 'Opening camera…' : activeOverlayPhoto ? (overlaySourceDate ? `Match ${progressPhotoLabels[capturingPose].toLowerCase()} · ${overlaySourceDate}` : `Match your last ${progressPhotoLabels[capturingPose].toLowerCase()}`) : `Line up your ${progressPhotoLabels[capturingPose].toLowerCase()}` }}
-                    </h2>
-                </div>
-                <Button variant="ghost" size="icon" class="h-11 w-11 shrink-0 bg-muted text-foreground active:bg-muted/80" aria-label="Close camera" @click="closeCamera">
-                    <X :size="22" />
-                </Button>
-            </div>
-
-            <div class="relative min-h-0 flex-1 bg-foreground">
-                <div v-if="cameraStarting || !cameraReady" class="absolute inset-0 z-20 grid place-items-center bg-foreground">
-                    <LoaderCircle :size="34" class="animate-spin text-background/70" />
-                </div>
-
-                <video
-                    ref="cameraVideo"
-                    class="relative z-0 h-full w-full bg-foreground object-cover transition-opacity duration-150"
-                    :class="[
-                        cameraReady ? 'opacity-100' : 'opacity-0',
-                        mirrorPreview ? '-scale-x-100' : '',
-                    ]"
-                    autoplay
-                    muted
-                    playsinline
-                    disablepictureinpicture
-                    controlslist="nodownload noplaybackrate noremoteplayback"
-                    @loadeddata="markCameraReady"
-                    @playing="markCameraReady"
-                />
-
-                <img
-                    v-if="activeOverlayPhoto && overlayOpacity > 0"
-                    :src="activeOverlayPhoto.url"
-                    alt=""
-                    class="pointer-events-none absolute inset-0 z-10 h-full w-full object-cover"
-                    :style="{ opacity: overlayOpacity }"
-                >
-
-                <div class="absolute bottom-3 left-0 right-0 z-10 flex justify-center gap-2 px-4">
-                    <button
-                        v-for="pose in progressPhotoPoses"
-                        :key="pose"
-                        type="button"
-                        class="inline-flex min-w-16 items-center justify-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium"
-                        :class="pose === capturingPose
-                            ? 'border-background bg-background text-foreground'
-                            : selectedPhotos[pose]
-                                ? 'border-transparent bg-background/15 text-background'
-                                : 'border-dashed border-background/45 bg-transparent text-background/70'"
-                        :aria-label="selectedPhotos[pose] ? `${progressPhotoLabels[pose]} photo captured` : `${progressPhotoLabels[pose]} photo, empty`"
-                        :aria-pressed="pose === capturingPose"
-                        @click="capturingPose = pose"
-                    >
-                        <Check v-if="selectedPhotos[pose]" :size="14" />
-                        <Circle v-else :size="14" />
-                        {{ progressPhotoLabels[pose] }}
-                    </button>
-                </div>
-            </div>
-
-            <div class="grid gap-3 px-4 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] pt-3">
-                <label class="block">
-                    <span class="mb-1 flex justify-between text-xs text-background/70">
-                        <span>{{ activeOverlayPhoto ? 'Ghost overlay' : `No previous ${progressPhotoLabels[capturingPose].toLowerCase()} photo to ghost yet` }}</span>
-                        <span v-if="activeOverlayPhoto">{{ Math.round(overlayOpacity * 100) }}%</span>
-                    </span>
-                    <input
-                        v-model.number="overlayOpacity"
-                        type="range"
-                        min="0"
-                        max="0.7"
-                        step="0.05"
-                        class="w-full accent-background disabled:opacity-40"
-                        aria-label="Overlay opacity"
-                        :disabled="!activeOverlayPhoto"
-                    >
-                </label>
-                <div class="grid grid-cols-[auto_1fr_auto] items-center gap-3">
-                    <Button type="button" variant="ghost" size="icon" class="h-12 w-12 bg-background/10 text-background" aria-label="Flip camera" @click="flipCamera">
-                        <SwitchCamera :size="22" />
-                    </Button>
-                    <Button type="button" variant="inverse" class="h-14 w-full rounded-full text-base" :disabled="!cameraReady" @click="captureProgressPhoto">
-                        Capture {{ progressPhotoLabels[capturingPose].toLowerCase() }}
-                    </Button>
-                    <Button type="button" variant="ghost" size="icon" class="h-12 w-12 bg-background/10 text-background" :aria-label="`Choose ${progressPhotoLabels[capturingPose].toLowerCase()} from library`" @click="openLibrary(capturingPose)">
-                        <ImageIcon :size="22" />
-                    </Button>
-                </div>
-            </div>
-                </div>
-            </Transition>
-        </Teleport>
+        <ProgressPhotoSession
+            v-if="cameraOpen"
+            :date="photoTargetMetric?.date ?? metricForm.date"
+            :today="today"
+            :mobile="isMobile"
+            :start-at-pose="chooseInitialPose"
+            :initial-pose="capturingPose"
+            :initial-photos="selectedPhotos"
+            :saved-photos="photoTargetMetric ? cachedPhotos(photoTargetMetric.id) ?? [] : formPhotos()"
+            :overlays="overlayByPose"
+            :saving="photoUploading"
+            :error="photoUploadError"
+            :save-immediately="Boolean(photoTargetMetric)"
+            @save="savePhotoSession"
+            @close="closePhotoSession"
+        />
     </section>
 </template>

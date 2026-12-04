@@ -26,6 +26,8 @@ class HandleInertiaRequests extends Middleware
                 'save_status' => fn () => $request->session()->get('save_status'),
             ],
             'buff' => [
+                'dev_url' => config('buff.dev_tools_enabled') ? route('dev', absolute: false) : null,
+                'native_navigation' => (bool) $request->attributes->get('native_navigation', false),
                 'account' => $credentials->account(),
                 'ad_audience' => $age !== null && (int) $age > 18 ? 'adult' : 'teen',
                 'needs_sign_in' => $credentials->token() === null,

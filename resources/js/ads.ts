@@ -1,4 +1,4 @@
-import axios from 'axios';
+import {backgroundPost} from './backgroundGet.ts';
 import type {AdmobApi, Policy} from '../../native-plugins/admob/resources/js/admob.js';
 import {subscriptionPlatform, type SubscriptionAccount, type SubscriptionPlatform} from './subscriptions.ts';
 
@@ -18,7 +18,7 @@ export interface AdCoordinatorDependencies {
     setBannerHeight: (height: number) => void;
 }
 
-const adRoutes = new Set(['/', '/goals', '/progress']);
+const adRoutes = new Set(['/', '/settings/goals', '/progress']);
 let nativeOperationTail = Promise.resolve();
 
 function serializeNativeOperation<T>(operation: () => Promise<T>): Promise<T> {
@@ -63,7 +63,7 @@ export async function hideAppShellBanner(
 }
 
 async function refreshSubscription(): Promise<unknown> {
-    const response = await axios.post('/subscription/refresh', {}, {timeout: 10_000});
+    const response = await backgroundPost('/subscription/refresh');
 
     return response.data;
 }

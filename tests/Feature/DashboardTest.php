@@ -6,6 +6,31 @@ use App\Models\MealEntry;
 use App\Models\WorkoutEntry;
 use Inertia\Testing\AssertableInertia as Assert;
 
+it('opens the workouts destination with entries for the selected date', function (): void {
+    foreach (['2026-05-18', '2026-05-19'] as $date) {
+        WorkoutEntry::query()->create([
+            'date' => $date,
+            'title' => 'Evening walk',
+            'calories_burned' => 200,
+            'logged_at' => "$date 18:00:00",
+        ]);
+    }
+
+    $this->get('/workouts?date=2026-05-19&skip_onboarding=1')
+        ->assertInertia(fn (Assert $page) => $page->component('Today')
+            ->where('workoutsOnly', true)
+            ->where('summary.date', '2026-05-19')
+            ->where('summary.log.burned_calories', 200)
+            ->has('summary.workouts', 1)
+            ->where('summary.workouts.0.title', 'Evening walk'));
+});
+
+it('keeps onboarding and date validation on the workouts destination', function (): void {
+    $this->get('/workouts')->assertRedirect('/onboarding');
+    $this->from('/workouts')->get('/workouts?date=invalid&skip_onboarding=1')
+        ->assertRedirect('/workouts')->assertSessionHasErrors('date');
+});
+
 it('reports daily calorie and macro remaining totals', function (): void {
     DailyGoal::query()->create([
         'calories' => 2000,
@@ -51,6 +76,34 @@ it('reports daily calorie and macro remaining totals', function (): void {
             ->has('summary.workouts', 1)
             ->where('summary.workouts.0.title', 'Bike ride')
             ->where('summary.workouts.0.logged_time', '18:30')
+        );
+});
+
+it('returns each date with a food or workout entry for the date drawer', function (): void {
+    MealEntry::query()->create([
+        'date' => '2026-05-19',
+        'meal_type' => 'breakfast',
+        'source_type' => MealEntry::SOURCE_CUSTOM,
+        'name' => 'Black coffee',
+        'calories' => 0,
+        'protein_g' => 0,
+        'carbs_g' => 0,
+        'fat_g' => 0,
+    ]);
+
+    foreach (['2026-04-11', '2026-05-19'] as $date) {
+        WorkoutEntry::query()->create([
+            'date' => $date,
+            'title' => 'Walk',
+            'calories_burned' => 0,
+            'logged_at' => "$date 09:00:00",
+        ]);
+    }
+
+    $this->get('/?date=2026-05-20&skip_onboarding=1')
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Today')
+            ->where('trackedDates', ['2026-04-11', '2026-05-19'])
         );
 });
 

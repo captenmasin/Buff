@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import CloseButton from '../Components/CloseButton.vue';
+import axios from 'axios';
+import {PhDownloadSimple as Download} from '@phosphor-icons/vue';
 import {Head, Link, useForm, usePage} from '@inertiajs/vue3';
 import {computed, onMounted, ref, watch} from 'vue';
-import {X} from '@lucide/vue';
+import {PhBell as Bell, PhRobot as Bot, PhCrown as Crown, PhBarbell as Dumbbell, PhHeartbeat as HeartPulse, PhKey as KeyRound, PhSignIn as LogIn, PhSignOut as LogOut, PhPalette as Palette, PhRuler as Ruler, PhShieldCheck as ShieldCheck, PhSlidersHorizontal as SlidersHorizontal, PhTarget as Target, PhTrash as Trash2, PhUser as UserRound} from '@phosphor-icons/vue';
 import {adPrivacyOptionsRequired, showAdPrivacyOptions, type AdAudience} from '../ads';
 import {storedAppearance, type Appearance} from '../appearance';
 import AppSheet from '../Components/AppSheet.vue';
-import PageHeader from '../Components/PageHeader.vue';
+import SettingsPageHeader from '../Components/SettingsPageHeader.vue';
 import PasswordInput from '../Components/PasswordInput.vue';
 import SettingsGroup from '../Components/SettingsGroup.vue';
 import SettingsRow from '../Components/SettingsRow.vue';
@@ -54,6 +57,7 @@ const page = usePage<{
         account: BuffAccount | null;
         ad_audience?: AdAudience;
         has_local_account: boolean;
+        native_navigation: boolean;
     };
 }>();
 
@@ -63,6 +67,21 @@ const deleteAccountOpen = ref(false);
 const appearance = ref<Appearance>(storedAppearance());
 const adPrivacyChoicesRequired = ref(false);
 const adPrivacyChoicesOpening = ref(false);
+const offlineFoodsOpening = ref(false);
+const offlineFoodsError = ref('');
+
+async function openOfflineFoods() {
+    if (offlineFoodsOpening.value) return;
+    offlineFoodsOpening.value = true;
+    offlineFoodsError.value = '';
+    try {
+        await axios.post('/native/offline-foods/open');
+    } catch {
+        offlineFoodsError.value = 'Could not open offline foods. Try again.';
+    } finally {
+        offlineFoodsOpening.value = false;
+    }
+}
 
 const appearanceLabels: Record<Appearance, string> = {
     system: 'System',
@@ -104,7 +123,7 @@ const reminderDetail = computed(() => {
 
     return enabled.length === 0 ? 'Off' : `${enabled.length} on`;
 });
-const subscriptionDetail = computed(() => isSubscriptionActive(page.props.buff.account?.subscription?.expires_at) ? 'Active' : 'Inactive');
+const subscriptionDetail = computed(() => isSubscriptionActive(page.props.buff.account?.subscription) ? 'Active' : 'Inactive');
 
 function openDeleteAccountModal() {
     deleteAccountForm.reset();
@@ -166,50 +185,53 @@ onMounted(() => {
     <Head title="Settings"/>
 
     <section class="space-y-6">
-        <PageHeader>Settings</PageHeader>
+        <SettingsPageHeader back-href="/" back-label="Back to previous screen">Settings</SettingsPageHeader>
 
         <SettingsGroup title="My Account">
             <template v-if="page.props.buff.account">
-                <SettingsRow href="/settings/account" :supporting="page.props.buff.account.email">
+                <SettingsRow href="/settings/account" :icon="UserRound" :supporting="page.props.buff.account.email">
                     Edit profile
                 </SettingsRow>
-                <SettingsRow href="/settings/password">Change password</SettingsRow>
+                <SettingsRow href="/settings/password" :icon="KeyRound">Change password</SettingsRow>
             </template>
             <template v-else>
-                <SettingsRow href="/account/login">Sign in</SettingsRow>
+                <SettingsRow href="/account/login" :icon="LogIn">Sign in</SettingsRow>
             </template>
         </SettingsGroup>
 
-        <SettingsGroup title="Buff+">
-            <SettingsRow href="/settings/subscription" :detail="subscriptionDetail">Subscription</SettingsRow>
+        <SettingsGroup>
+            <SettingsRow href="/settings/subscription" :icon="Crown" :detail="subscriptionDetail">Buff+</SettingsRow>
         </SettingsGroup>
 
         <SettingsGroup title="Preferences">
-            <SettingsRow href="/settings/appearance" :detail="appearanceLabels[appearance]">Appearance</SettingsRow>
-            <SettingsRow href="/settings/reminders" :detail="reminderDetail">Meal reminders</SettingsRow>
-            <SettingsRow href="/settings/body-profile">Body profile</SettingsRow>
-            <SettingsRow href="/settings/units" :detail="unitsDetail">Units</SettingsRow>
-            <SettingsRow href="/settings/exercise" :detail="eatBackLabels[preferences.eat_back]">Exercise calories</SettingsRow>
+            <SettingsRow v-if="page.props.buff.native_navigation" :icon="Download" :disclose="true" :disabled="offlineFoodsOpening" :supporting="offlineFoodsError" @click="openOfflineFoods">Offline foods</SettingsRow>
+            <SettingsRow href="/settings/goals" :icon="Target">Goals</SettingsRow>
+            <SettingsRow href="/settings/appearance" :icon="Palette" :detail="appearanceLabels[appearance]">Appearance</SettingsRow>
+            <SettingsRow href="/settings/reminders" :icon="Bell" :detail="reminderDetail">Meal reminders</SettingsRow>
+            <SettingsRow href="/settings/body-profile" :icon="SlidersHorizontal">Body profile</SettingsRow>
+            <SettingsRow href="/settings/units" :icon="Ruler" :detail="unitsDetail">Units</SettingsRow>
+            <SettingsRow href="/settings/exercise" :icon="Dumbbell" :detail="eatBackLabels[preferences.eat_back]">Exercise calories</SettingsRow>
         </SettingsGroup>
 
         <SettingsGroup v-if="adPrivacyChoicesRequired" title="Privacy">
-            <SettingsRow :detail="adPrivacyChoicesOpening ? 'Opening…' : undefined" @click="openAdPrivacyChoices">
+            <SettingsRow :icon="ShieldCheck" :detail="adPrivacyChoicesOpening ? 'Opening…' : undefined" @click="openAdPrivacyChoices">
                 Ad privacy choices
             </SettingsRow>
         </SettingsGroup>
 
         <SettingsGroup v-if="healthName || page.props.buff.account" title="Apps & devices">
-            <SettingsRow v-if="healthName" href="/settings/health">{{ healthName }}</SettingsRow>
-            <SettingsRow v-if="page.props.buff.account" href="/settings/connected-assistants">Connected AI assistants</SettingsRow>
+            <SettingsRow v-if="healthName" href="/settings/health" :icon="HeartPulse">{{ healthName }}</SettingsRow>
+            <SettingsRow v-if="page.props.buff.account" href="/settings/connected-assistants" :icon="Bot">Connected AI assistants</SettingsRow>
         </SettingsGroup>
 
         <SettingsGroup v-if="page.props.buff.account || page.props.buff.has_local_account">
             <template v-if="page.props.buff.account">
-                <SettingsRow href="/account/logout" method="post">Log out</SettingsRow>
-                <SettingsRow destructive @click="openDeleteAccountModal">Delete account</SettingsRow>
+                <SettingsRow href="/account/logout" method="post" :icon="LogOut">Log out</SettingsRow>
+                <SettingsRow destructive :icon="Trash2" @click="openDeleteAccountModal">Delete account</SettingsRow>
             </template>
             <SettingsRow
                 v-else
+                :icon="Trash2"
                 @click="logoutForm.post('/account/logout')"
             >
                 Remove local account data
@@ -228,12 +250,10 @@ onMounted(() => {
                     <h2 id="delete-account-title" class="text-xl font-semibold">Delete account</h2>
                     <p class="mt-1 text-sm text-muted-foreground">This permanently deletes your Buff account and all synced data. Enter your password to confirm.</p>
                 </div>
-                <Button type="button" variant="ghost" size="icon" aria-label="Close delete account dialog" :disabled="deleteAccountForm.processing" @click="closeDeleteAccountModal">
-                    <X :size="20" />
-                </Button>
+                <CloseButton aria-label="Close delete account dialog" :disabled="deleteAccountForm.processing" @click="closeDeleteAccountModal" />
             </div>
 
-            <form class="mt-4 space-y-3" @submit.prevent="submitDeleteAccount">
+            <form class="mt-4 space-y-3" @submit.prevent="submitDeleteAccount" v-form-feedback="deleteAccountForm">
                 <p class="text-sm text-muted-foreground">
                     Signed in with Google or Apple, or don't know your password?
                     <Link :href="passwordResetUrl" class="text-link">Set or reset it by email first.</Link>
@@ -251,13 +271,13 @@ onMounted(() => {
                     required
                     autofocus
                     :disabled="deleteAccountForm.processing"
-                />
+                name="password" />
                 <p v-if="deleteAccountForm.errors.password" class="text-sm text-destructive" role="alert">{{ deleteAccountForm.errors.password }}</p>
                 <div class="grid grid-cols-2 gap-2">
                     <Button type="button" variant="surface" :disabled="deleteAccountForm.processing" @click="closeDeleteAccountModal">
                         Cancel
                     </Button>
-                    <Button variant="destructive-solid" :loading="deleteAccountForm.processing" loading-label="Deleting account…">
+                    <Button variant="destructive" :loading="deleteAccountForm.processing" loading-label="Deleting account…">
                         Delete account
                     </Button>
                 </div>

@@ -1,0 +1,43 @@
+<?php
+
+return [
+    'theme' => [
+        'light' => [
+            'primary' => '#B6FF51',
+            'on-primary' => '#0F1125',
+            'secondary' => '#E7E7E7',
+            'on-secondary' => '#0F1125',
+            'surface' => '#FFFFFF',
+            'on-surface' => '#0F1125',
+            'background' => '#FFFFFF',
+            'on-background' => '#0F1125',
+            'surface-variant' => '#EDEDED',
+            'on-surface-variant' => '#555762',
+            'outline' => '#DDE0E2',
+            'outline-variant' => '#EDEDED',
+            'destructive' => '#B42318',
+            'on-destructive' => '#FFFFFF',
+            'accent' => '#7361FF',
+            'on-accent' => '#FFFFFF',
+        ],
+        'dark' => [
+            'primary' => '#B6FF51',
+            'on-primary' => '#0F1125',
+            'secondary' => '#363838',
+            'on-secondary' => '#FFFFFF',
+            'surface' => '#1C1D1D',
+            'on-surface' => '#FFFFFF',
+            'background' => '#171818',
+            'on-background' => '#FFFFFF',
+            'surface-variant' => '#252626',
+            'on-surface-variant' => '#BCBDBD',
+            'outline' => '#464848',
+            'outline-variant' => '#363838',
+            'destructive' => '#F87171',
+            'on-destructive' => '#2F0909',
+            'accent' => '#8F82FF',
+            'on-accent' => '#FFFFFF',
+        ],
+    ],
+    'fonts' => ['default' => 'IBMPlexSans-Regular'],
+];

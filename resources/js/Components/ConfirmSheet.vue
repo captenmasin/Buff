@@ -16,11 +16,15 @@ const props = withDefaults(defineProps<{
     title: string
     message: string
     confirmLabel?: string
+    cancelLabel?: string
     processing?: boolean
     processingLabel?: string
     error?: string
+    contentClass?: string
+    overlayClass?: string
 }>(), {
     confirmLabel: 'Delete',
+    cancelLabel: 'Cancel',
     processingLabel: 'Deleting…',
     error: '',
 })
@@ -59,17 +63,19 @@ onBeforeUnmount(() => window.removeEventListener('buff:android-back', handleNati
 
 <template>
     <AlertDialog :open="open" @update:open="onOpenChange">
-        <AlertDialogContent size="sm" :data-app-sheet="sheetId">
-            <AlertDialogHeader class="place-items-start text-left">
-                <AlertDialogTitle id="confirm-sheet-title">{{ title }}</AlertDialogTitle>
-                <AlertDialogDescription>{{ message }}</AlertDialogDescription>
+        <AlertDialogContent size="sm" class="gap-5 rounded-[20px] p-5" :class="contentClass" :overlay-class="overlayClass" :data-app-sheet="sheetId">
+            <AlertDialogHeader class="min-w-0 place-items-start gap-2 text-left">
+                <AlertDialogTitle id="confirm-sheet-title" class="text-lg">{{ title }}</AlertDialogTitle>
+                <AlertDialogDescription class="text-pretty leading-relaxed [overflow-wrap:anywhere]">{{ message }}</AlertDialogDescription>
             </AlertDialogHeader>
             <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
-            <AlertDialogFooter>
-                <AlertDialogCancel variant="surface" :disabled="processing" @click="emit('cancel')">Cancel</AlertDialogCancel>
+            <AlertDialogFooter class="pt-0">
+                <AlertDialogCancel variant="ghost" size="sm" :disabled="processing" @click="emit('cancel')">{{ cancelLabel }}</AlertDialogCancel>
                 <Button
                     type="button"
                     variant="destructive-solid"
+                    size="sm"
+                    class="min-w-0 disabled:opacity-100 [&[aria-busy=true]>span]:sr-only"
                     :loading="processing"
                     :loading-label="processingLabel"
                     @click="emit('confirm')"

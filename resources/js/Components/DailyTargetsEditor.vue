@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { Check, Minus, Plus } from '@lucide/vue';
+import {PhCheck as Check, PhMinus as Minus, PhPlus as Plus} from '@phosphor-icons/vue';
 import { computed, nextTick, ref, watch } from 'vue';
-import Card from './Card.vue';
 import Button from './ui/button/Button.vue';
 import { NumberField, NumberFieldDecrement, NumberFieldIncrement, NumberFieldInput } from './ui/number-field';
 import { gramsForSplit, hasValidFivePercentSplit, macroPresets, splitFromGrams, splitWithinGramBounds, type MacroSplit } from '../goalMacros';
@@ -149,9 +148,11 @@ watch(canSave, (value) => emit('valid', value), { immediate: true });
 
 <template>
     <div class="space-y-4">
-        <Card>
+        <section class="py-2">
             <NumberField
                 v-model="calories"
+                name="calories"
+                required
                 :min="calorieMin"
                 :max="calorieMax"
                 :step="calorieStep"
@@ -163,26 +164,26 @@ watch(canSave, (value) => emit('valid', value), { immediate: true });
             >
                 <NumberFieldDecrement as-child class="relative top-auto left-auto translate-y-0 p-0">
                     <Button type="button" variant="outline" size="icon" class="rounded-full" aria-label="Decrease calories by 50">
-                        <Minus :size="20" />
+                        <Minus weight="regular" :size="20" />
                     </Button>
                 </NumberFieldDecrement>
                 <label class="min-w-0 flex-1 text-center">
                     <span class="field-label">Calories</span>
                     <NumberFieldInput
-                        :class="cn('mt-1 h-auto border-0 bg-transparent px-0 py-1 text-center text-5xl font-bold leading-none tracking-tight tabular-nums shadow-none md:text-5xl focus:border-transparent focus:bg-transparent focus-visible:ring-2 focus-visible:ring-ring')"
+                        :class="cn('mt-1 h-auto border-0 bg-transparent px-0 py-1 text-center text-4xl font-semibold leading-none tracking-tight tabular-nums shadow-none md:text-4xl focus:bg-transparent')"
                     />
                     <span class="mt-1 block text-sm text-muted-foreground">kcal per day</span>
                 </label>
                 <NumberFieldIncrement as-child class="relative top-auto right-auto translate-y-0 p-0">
                     <Button type="button" variant="outline" size="icon" class="rounded-full" aria-label="Increase calories by 50">
-                        <Plus :size="20" />
+                        <Plus weight="regular" :size="20" />
                     </Button>
                 </NumberFieldIncrement>
             </NumberField>
             <p v-if="props.errors?.calories" class="mt-2 text-center text-sm text-destructive">{{ props.errors.calories }}</p>
 
             <div
-                class="mt-5 flex h-2.5 overflow-hidden rounded-full bg-muted"
+                class="mt-5 flex h-1 overflow-hidden rounded-full bg-muted"
                 role="img"
                 :aria-label="`${activeSplit.protein}% protein, ${activeSplit.carbs}% carbs, ${activeSplit.fat}% fat`"
             >
@@ -196,18 +197,17 @@ watch(canSave, (value) => emit('valid', value), { immediate: true });
             </div>
 
             <div class="mt-4 grid grid-cols-3 gap-2">
-                <div v-for="macro in macros" :key="macro.key" class="rounded-xl bg-muted p-3 text-center">
+                <div v-for="macro in macros" :key="macro.key" class="min-w-0 py-2 text-center">
                     <p class="field-label">{{ macro.label }}</p>
                     <p class="mt-1 text-lg font-semibold tracking-tight tabular-nums">{{ Math.round(macro.grams) }}g</p>
                     <p class="text-xs text-muted-foreground">{{ macro.percent }}%</p>
                 </div>
             </div>
-        </Card>
+        </section>
 
-        <Card class="space-y-4">
+        <section class="space-y-4 border-t border-border pt-5">
             <div>
                 <h2 class="card-title">Macro split</h2>
-                <p class="mt-1 text-sm text-muted-foreground">How calories divide across protein, carbs, and fat.</p>
             </div>
 
             <div class="space-y-2" role="radiogroup" aria-label="Macro split">
@@ -216,8 +216,8 @@ watch(canSave, (value) => emit('valid', value), { immediate: true });
                     :key="index"
                     type="button"
                     role="radio"
-                    class="w-full rounded-xl border px-3 py-3 text-left transition-[color,background-color,border-color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-40"
-                    :class="activePreset === index ? 'border-ring bg-primary/20 shadow-sm ring-1 ring-ring' : 'border-border bg-card hover:bg-muted/60'"
+                    class="w-full rounded-xl border px-3 py-3 text-left transition-[color,background-color,border-color,box-shadow] disabled:pointer-events-none disabled:opacity-40"
+                    :class="activePreset === index ? 'border-primary bg-primary/15' : 'border-border bg-card hover:bg-muted/60'"
                     :aria-checked="activePreset === index"
                     :aria-label="`${presetLabels[index]}, ${preset.protein}% protein, ${preset.carbs}% carbs, ${preset.fat}% fat`"
                     :disabled="!splitWithinGramBounds(Number(calories), preset)"
@@ -225,10 +225,9 @@ watch(canSave, (value) => emit('valid', value), { immediate: true });
                 >
                     <span class="flex items-center justify-between gap-2">
                         <span class="truncate font-semibold">{{ presetLabels[index] }}</span>
-                        <Check
+                        <Check weight="regular"
                             v-if="activePreset === index"
                             :size="18"
-                            stroke-width="3"
                             class="shrink-0 rounded-full bg-primary p-0.5"
                         />
                     </span>
@@ -246,18 +245,17 @@ watch(canSave, (value) => emit('valid', value), { immediate: true });
                 <button
                     type="button"
                     role="radio"
-                    class="w-full rounded-xl border px-3 py-3 text-left transition-[color,background-color,border-color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
-                    :class="activePreset === null ? 'border-ring bg-primary/20 shadow-sm ring-1 ring-ring' : 'border-border bg-card hover:bg-muted/60'"
+                    class="w-full rounded-xl border px-3 py-3 text-left transition-[color,background-color,border-color,box-shadow]"
+                    :class="activePreset === null ? 'border-primary bg-primary/15' : 'border-border bg-card hover:bg-muted/60'"
                     :aria-checked="activePreset === null"
                     :aria-label="`Custom, ${customSplit.protein}% protein, ${customSplit.carbs}% carbs, ${customSplit.fat}% fat`"
                     @click="selectCustom"
                 >
                     <span class="flex items-center justify-between gap-2">
                         <span class="truncate font-semibold">Custom</span>
-                        <Check
+                        <Check weight="regular"
                             v-if="activePreset === null"
                             :size="18"
-                            stroke-width="3"
                             class="shrink-0 rounded-full bg-primary p-0.5"
                         />
                     </span>
@@ -290,7 +288,7 @@ watch(canSave, (value) => emit('valid', value), { immediate: true });
                     </span>
                 </div>
                 <div class="relative grid grid-cols-3">
-                    <div class="pointer-events-none absolute inset-x-2 top-1/2 z-0 h-10 -translate-y-1/2 rounded-lg bg-card shadow-sm ring-1 ring-border/70" />
+                    <div class="pointer-events-none absolute inset-x-2 top-1/2 z-0 h-10 -translate-y-1/2 rounded-lg bg-card shadow-sm" />
                     <div
                         v-for="column in pickerColumns"
                         :key="column.key"
@@ -345,7 +343,7 @@ watch(canSave, (value) => emit('valid', value), { immediate: true });
             <p v-if="!hasRepresentableSplit" class="text-sm text-destructive">This calorie target cannot be represented with 5% macro steps.</p>
             <p v-else-if="!selectedSplitWithinBounds" class="text-sm text-destructive">Adjust calories or the macro split; each macro must be 1000g or less.</p>
             <p v-for="field in ['protein_g', 'carbs_g', 'fat_g']" :key="field" v-show="props.errors?.[field]" class="text-sm text-destructive">{{ props.errors?.[field] }}</p>
-        </Card>
+        </section>
     </div>
 </template>
 

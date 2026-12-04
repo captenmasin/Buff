@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { Head, Link } from '@inertiajs/vue3';
-import { ChevronLeft } from '@lucide/vue';
+import {PhCaretLeft as ChevronLeft} from '@phosphor-icons/vue';
 import { computed } from 'vue';
-import Card from '../Components/Card.vue';
 import FoodThumbnail from '../Components/FoodThumbnail.vue';
 import PageHeader from '../Components/PageHeader.vue';
 import Button from '../Components/ui/button/Button.vue';
@@ -56,10 +55,18 @@ const macroColors: Record<MacroKey, string> = {
 };
 
 const displayDate = computed(() => formatDisplayDate(props.date, { weekday: 'short' }));
-const progressWidth = computed(() => Math.min(100, Math.max(0, Number(props.macro.current_percentage || 0))));
+const hasGoal = computed(() => props.macro.goal_g > 0);
+const progressWidth = computed(() => hasGoal.value ? Math.min(100, Math.max(0, props.macro.consumed_g / props.macro.goal_g * 100)) : 0);
+const remainingGrams = computed(() => Math.round(props.macro.goal_g) - Math.round(props.macro.consumed_g));
 
-function grams(value: number | string | null | undefined) {
-    return `${Math.round(Number(value || 0))}g`;
+function grams(value: number | string | null | undefined): string {
+    return `${Math.round(Number(value || 0)).toLocaleString('en-GB')} g`;
+}
+
+function contribution(entry: MacroEntry): number {
+    return props.macro.consumed_g > 0
+        ? Math.min(100, Math.max(0, Math.round(entry[props.macro.key] / props.macro.consumed_g * 100)))
+        : 0;
 }
 
 function portionLabel(entry: MacroEntry): string {
@@ -74,73 +81,78 @@ function portionLabel(entry: MacroEntry): string {
 </script>
 
 <template>
-    <Head :title="`${macro.label} Breakdown`" />
-
-    <section class="space-y-5">
+    <section class="space-y-6">
+        <Head :title="`${macro.label} breakdown`" />
         <PageHeader :kicker="displayDate">
             {{ macro.label }}
             <template #leading>
-                <Button :as="Link" :href="`/?date=${date}`" variant="ghost" size="icon" class="-ml-2 rounded-full" aria-label="Back to today">
-                    <ChevronLeft :size="26" stroke-width="2.2" />
+                <Button :as="Link" :href="`/?date=${date}`" variant="ghost" size="icon" class="-ml-2" aria-label="Back to today">
+                    <ChevronLeft weight="regular" :size="26" aria-hidden="true" />
                 </Button>
             </template>
         </PageHeader>
 
-        <Card>
-            <div class="flex items-start justify-between gap-4">
+        <section aria-label="Macro summary" class="space-y-4">
+            <div class="flex flex-wrap items-end justify-between gap-3">
                 <div>
-                    <p class="text-sm text-muted-foreground">Current split</p>
-                    <p class="mt-2 text-4xl font-bold tracking-tight">{{ macro.current_percentage }}%</p>
+                    <h2 class="text-sm text-muted-foreground">Logged</h2>
+                    <p class="mt-1 text-4xl font-semibold tabular-nums tracking-tight">{{ Math.round(macro.consumed_g).toLocaleString('en-GB') }}<span class="ml-1 text-sm font-normal tracking-normal text-muted-foreground">g</span></p>
                 </div>
-                <div class="text-right">
-                    <p class="text-sm text-muted-foreground">Goal split</p>
-                    <p class="mt-2 text-2xl font-semibold tracking-tight text-link">{{ macro.goal_percentage }}%</p>
-                </div>
+                <p v-if="hasGoal" class="pb-1 text-right text-sm text-muted-foreground">
+                    <span class="block font-medium tabular-nums text-foreground">{{ grams(macro.goal_g) }}</span>
+                    daily target
+                </p>
+                <Button v-else :as="Link" href="/settings/goals" variant="secondary" size="sm">Set goals</Button>
             </div>
-            <Progress class="mt-4 h-2.5" :model-value="progressWidth" :indicator-class="macroColors[macro.key]" />
-            <p class="mt-2 text-xs text-muted-foreground">
-                {{ grams(macro.consumed_g) }} eaten<span v-if="macro.goal_g"> · {{ grams(macro.goal_g) }} daily goal</span>
-            </p>
-        </Card>
 
-        <section class="space-y-3">
-            <h2 class="text-lg font-semibold tracking-tight">Foods</h2>
+            <template v-if="hasGoal">
+                <Progress :model-value="progressWidth" :indicator-class="macroColors[macro.key]" :aria-label="`${macro.label} daily target`" :aria-valuetext="`${grams(macro.consumed_g)} of ${grams(macro.goal_g)}`" />
+                <p class="text-sm tabular-nums text-muted-foreground">
+                    <template v-if="remainingGrams > 0">{{ grams(remainingGrams) }} remaining</template>
+                    <template v-else-if="remainingGrams < 0">{{ grams(Math.abs(remainingGrams)) }} over target</template>
+                    <template v-else>Target reached</template>
+                </p>
+            </template>
 
-            <Card v-if="!entries.length">
-                <p class="text-sm text-muted-foreground">No food logged for this day.</p>
-            </Card>
+            <dl class="grid grid-cols-2 gap-4 border-y border-border py-4">
+                <div class="min-w-0">
+                    <dt class="text-xs text-muted-foreground">Share of food calories</dt>
+                    <dd class="mt-1 text-lg font-semibold tabular-nums">{{ macro.current_percentage }}<span class="ml-0.5 text-xs font-normal text-muted-foreground">%</span></dd>
+                </div>
+                <div v-if="hasGoal" class="min-w-0">
+                    <dt class="text-xs text-muted-foreground">Target share</dt>
+                    <dd class="mt-1 text-lg font-semibold tabular-nums">{{ macro.goal_percentage }}<span class="ml-0.5 text-xs font-normal text-muted-foreground">%</span></dd>
+                </div>
+            </dl>
+        </section>
 
-            <Card v-for="entry in entries" :key="entry.id">
-                <div class="flex gap-3">
-                    <FoodThumbnail v-if="entry.image_url" :src="entry.image_url" class="h-14 w-14" :icon-size="22" />
-                    <div class="min-w-0 flex-1">
-                        <div class="flex items-start justify-between gap-3">
-                            <div class="min-w-0">
-                                <p class="truncate font-semibold">{{ entry.name }}</p>
-                                <p class="truncate text-xs text-muted-foreground">
-                                    {{ mealLabels[entry.meal_type] ?? entry.meal_type }}<span v-if="entry.portion_quantity"> · {{ portionLabel(entry) }}</span>
-                                </p>
-                            </div>
-                            <p class="flex-none text-lg font-semibold">{{ grams(entry[macro.key]) }}</p>
+        <section aria-labelledby="macro-foods-title">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 id="macro-foods-title" class="card-title">Foods</h2>
+                <span v-if="entries.length" class="text-xs text-muted-foreground">Highest {{ macro.label.toLowerCase() }} first</span>
+            </div>
+
+            <p v-if="!entries.length" class="mt-3 text-sm text-muted-foreground">No food logged for this day.</p>
+
+            <ul v-else class="mt-2 divide-y divide-border">
+                <li v-for="entry in entries" :key="entry.id" class="py-4">
+                    <div class="flex items-start gap-3">
+                        <FoodThumbnail v-if="entry.image_url" :src="entry.image_url" class="size-11" :icon-size="20" />
+                        <div class="min-w-0 flex-1">
+                            <p class="break-words text-sm font-medium [overflow-wrap:anywhere]">{{ entry.name }}</p>
+                            <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
+                                {{ mealLabels[entry.meal_type] ?? entry.meal_type }}<span v-if="entry.portion_quantity !== null"> · {{ portionLabel(entry) }}</span>
+                                <span> · {{ entry.calories.toLocaleString('en-GB') }} kcal</span>
+                            </p>
                         </div>
-
-                        <div class="mt-3 grid grid-cols-3 gap-2">
-                            <div class="rounded-xl bg-muted p-2">
-                                <p class="field-label">Protein</p>
-                                <p class="mt-1 font-semibold">{{ grams(entry.protein_g) }}</p>
-                            </div>
-                            <div class="rounded-xl bg-muted p-2">
-                                <p class="field-label">Carbs</p>
-                                <p class="mt-1 font-semibold">{{ grams(entry.carbs_g) }}</p>
-                            </div>
-                            <div class="rounded-xl bg-muted p-2">
-                                <p class="field-label">Fat</p>
-                                <p class="mt-1 font-semibold">{{ grams(entry.fat_g) }}</p>
-                            </div>
+                        <div class="shrink-0 text-right tabular-nums">
+                            <p class="text-lg font-semibold tracking-tight">{{ grams(entry[macro.key]) }}</p>
+                            <p v-if="macro.consumed_g > 0" class="mt-1 text-xs text-muted-foreground">{{ contribution(entry) }}% of total</p>
                         </div>
                     </div>
-                </div>
-            </Card>
+                    <Progress v-if="macro.consumed_g > 0" class="mt-3" :model-value="contribution(entry)" :indicator-class="macroColors[macro.key]" aria-hidden="true" />
+                </li>
+            </ul>
         </section>
     </section>
 </template>

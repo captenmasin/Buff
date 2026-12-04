@@ -18,8 +18,37 @@ class InstallWebViewCameraAccessCommand extends NativePluginHookCommand
 
         $this->patchWebViewManager();
         $this->patchMainActivity();
+        $this->patchRequestBodyDelivery();
 
         return self::SUCCESS;
+    }
+
+    private function patchRequestBodyDelivery(): void
+    {
+        $path = $this->buildPath().'/app/src/main/java/com/nativephp/mobile/bridge/PHPBridge.kt';
+
+        if (! is_file($path)) {
+            return;
+        }
+
+        $content = file_get_contents($path);
+
+        if (str_contains($content, 'val bodyDeliveryWaitMillis')) {
+            return;
+        }
+
+        $content = str_replace(
+            "            for (i in 1..10) {\n                Thread.sleep(5)\n                stored = postDataByKey.remove(key)",
+            "            val bodyDeliveryWaitMillis = if (key.startsWith(\"nphp_\")) 5000 else 50\n            for (i in 1..(bodyDeliveryWaitMillis / 5)) {\n                Thread.sleep(5)\n                stored = postDataByKey.remove(key)",
+            $content,
+        );
+        $content = str_replace(
+            ['waiting up to 50ms for the JS side to', 'after 50ms — request may have no body'],
+            ['waiting for the JS side to', 'before the delivery deadline'],
+            $content,
+        );
+
+        file_put_contents($path, $content);
     }
 
     private function patchWebViewManager(): void
@@ -99,6 +128,53 @@ class InstallWebViewCameraAccessCommand extends NativePluginHookCommand
             );
         }
 
+        $embeddedCameraPermissionHandler = <<<'KOTLIN'
+        private var embeddedCameraPermissionOwner: java.lang.ref.WeakReference<WebViewManager>? = null
+
+        fun finishEmbeddedCameraPermissionRequest(requestCode: Int, grantResults: IntArray): Boolean {
+            val manager = embeddedCameraPermissionOwner?.get() ?: return false
+            if (requestCode != manager.cameraPermissionRequestCode) return false
+
+            embeddedCameraPermissionOwner = null
+            return manager.handleCameraPermissionResult(requestCode, grantResults)
+        }
+
+KOTLIN
+            ."\n";
+
+        $content = str($content)
+            ->remove($embeddedCameraPermissionHandler)
+            ->replaceFirst("    companion object {\n", "    companion object {\n".$embeddedCameraPermissionHandler)
+            ->toString();
+
+        $fileChooserHandler = <<<'KOTLIN'
+        private var fileChooserOwner: java.lang.ref.WeakReference<WebViewManager>? = null
+
+        fun finishFileChooserResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+            val manager = fileChooserOwner?.get() ?: return false
+            if (requestCode != manager.fileChooserRequestCode) return false
+
+            fileChooserOwner = null
+            return manager.handleFileChooserResult(requestCode, resultCode, data)
+        }
+
+        fun finishFileChooserPermissionRequest(requestCode: Int, grantResults: IntArray): Boolean {
+            val manager = fileChooserOwner?.get() ?: return false
+            if (requestCode != manager.fileChooserCameraPermissionRequestCode) return false
+
+            val handled = manager.handleCameraPermissionResult(requestCode, grantResults)
+            if (manager.filePathCallback == null) fileChooserOwner = null
+            return handled
+        }
+
+KOTLIN
+            ."\n";
+
+        $content = str($content)
+            ->remove($fileChooserHandler)
+            ->replaceFirst("    companion object {\n", "    companion object {\n".$fileChooserHandler)
+            ->toString();
+
         $legacyFileChooserFields = <<<'KOTLIN'
     private val fileChooserRequestCode = 45871
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
@@ -116,7 +192,7 @@ KOTLIN;
 
         if (str_contains($content, $legacyFileChooserFields)) {
             $content = str_replace($legacyFileChooserFields, $fileChooserFields, $content);
-        } elseif (! str_contains($content, 'fileChooserRequestCode')) {
+        } elseif (! str_contains($content, 'private val fileChooserRequestCode')) {
             $content = str_replace(
                 "    private var pendingCameraPermissionRequest: PermissionRequest? = null\n",
                 "    private var pendingCameraPermissionRequest: PermissionRequest? = null\n{$fileChooserFields}\n",
@@ -354,6 +430,20 @@ KOTLIN;
             );
         }
 
+        if (! str_contains($content, 'embeddedCameraPermissionOwner = java.lang.ref.WeakReference(this@WebViewManager)')) {
+            $content = str_replace(
+                "                pendingCameraPermissionRequest = request\n",
+                <<<'KOTLIN'
+                pendingCameraPermissionRequest = request
+                if (embedded) {
+                    embeddedCameraPermissionOwner = java.lang.ref.WeakReference(this@WebViewManager)
+                }
+KOTLIN
+                ."\n",
+                $content,
+            );
+        }
+
         $legacyFileChooser = <<<'KOTLIN'
             override fun onShowFileChooser(
                 webView: WebView,
@@ -487,6 +577,12 @@ KOTLIN;
             );
         }
 
+        $content = str_replace(
+            "                filePathCallback = callback\n",
+            "                filePathCallback = callback\n                fileChooserOwner = java.lang.ref.WeakReference(this@WebViewManager)\n",
+            str_replace("                fileChooserOwner = java.lang.ref.WeakReference(this@WebViewManager)\n", '', $content),
+        );
+
         if ($content !== $original) {
             file_put_contents($path, $content);
         }
@@ -520,6 +616,30 @@ KOTLIN;
                 "        super.onRequestPermissionsResult(requestCode, permissions, grantResults)\n\n        // Post lifecycle event for each permission result\n",
                 "        super.onRequestPermissionsResult(requestCode, permissions, grantResults)\n\n        if (webRenderer?.manager?.handleCameraPermissionResult(requestCode, grantResults) == true) {\n            return\n        }\n\n        // Post lifecycle event for each permission result\n",
                 $content
+            );
+        }
+
+        if (! str_contains($content, 'WebViewManager.finishEmbeddedCameraPermissionRequest(requestCode, grantResults)')) {
+            $content = str_replace(
+                '        if (webRenderer?.manager?.handleCameraPermissionResult(requestCode, grantResults) == true) {',
+                "        if (WebViewManager.finishEmbeddedCameraPermissionRequest(requestCode, grantResults)\n            || webRenderer?.manager?.handleCameraPermissionResult(requestCode, grantResults) == true\n        ) {",
+                $content,
+            );
+        }
+
+        if (! str_contains($content, 'WebViewManager.finishFileChooserResult(requestCode, resultCode, data)')) {
+            $content = str_replace(
+                '        if (webRenderer?.manager?.handleFileChooserResult(requestCode, resultCode, data) == true) {',
+                "        if (WebViewManager.finishFileChooserResult(requestCode, resultCode, data)\n            || webRenderer?.manager?.handleFileChooserResult(requestCode, resultCode, data) == true\n        ) {",
+                $content,
+            );
+        }
+
+        if (! str_contains($content, 'WebViewManager.finishFileChooserPermissionRequest(requestCode, grantResults)')) {
+            $content = str_replace(
+                '        if (WebViewManager.finishEmbeddedCameraPermissionRequest(requestCode, grantResults)',
+                "        if (WebViewManager.finishFileChooserPermissionRequest(requestCode, grantResults)\n            || WebViewManager.finishEmbeddedCameraPermissionRequest(requestCode, grantResults)",
+                $content,
             );
         }
 

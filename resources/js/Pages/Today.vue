@@ -1,29 +1,35 @@
 <script setup lang="ts">
+import CloseButton from '../Components/CloseButton.vue';
 import {Head, Link, router, useForm, usePage} from '@inertiajs/vue3';
 import axios from 'axios';
-import {computed, defineAsyncComponent, inject, onBeforeUnmount, onMounted, ref, watch} from 'vue';
+import {backgroundGet} from '../backgroundGet';
+import {computed, defineAsyncComponent, inject, onBeforeUnmount, onMounted, ref, shallowReactive, useTemplateRef, watch} from 'vue';
 import type {DateValue} from '@internationalized/date';
 import {parseDate} from '@internationalized/date';
-import {Apple, Calendar as CalendarIcon, Check, Coffee, Crown, Drumstick, Dumbbell, EllipsisVertical, Plus, Pencil, RefreshCw, Sandwich, TrendingUp, Trash2, X} from '@lucide/vue';
-import {formatDisplayDate} from '../dateFormat';
-import {dayStatusLabel, type DayStatus} from '../dayStatus';
+import {PhOrangeSlice as Apple, PhCalendarBlank as CalendarIcon, PhCheck as Check, PhCaretRight as ChevronRight, PhCoffee as Coffee, PhCrown as Crown, PhDrop as Droplet, PhEgg as Drumstick, PhDotsThreeVertical as EllipsisVertical, PhPlus as Plus, PhPencilSimple as Pencil, PhArrowsClockwise as RefreshCw, PhHamburger as Sandwich, PhTrash as Trash2, PhBread as Wheat} from '@phosphor-icons/vue';
+import {formatChartTooltipDate, formatDisplayDate, parseLocalDate} from '../dateFormat';
+import {type DayStatus} from '../dayStatus';
 import {responseErrorMessage} from '../foodRequests';
+import {portionNutrition} from '../quickLog';
 import { hapticImpact } from '../haptics';
-import CalorieRing from '../Components/CalorieRing.vue';
-import DayStatusIndicator from '../Components/DayStatusIndicator.vue';
 import Card from '../Components/Card.vue';
+import CalorieRing from '../Components/CalorieRing.vue';
 import ConfirmSheet from '../Components/ConfirmSheet.vue';
 import AppSheet from '../Components/AppSheet.vue';
 import FoodThumbnail from '../Components/FoodThumbnail.vue';
 import PageHeader from '../Components/PageHeader.vue';
+import Tabs from '../Components/Tabs.vue';
+import SwipeActions from '../Components/SwipeActions.vue';
 import Button from '../Components/ui/button/Button.vue';
-import {Calendar} from '../Components/ui/calendar';
 import Input from '../Components/ui/input/Input.vue';
 import {Popover, PopoverContent, PopoverTrigger} from '../Components/ui/popover';
 import Progress from '../Components/ui/progress/Progress.vue';
 import {subscriptionPlatform, type SubscriptionAccount} from '../subscriptions';
 
 const FloatingLines = defineAsyncComponent(() => import('../Components/FloatingLines.vue'));
+const Calendar = defineAsyncComponent(() => import('../Components/ui/calendar/Calendar.vue'));
+const openAddDrawer = inject<(meal?: MealType) => void>('openAddDrawer');
+const openWorkout = inject<(date?: string) => void>('openWorkout');
 const subscriptionLineGradient = ['#ffffff'];
 const subscriptionLineWaves = ['middle' as const];
 const subscriptionLinePosition = {x: 5, y: 0.82, rotate: 0.2};
@@ -140,16 +146,6 @@ interface AppleHealthState {
     background_granted?: boolean | null;
 }
 
-interface MacroCard {
-    key: MacroKey;
-    slug: string;
-    label: string;
-    consumed: number;
-    goal?: number;
-    remaining: number;
-    color: string;
-}
-
 interface MealPhoto {
     id: string;
     url: string;
@@ -157,8 +153,10 @@ interface MealPhoto {
 }
 
 const props = defineProps<{
+    workoutsOnly?: boolean;
     summary: DailySummary;
     week: WeekDay[];
+    trackedDates: string[];
     mealTypes: MealType[];
     healthConnect: HealthConnectState;
     appleHealth: AppleHealthState;
@@ -180,18 +178,25 @@ const mealIcons = {
     snacks: Apple,
 };
 
+const macroDetails = [
+    {key: 'protein_g', slug: 'protein', label: 'Protein', icon: Drumstick, iconColor: 'text-protein', color: 'bg-protein'},
+    {key: 'carbs_g', slug: 'carbs', label: 'Carbs', icon: Wheat, iconColor: 'text-carbs', color: 'bg-carbs'},
+    {key: 'fat_g', slug: 'fat', label: 'Fat', icon: Droplet, iconColor: 'text-fat', color: 'bg-fat'},
+] as const;
+
 const hasGoal = computed(() => Boolean(props.summary.goal));
-const hasMeals = computed(() => props.mealTypes.some((mealType) => Boolean(props.summary.entries[mealType]?.length)));
-const hasWorkouts = computed(() => Boolean(props.summary.workouts?.length));
-const isEmptyDay = computed(() => !hasMeals.value && !hasWorkouts.value);
+const collapsedMeals = ref<Partial<Record<MealType, boolean>>>({});
 const isToday = computed(() => props.week.some((day) => day.is_selected && day.is_today));
-const showDayLists = computed(() => !isEmptyDay.value || !isToday.value);
-const openAddDrawer = inject<() => void>('openAddDrawer')!;
+const roundupLoggedDays = computed(() => props.week.filter(day => day.consumed_calories > 0).length);
+const roundupChartMaximum = computed(() => Math.max(1, ...props.week.map(day => day.consumed_calories)));
 const displayDate = computed(() => formatDisplayDate(props.summary.date, {weekday: 'short', year: false}));
+const headerDate = computed(() => formatChartTooltipDate(parseLocalDate(props.summary.date)));
 const dateError = computed(() => page.props.errors?.date ?? '');
 const selectedDate = computed(() => parseDate(props.summary.date));
-const shortWeekdayFormatter = new Intl.DateTimeFormat('en-GB', {weekday: 'short'});
-const longWeekdayFormatter = new Intl.DateTimeFormat('en-GB', {weekday: 'long'});
+const dateDrawerOpen = ref(false);
+const dateLoading = ref(false);
+const dateDrawerTrigger = useTemplateRef<InstanceType<typeof Button>>('dateDrawerTrigger');
+let pendingDateDestination: string | undefined;
 const healthConnectState = ref({...props.healthConnect});
 const appleHealthState = ref({...props.appleHealth});
 const healthConnectLoading = ref(false);
@@ -216,7 +221,8 @@ const selectedWorkout = ref<WorkoutEntry | null>(null);
 const selectedMealPhotos = ref<MealPhoto[]>([]);
 const mealPhotosLoading = ref(false);
 const mealPhotosError = ref('');
-const mealPhotosCache = new Map<string, { photos: MealPhoto[]; expiresAt: number }>();
+const mealPhotosCache = shallowReactive(new Map<string, { photos: MealPhoto[]; expiresAt: number }>());
+const mealPhotoRequests = new Map<string, Promise<MealPhoto[]>>();
 const subscriptionPromptOpen = ref(false);
 const subscriptionPromptChecking = ref(false);
 const showSubscriptionLines = ref(false);
@@ -231,7 +237,7 @@ watch(subscriptionPromptOpen, (open) => {
 });
 
 async function checkSubscriptionPrompt(): Promise<void> {
-    if (!props.subscriptionPromptEligible || !isToday.value || subscriptionPromptOpen.value || subscriptionPromptChecking.value || !navigator.onLine) {
+    if (props.workoutsOnly || !props.subscriptionPromptEligible || !isToday.value || subscriptionPromptOpen.value || subscriptionPromptChecking.value || !navigator.onLine) {
         return;
     }
 
@@ -268,11 +274,11 @@ function viewSubscriptionPlans(): void {
     subscriptionPromptOpen.value = false;
     router.visit('/settings/subscription');
 }
-const macros = computed<MacroCard[]>(() => [
-    {key: 'protein_g', slug: 'protein', label: 'Protein', consumed: props.summary.totals.protein_g, goal: props.summary.goal?.protein_g, remaining: props.summary.totals.protein_remaining, color: 'bg-protein'},
-    {key: 'carbs_g', slug: 'carbs', label: 'Carbs', consumed: props.summary.totals.carbs_g, goal: props.summary.goal?.carbs_g, remaining: props.summary.totals.carbs_remaining, color: 'bg-carbs'},
-    {key: 'fat_g', slug: 'fat', label: 'Fat', consumed: props.summary.totals.fat_g, goal: props.summary.goal?.fat_g, remaining: props.summary.totals.fat_remaining, color: 'bg-fat'},
-]);
+const macros = computed(() => macroDetails.map(macro => ({
+        ...macro,
+        consumed: props.summary.totals[macro.key],
+        goal: props.summary.goal?.[macro.key],
+})));
 
 const editMealForm = useForm<{
     date: string;
@@ -314,17 +320,28 @@ const selectedMealMacros = computed(() => {
     }
 
     return [
-        ['Protein', selectedMeal.value.protein_g, props.summary.goal?.protein_g],
-        ['Carbs', selectedMeal.value.carbs_g, props.summary.goal?.carbs_g],
-        ['Fat', selectedMeal.value.fat_g, props.summary.goal?.fat_g],
+        ['Protein', selectedMeal.value.protein_g, props.summary.goal?.protein_g, 'bg-protein'],
+        ['Carbs', selectedMeal.value.carbs_g, props.summary.goal?.carbs_g, 'bg-carbs'],
+        ['Fat', selectedMeal.value.fat_g, props.summary.goal?.fat_g, 'bg-fat'],
     ] as const;
 });
 
 const editMealMacroFields: ReadonlyArray<readonly [MacroKey, string]> = [
-    ['protein_g', 'Protein'],
-    ['carbs_g', 'Carbs'],
-    ['fat_g', 'Fat'],
+    ['protein_g', 'Protein (g)'],
+    ['carbs_g', 'Carbs (g)'],
+    ['fat_g', 'Fat (g)'],
 ];
+
+const editedMealNutrition = computed(() => {
+    if (!selectedMeal.value) return null;
+    if (editMealForm.edit_mode === 'portion') {
+        const quantity = editMealForm.portion_quantity;
+        return Number.isFinite(quantity) && quantity > 0 ? portionNutrition(selectedMeal.value, quantity) : null;
+    }
+    const {protein_g, carbs_g, fat_g} = editMealForm;
+    if ([protein_g, carbs_g, fat_g].some(value => !Number.isFinite(value) || value < 0)) return null;
+    return {protein_g, carbs_g, fat_g, calories: Math.round(protein_g * 4 + carbs_g * 4 + fat_g * 9)};
+});
 
 function macroProgress(consumed: number, goal?: number) {
     if (!goal) return 0;
@@ -341,6 +358,10 @@ function mealPortionLabel(entry: MealEntry): string {
     }
 
     return `${entry.portion_quantity}${entry.portion_unit}`;
+}
+
+function mealCalories(mealType: MealType): number {
+    return Math.round((props.summary.entries[mealType] ?? []).reduce((total, entry) => total + entry.calories, 0));
 }
 
 function requestDelete(kind: 'meal' | 'workout', id: string, title: string) {
@@ -518,7 +539,7 @@ function refreshTodaySummaryWhenHealthConnectChanged() {
 
     healthConnectSummaryRefreshMarker.value = marker;
     router.reload({
-        only: ['summary', 'week', 'healthConnect', 'appleHealth'],
+        only: ['summary', 'week', 'trackedDates', 'healthConnect', 'appleHealth'],
     });
 }
 
@@ -528,32 +549,60 @@ function handleVisibilityChange() {
     }
 }
 
-function selectDate(value: DateValue | DateValue[] | undefined, close: () => void) {
+function selectDate(value: DateValue | DateValue[] | undefined): void {
     const date = Array.isArray(value) ? value[0] : value;
 
     if (!date) {
         return;
     }
 
-    close();
+    const dateString = date.toString();
+    closeDateDrawer(dateString === props.summary.date ? undefined : `${props.workoutsOnly ? '/workouts' : '/'}?date=${dateString}`);
+}
 
-    if (date.toString() === props.summary.date) {
+function closeDateDrawer(destination?: string): void {
+    if (!dateDrawerOpen.value) {
         return;
     }
 
-    router.visit(`/?date=${date.toString()}`, {preserveScroll: true});
+    pendingDateDestination = destination;
+    if (destination) {
+        dateLoading.value = true;
+        router.flush(destination);
+        router.prefetch(destination, {}, {cacheFor: '1s'});
+    }
+    dateDrawerOpen.value = false;
 }
 
-function closeSelectedDate(value: DateValue, close: () => void): void {
-    if (value.toString() === props.summary.date) {
-        close();
+function finishDateDrawerClose(event: Event): void {
+    event.preventDefault();
+    const destination = pendingDateDestination;
+    pendingDateDestination = undefined;
+
+    if (dateDrawerOpen.value) {
+        return;
+    }
+
+    dateDrawerTrigger.value?.$el.focus({preventScroll: true});
+    if (destination) {
+        router.visit(destination, {
+            preserveScroll: true,
+            onFinish: () => {
+                dateLoading.value = false;
+            },
+        });
     }
 }
 
-function openMeal(entry: MealEntry, mealType: MealType, event: Event) {
-    hapticImpact();
-    mealRowTrigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+function openMeal(entry: MealEntry, mealType: MealType, trigger: EventTarget | null, mode: 'details' | 'edit' = 'details') {
+    mealRowTrigger = trigger instanceof HTMLElement ? trigger : null;
     selectedMeal.value = {...entry, meal_type: mealType};
+    if (mode === 'edit') {
+        startEditingMeal();
+        return;
+    }
+
+    hapticImpact();
     repeatMealForm.date = props.summary.date;
     repeatMealForm.meal_type = mealType;
     repeatMealForm.clearErrors();
@@ -561,39 +610,76 @@ function openMeal(entry: MealEntry, mealType: MealType, event: Event) {
     loadMealPhotos(entry.id);
 }
 
-async function loadMealPhotos(mealId: string) {
-    const request = ++mealPhotoRequest;
-    selectedMealPhotos.value = [];
-    mealPhotosError.value = '';
+function fetchMealPhotos(mealId: string): Promise<MealPhoto[]> {
     const cached = mealPhotosCache.get(mealId);
 
+    if (cached && cached.expiresAt > Date.now()) {
+        return Promise.resolve(cached.photos);
+    }
+
+    const inFlight = mealPhotoRequests.get(mealId);
+    if (inFlight) {
+        return inFlight;
+    }
+
+    mealPhotosCache.delete(mealId);
+    const request = backgroundGet<{photos: MealPhoto[]}>(`/meals/${mealId}/photos`)
+        .then(({data}) => data.photos ?? [])
+        .catch(error => {
+            if (axios.isAxiosError(error) && error.response?.status === 404) {
+                return [];
+            }
+            throw error;
+        })
+        .then(photos => {
+            mealPhotosCache.set(mealId, {
+                photos,
+                expiresAt: Date.now() + (photos.length ? 8 * 60_000 : 30_000),
+            });
+            return photos;
+        })
+        .finally(() => mealPhotoRequests.delete(mealId));
+
+    mealPhotoRequests.set(mealId, request);
+    return request;
+}
+
+const visibleMealsWithoutImages = computed(() => props.mealTypes
+        .filter(mealType => !collapsedMeals.value[mealType])
+        .flatMap(mealType => props.summary.entries[mealType] ?? [])
+        .filter(entry => entry.source_type === 'custom' && !entry.image_url));
+
+watch(visibleMealsWithoutImages, entries => {
+        if (typeof window === 'undefined' || !page.props.buff?.account || !navigator.onLine) {
+            return;
+        }
+        for (const entry of entries) {
+            void fetchMealPhotos(entry.id).catch(() => {});
+        }
+}, {immediate: true});
+
+async function loadMealPhotos(mealId: string) {
+    const request = ++mealPhotoRequest;
+    mealPhotosError.value = '';
+    const cached = mealPhotosCache.get(mealId);
     if (cached && cached.expiresAt > Date.now()) {
         selectedMealPhotos.value = cached.photos;
         mealPhotosLoading.value = false;
         return;
     }
 
-    mealPhotosCache.delete(mealId);
-
+    selectedMealPhotos.value = [];
     mealPhotosLoading.value = true;
 
     try {
-        const {data} = await axios.get(`/meals/${mealId}/photos`);
+        const photos = await fetchMealPhotos(mealId);
 
         if (request === mealPhotoRequest) {
-            selectedMealPhotos.value = data.photos || [];
-            mealPhotosCache.set(mealId, {
-                photos: selectedMealPhotos.value,
-                expiresAt: Date.now() + (selectedMealPhotos.value.length ? 8 * 60_000 : 30_000),
-            });
+            selectedMealPhotos.value = photos;
         }
     } catch (error) {
         if (request === mealPhotoRequest) {
-            if (axios.isAxiosError(error) && error.response?.status === 404) {
-                mealPhotosCache.set(mealId, {photos: [], expiresAt: Date.now() + 30_000});
-            } else {
                 mealPhotosError.value = responseErrorMessage(error, 'photos', 'Could not load meal photos. Check your connection and try again.');
-            }
         }
     } finally {
         if (request === mealPhotoRequest) {
@@ -702,18 +788,6 @@ function macroPercent(consumed: number, goal?: number) {
     return Math.round((Number(consumed) / Number(goal)) * 100);
 }
 
-function weekdayLabel(value: string, format: 'short' | 'long') {
-    const [year, month, day] = String(value).split('-').map(Number);
-
-    if (!year || !month || !day) {
-        return value;
-    }
-
-    const date = new Date(year, month - 1, day);
-
-    return (format === 'short' ? shortWeekdayFormatter : longWeekdayFormatter).format(date);
-}
-
 watch(() => props.healthConnect, (healthConnect) => {
     healthConnectState.value = {...healthConnectState.value, ...healthConnect};
 
@@ -743,6 +817,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+    pendingDateDestination = undefined;
     clearHealthConnectStatusRefresh();
     window.removeEventListener('focus', handleWindowFocus);
     window.removeEventListener('online', checkSubscriptionPrompt);
@@ -751,232 +826,277 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-    <Head title="Today"/>
-
-    <section class="space-y-5">
-        <PageHeader>
-            {{ displayDate }}
-            <template #actions>
-                <Popover v-slot="{ close }">
-                    <PopoverTrigger as-child>
-                        <Button variant="outline" size="icon" class="rounded-full" aria-label="Select date">
-                            <CalendarIcon :size="20"/>
-                        </Button>
-                    </PopoverTrigger>
-                    <PopoverContent class="w-auto p-0" align="end">
-                        <Calendar
-                            :model-value="selectedDate"
-                            locale="en-GB"
-                            layout="month-and-year"
-                            initial-focus
-                            @day-click="(value) => closeSelectedDate(value, close)"
-                            @update:model-value="(value) => selectDate(value, close)"
-                        />
-                    </PopoverContent>
-                </Popover>
-            </template>
-        </PageHeader>
-
-        <p v-if="dateError" class="rounded-xl bg-danger-soft p-3 text-sm text-danger-soft-foreground" role="alert">{{ dateError }}</p>
-
-        <nav class="grid grid-cols-7 gap-1 rounded-2xl bg-card p-1.5 shadow-card" aria-label="Week">
-            <Link
-                v-for="day in week"
-                :key="day.date"
-                :href="`/?date=${day.date}`"
-                class="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-sm font-semibold"
-                :class="day.is_selected ? 'bg-secondary text-foreground' : 'text-muted-foreground active:bg-muted'"
-                :aria-current="day.is_selected ? 'date' : undefined"
-                :aria-label="`${weekdayLabel(day.date, 'long')} ${day.date}, ${dayStatusLabel(day.status)}${day.is_today ? ', today' : ''}`"
-            >
-                <span class="sm:hidden">{{ day.label }}</span>
-                <span class="hidden sm:inline lg:hidden">{{ weekdayLabel(day.date, 'short') }}</span>
-                <span class="hidden lg:inline">{{ weekdayLabel(day.date, 'long') }}</span>
-                <DayStatusIndicator :status="day.status" :size="16" />
-            </Link>
-        </nav>
-
-        <div v-if="!hasGoal" class="rounded-xl border border-warning/35 bg-warning-soft p-4 text-sm text-warning-soft-foreground">
-            Set your daily calorie and macro goals before logging meals.
-            <Link href="/goals" class="font-semibold underline">Set goals</Link>
-        </div>
-
-        <Card v-if="hasGoal && isEmptyDay && isToday">
-            <div class="flex items-start gap-3">
-                <div class="grid h-11 w-11 flex-none place-items-center rounded-xl bg-primary-container text-primary-container-foreground">
-                    <Plus :size="20" />
-                </div>
-                <div class="min-w-0 flex-1">
-                    <h2 class="card-title">Start today</h2>
-                    <p class="mt-1 text-sm text-muted-foreground">Log a meal or workout to begin tracking this day.</p>
-                </div>
+    <section data-quick-log-page>
+        <Head :title="workoutsOnly ? 'Workouts' : 'Today'"/>
+        <AppSheet
+            :open="dateDrawerOpen"
+            labelled-by="date-drawer-title"
+            title="Select date"
+            description="Choose the day to show."
+            variant="drawer"
+            class="today-date-drawer max-h-[calc(100dvh-max(1rem,var(--app-inset-top)))] overflow-hidden pt-2 sm:max-w-sm"
+            @close="closeDateDrawer()"
+            @close-auto-focus="finishDateDrawerClose"
+        >
+            <div class="mb-2 flex shrink-0 items-center justify-between gap-3">
+                <h2 id="date-drawer-title" class="text-xl font-semibold tracking-tight">Select date</h2>
+                <CloseButton aria-label="Close calendar" @click="closeDateDrawer()" />
             </div>
-            <div class="mt-4 grid grid-cols-2 gap-2">
-                <Button variant="default" @click="openAddDrawer()">Add food</Button>
-                <Button :as="Link" :href="`/add?mode=workout&date=${summary.date}`" variant="outline">Add workout</Button>
+            <div class="min-h-0 overflow-y-auto overscroll-contain">
+                <Calendar
+                    :model-value="selectedDate"
+                    :tracked-dates="trackedDates"
+                    locale="en-GB"
+                    layout="month-and-year"
+                    calendar-label="Log date"
+                    class="bg-transparent p-0"
+                    initial-focus
+                    fixed-weeks
+                    prevent-deselect
+                    @update:model-value="selectDate"
+                />
             </div>
-        </Card>
-
-        <Card>
-            <CalorieRing
-                :consumed="summary.totals.calories"
-                :goal="summary.goal?.calories ?? 0"
-                :remaining="summary.totals.calories_remaining"
-                :burned="summary.log.burned_calories"
-            />
-            <div class="mt-5 grid grid-cols-3 gap-4">
-                <Link
-                    v-for="macro in macros"
-                    :key="macro.key"
-                    :href="`/macros/${macro.slug}?date=${summary.date}`"
-                    class="-mx-1 rounded-xl px-1 py-1 active:bg-muted"
-                >
-                    <p class="field-label">{{ macro.label }}</p>
-                    <p class="mt-1.5 text-lg font-semibold tracking-tight">
-                        {{ Math.round(macro.consumed ?? 0) }}g
-                        <span class="text-xs font-medium text-muted-foreground">/ {{ Math.round(macro.goal ?? 0) }}g</span>
-                    </p>
-                    <Progress class="mt-2 h-1.5" :model-value="macroProgress(macro.consumed, macro.goal)" :indicator-class="macro.color" />
-                </Link>
+            <div class="mt-3 shrink-0 border-t border-border pt-3">
+                <Button type="button" variant="secondary" size="sm" class="w-full" @click="closeDateDrawer(isToday ? undefined : (workoutsOnly ? '/workouts' : '/'))">
+                Go to today
+                </Button>
             </div>
-        </Card>
-
-        <section v-if="showDayLists" class="space-y-3">
-            <div class="flex items-center justify-between gap-3">
-                <h2 class="text-lg font-semibold tracking-tight">Meals</h2>
-                <Button :as="Link" :href="`/add?mode=food&date=${summary.date}`" size="sm"><Plus class="w-4" />Add food</Button>
-            </div>
-
-            <div class="space-y-3">
-                <Card v-for="mealType in mealTypes" :key="mealType" class="px-0 py-0">
-                    <div class="px-0 py-3">
-                        <div class="flex items-center justify-between gap-2 px-5 text-muted-foreground">
-                            <div class="flex items-center gap-2">
-                                <component :is="mealIcons[mealType]" class="w-4"></component>
-                                <h3 class="font-semibold text-foreground">{{ mealLabels[mealType] }}</h3>
-                            </div>
-                            <Button
-                                v-if="!summary.entries[mealType]?.length"
-                                :as="Link"
-                                :href="`/add?mode=food&date=${summary.date}&meal=${mealType}`"
-                                variant="ghost"
-                                size="sm"
-                                class="pr-0"
-                                :aria-label="`Add ${mealLabels[mealType].toLowerCase()}`"
-                            >
-                                <Plus class="w-4" />Add
-                            </Button>
-                        </div>
-
-                        <div v-if="summary.entries[mealType]?.length" class="mt-1 divide-y divide-border/60">
-                            <div v-for="entry in summary.entries[mealType]" :key="entry.id">
-                                <Button
-                                    variant="ghost"
-                                    class="h-auto w-full min-w-0 items-center justify-between gap-3 rounded-none border-0 px-5 py-2.5 text-left active:translate-y-0"
-                                    :aria-label="`View ${entry.name}`"
-                                    @click="openMeal(entry, mealType, $event)"
-                                >
-                                    <span class="min-w-0">
-                                        <span class="block truncate font-medium text-foreground">{{ entry.name }}</span>
-                                        <span class="block text-xs text-muted-foreground">
-                                            {{ mealPortionLabel(entry) }}
-                                        </span>
-                                    </span>
-                                    <span class="shrink-0 text-right">
-                                        <span class="block text-sm font-semibold tabular-nums text-foreground">{{ entry.calories }}</span>
-                                        <span class="text-xs font-medium text-muted-foreground">kcal</span>
-                                    </span>
-                                </Button>
-                            </div>
-                        </div>
-
-                        <p v-else class="mb-2 px-5 text-sm text-muted-foreground">No {{ mealLabels[mealType].toLowerCase() }} yet.</p>
-                    </div>
-                </Card>
-            </div>
-        </section>
-
-        <section v-if="showDayLists || showHealthConnect" class="space-y-3">
-            <div class="flex items-center justify-between gap-3">
-                <h2 class="text-lg font-semibold tracking-tight">Workouts</h2>
-                <div class="flex items-center gap-2">
-                    <template v-if="showHealthConnect">
+        </AppSheet>
+        <div>
+            <div class="space-y-4">
+                <PageHeader class="[--text-page-title:1.5rem]">
+                    {{ workoutsOnly ? 'Workouts' : (isToday ? 'Today' : displayDate) }}
+                    <template #actions>
                         <Button
-                            v-if="canSyncHealthConnect"
-                            variant="outline"
+                            ref="dateDrawerTrigger"
+                            type="button"
+                            variant="ghost"
                             size="sm"
-                            class="rounded-full"
-                            :disabled="healthConnectLoading"
-                            aria-label="Sync health workouts"
-                            @click="syncHealthConnect"
+                            class="rounded-lg px-2 text-muted-foreground"
+                            :aria-label="`Select date, ${headerDate}`"
+                            aria-haspopup="dialog"
+                            :aria-expanded="dateDrawerOpen"
+                            :disabled="dateLoading"
+                            @click="dateDrawerOpen = true"
                         >
-                            <RefreshCw :size="16" :class="{ 'animate-spin': healthConnectLoading }"/>
-                            Sync
-                        </Button>
-                        <Button
-                            v-else
-                            size="sm"
-                            :disabled="healthConnectLoading || !healthImport?.state.available"
-                            @click="connectHealthConnect"
-                        >
-                            Connect
+                        {{ headerDate }} <CalendarIcon :size="17" class="shrink-0" aria-hidden="true" />
                         </Button>
                     </template>
-                    <Button :as="Link" :href="`/add?mode=workout&date=${summary.date}`" size="sm"><Plus class="w-4" />Add workout</Button>
-                </div>
-            </div>
+                </PageHeader>
+                <p v-if="dateError" class="rounded-xl bg-danger-soft p-3 text-sm text-danger-soft-foreground" role="alert">{{ dateError }}</p>
+                <p v-if="!workoutsOnly && !hasGoal" class="rounded-xl bg-warning-soft p-4 text-sm text-warning-soft-foreground">
+                Set your daily calorie and macro goals. <Link href="/settings/goals" class="font-semibold underline">Set goals</Link>
+                </p>
+                <p v-if="dateLoading" class="sr-only" role="status">Loading day…</p>
+                <div class="relative" :aria-busy="dateLoading">
+                    <div class="grid min-w-0 items-start gap-4" :class="{'today-date-loading motion-safe:animate-pulse': dateLoading, 'lg:grid-cols-[minmax(0,1fr)_18rem] lg:grid-rows-[auto_auto_1fr] lg:gap-x-8': !workoutsOnly}" :inert="dateLoading" :aria-hidden="dateLoading || undefined">
+                        <section v-if="!workoutsOnly" class="min-w-0 py-2 lg:col-start-2 lg:row-start-1" aria-label="Daily summary">
+                            <CalorieRing
+                                :consumed="summary.totals.calories"
+                                :goal="summary.goal?.calories"
+                                :remaining="summary.totals.calories_remaining"
+                                :burned="summary.log.burned_calories"
+                            />
+                            <div class="mt-3 grid grid-cols-3 gap-3 border-t border-border pt-2" aria-label="Daily macros">
+                                <Link v-for="macro in macros" :key="macro.key" :href="`/macros/${macro.slug}?date=${summary.date}`" class="min-w-0 py-2">
+                                    <p class="flex items-center gap-1.5 text-xs text-muted-foreground">
+                                        <component :is="macro.icon" class="size-3.5 shrink-0" :class="macro.iconColor" aria-hidden="true" />
+                                        <span>{{ macro.label }}</span>
+                                    </p>
+                                    <p class="mt-1 font-semibold">{{ Math.round(macro.consumed) }} <span class="text-xs font-normal text-muted-foreground">/ {{ Math.round(macro.goal ?? 0) }} g</span></p>
+                                    <Progress class="mt-2" :model-value="macroProgress(macro.consumed, macro.goal)" :indicator-class="macro.color" />
+                                </Link>
+                            </div>
+                        </section>
+                        <div v-if="!workoutsOnly" class="min-w-0 space-y-4 lg:col-start-1 lg:row-span-3 lg:row-start-1">
+                            <section aria-label="Food diary">
+                                <h2 class="mb-3 pt-2 text-base font-semibold tracking-tight"><span data-date-placeholder>{{ isToday ? 'Today’s food' : 'Food' }}</span></h2>
+                                <div class="-mx-4 sm:mx-0">
+                                    <section v-for="mealType in mealTypes" :key="mealType" class="t-acc border-t border-border py-1.5" :data-open="Boolean(summary.entries[mealType]?.length) && !collapsedMeals[mealType]" :aria-label="mealLabels[mealType]">
+                                        <div class="flex min-h-11 items-center justify-between gap-2 px-4 sm:px-0">
+                                            <h3 data-date-placeholder class="min-w-0 text-sm font-semibold">
+                                                <button
+                                                    type="button"
+                                                    class="t-acc-head flex min-h-11 items-center gap-2 rounded-sm text-left"
+                                                    :disabled="!summary.entries[mealType]?.length"
+                                                    :aria-expanded="summary.entries[mealType]?.length ? !collapsedMeals[mealType] : undefined"
+                                                    :aria-controls="`today-meal-${mealType}`"
+                                                    @click="collapsedMeals[mealType] = !collapsedMeals[mealType]"
+                                                >
+                                                    <component :is="mealIcons[mealType]" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                                                    {{ mealLabels[mealType] }}
+                                                    <template v-if="summary.entries[mealType]?.length">
+                                                        <span class="text-xs font-normal whitespace-nowrap text-muted-foreground">{{ mealCalories(mealType) }} kcal</span>
+                                                        <span class="t-acc-chevron shrink-0 text-muted-foreground" aria-hidden="true">
+                                                            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1"><path d="M4 6.5L8 10.5L12 6.5" /></svg>
+                                                        </span>
+                                                    </template>
+                                                </button>
+                                            </h3>
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="sm"
+                                                data-date-placeholder
+                                                class="pr-0 text-muted-foreground"
+                                                :aria-label="`Add ${mealLabels[mealType].toLowerCase()}`"
+                                                @click="openAddDrawer?.(mealType)"
+                                            >
+                                                <Plus weight="regular" class="w-4" aria-hidden="true" />Add
+                                            </Button>
+                                        </div>
+                                        <div :id="`today-meal-${mealType}`" class="t-acc-panel" :inert="collapsedMeals[mealType] || !summary.entries[mealType]?.length" :aria-hidden="collapsedMeals[mealType] || !summary.entries[mealType]?.length">
+                                            <TransitionGroup :key="summary.date" name="food-entry" tag="ul" class="t-acc-panel-inner food-entries">
+                                                <li v-for="entry in summary.entries[mealType]" :key="entry.id">
+                                                    <SwipeActions :label="entry.name" class="food-entry-content">
+                                                        <Button
+                                                            variant="ghost"
+                                                            class="h-auto min-h-16 min-w-0 flex-1 items-start gap-3 rounded-none border-0 px-4 py-3 text-left whitespace-normal sm:rounded-lg sm:px-0"
+                                                            :aria-label="`View ${entry.name}`"
+                                                            :aria-describedby="`today-food-nutrition-${entry.id}`"
+                                                            @click="openMeal(entry, mealType, $event.currentTarget)"
+                                                        >
+                                                            <FoodThumbnail
+                                                                data-date-thumbnail
+                                                                :src="entry.image_url || mealPhotosCache.get(entry.id)?.photos[0]?.url"
+                                                                :icon="entry.source_type === 'custom' ? 'custom' : 'utensils'"
+                                                                class="size-10"
+                                                                loading="lazy"
+                                                                :icon-size="17"
+                                                                aria-hidden="true"
+                                                            />
+                                                            <span class="flex min-w-0 flex-1 flex-col gap-1">
+                                                                <span class="flex items-start justify-between gap-3">
+                                                                    <span data-date-placeholder class="min-w-0 text-sm leading-snug font-medium wrap-anywhere text-foreground">{{ entry.name }}</span>
+                                                                    <span data-date-placeholder class="shrink-0 whitespace-nowrap text-right leading-snug tabular-nums">
+                                                                        <span class="text-sm font-semibold text-foreground">{{ entry.calories }}</span>
+                                                                        <span class="ml-1 text-xs font-normal text-muted-foreground">kcal</span>
+                                                                    </span>
+                                                                </span>
+                                                                <span data-date-placeholder :id="`today-food-nutrition-${entry.id}`" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-snug font-normal tabular-nums text-muted-foreground">
+                                                                    <span class="sr-only">{{ entry.calories }} calories</span>
+                                                                    <span v-if="mealPortionLabel(entry)" class="whitespace-nowrap">{{ mealPortionLabel(entry) }}</span>
+                                                                    <span v-for="macro in macroDetails" :key="macro.key" :title="macro.label" class="inline-flex items-center gap-0.5 whitespace-nowrap">
+                                                                        <component :is="macro.icon" class="size-3 shrink-0" :class="macro.iconColor" aria-hidden="true" />
+                                                                        <span class="sr-only">{{ macro.label }}</span>
+                                                                        <span>{{ Math.round(entry[macro.key]) }} g</span>
+                                                                    </span>
+                                                                </span>
+                                                            </span>
+                                                        </Button>
+                                                        <template #actions="{ trigger }">
+                                                            <Button type="button" variant="surface" size="icon" class="rounded-full p-0 active:bg-secondary" :aria-label="`Edit ${entry.name}`" @click="openMeal(entry, mealType, trigger, 'edit')">
+                                                                <Pencil :size="20" aria-hidden="true" />
+                                                            </Button>
+                                                            <Button type="button" variant="destructive" size="icon" class="rounded-full p-0 active:bg-destructive/20" :aria-label="`Delete ${entry.name}`" @click="requestDelete('meal', entry.id, `Delete ${entry.name} from ${mealLabels[mealType]}?`)">
+                                                                <Trash2 :size="20" aria-hidden="true" />
+                                                            </Button>
+                                                        </template>
+                                                    </SwipeActions>
+                                                </li>
+                                            </TransitionGroup>
+                                        </div>
+                                    </section>
+                                </div>
+                            </section>
+                        </div>
+                        <section v-if="workoutsOnly" class="min-w-0 border-t border-border py-2" aria-labelledby="workouts-heading">
+                            <div class="flex min-h-11 items-center justify-between gap-2">
+                                <h2 data-date-placeholder id="workouts-heading" class="min-w-0 flex-1 text-sm font-normal text-muted-foreground">{{ summary.workouts.length }} {{ summary.workouts.length === 1 ? 'workout' : 'workouts' }} · {{ summary.log.burned_calories }} kcal burned</h2>
+                                <Button type="button" size="sm" data-date-placeholder aria-label="Log workout" @click="openWorkout?.(summary.date)"><Plus weight="regular" :size="16" aria-hidden="true" />Log workout</Button>
+                            </div>
+                            <div id="today-workout-details" class="mt-2 space-y-3 border-t border-border pt-3">
+                                <div v-if="showHealthConnect" class="flex items-center justify-between gap-3">
+                                    <span class="text-sm text-muted-foreground">{{ healthImport?.name }}</span>
+                                    <div class="flex items-center gap-2">
+                                        <template v-if="showHealthConnect">
+                                            <Button
+                                                v-if="canSyncHealthConnect"
+                                                variant="outline"
+                                                size="sm"
+                                                class="rounded-xl"
+                                                :disabled="healthConnectLoading"
+                                                aria-label="Sync health workouts"
+                                                @click="syncHealthConnect"
+                                            >
+                                                <RefreshCw weight="regular" :size="16" :class="{ 'animate-spin': healthConnectLoading }"/>
+                            Sync
+                                            </Button>
+                                            <Button
+                                                v-else
+                                                size="sm"
+                                                :disabled="healthConnectLoading || !healthImport?.state.available"
+                                                @click="connectHealthConnect"
+                                            >
+                            Connect
+                                            </Button>
+                                        </template>
+                                    </div>
+                                </div>
 
-            <Card class="py-1">
-                <div v-if="summary.workouts?.length" class="divide-y divide-border/60">
-                    <div v-for="workout in summary.workouts" :key="workout.id" class="flex items-center gap-3 py-3">
-                        <div class="grid h-10 w-10 flex-none place-items-center rounded-xl bg-secondary text-link">
-                            <Dumbbell :size="18"/>
-                        </div>
-                        <div class="min-w-0 flex-1">
-                            <p class="truncate font-medium">{{ workout.title }}</p>
-                            <p class="text-sm text-muted-foreground">
+                                <div>
+                                    <div v-if="summary.workouts?.length" class="divide-y divide-border/60">
+                                        <div v-for="workout in summary.workouts" :key="workout.id" class="flex items-center gap-3 py-3">
+                                            <div class="min-w-0 flex-1">
+                                                <p class="truncate font-medium">{{ workout.title }}</p>
+                                                <p class="text-sm text-muted-foreground">
                                 {{ workout.logged_time }}
-                            </p>
-                        </div>
-                        <p class="min-w-10 shrink-0 text-center leading-none">
-                            <span class="block text-sm font-semibold tabular-nums">{{ workout.calories_burned }}</span>
-                            <span class="mt-1 block text-xs font-medium leading-none text-muted-foreground">kcal</span>
-                        </p>
-                        <Popover v-slot="{ close }">
-                            <PopoverTrigger as-child>
-                                <Button variant="ghost" size="icon" class="h-9 w-9 text-muted-foreground/70" aria-label="Workout actions">
-                                    <EllipsisVertical :size="20"/>
-                                </Button>
-                            </PopoverTrigger>
-                            <PopoverContent align="end" class="w-40 gap-0.5 p-1" role="group" aria-label="Workout actions">
-                                <Button variant="ghost" size="sm" class="w-full justify-start" @click="startEditingWorkout(workout, close)">
-                                    <Pencil :size="16"/>Edit
-                                </Button>
-                                <Button variant="ghost" size="sm" class="w-full justify-start text-destructive hover:text-destructive" @click="close(); requestDelete('workout', workout.id, `Delete ${workout.title}?`)">
-                                    <Trash2 :size="16"/>Delete
-                                </Button>
-                            </PopoverContent>
-                        </Popover>
+                                                </p>
+                                            </div>
+                                            <p class="min-w-10 shrink-0 text-center leading-none">
+                                                <span class="block text-sm font-semibold tabular-nums">{{ workout.calories_burned }}</span>
+                                                <span class="mt-1 block text-xs font-medium leading-none text-muted-foreground">kcal</span>
+                                            </p>
+                                            <Popover v-slot="{ close }">
+                                                <PopoverTrigger as-child>
+                                                    <Button variant="ghost" size="icon" class="text-muted-foreground/70" :aria-label="`Actions for ${workout.title}`">
+                                                        <EllipsisVertical weight="regular" :size="20"/>
+                                                    </Button>
+                                                </PopoverTrigger>
+                                                <PopoverContent align="end" class="w-40 gap-0.5 p-1" role="group" aria-label="Workout actions">
+                                                    <Button variant="ghost" size="sm" class="w-full justify-start" @click="startEditingWorkout(workout, close)">
+                                                        <Pencil :size="16"/>Edit
+                                                    </Button>
+                                                    <Button variant="ghost" size="sm" class="w-full justify-start text-destructive hover:text-destructive" @click="close(); requestDelete('workout', workout.id, `Delete ${workout.title}?`)">
+                                                        <Trash2 :size="16"/>Delete
+                                                    </Button>
+                                                </PopoverContent>
+                                            </Popover>
+                                        </div>
+                                    </div>
+
+                                    <div v-else class="space-y-3">
+                                        <p class="text-sm text-muted-foreground">No workouts logged for this day.</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+
+                        <Link v-if="!workoutsOnly" :href="`/weekly?date=${summary.date}`" data-motion-transform class="flex min-w-0 flex-col gap-4 rounded-[14px] bg-food/8 p-4 transition-[transform,background-color] duration-160 ease-out hover:bg-food/12 active:scale-[0.98] motion-reduce:transform-none motion-reduce:transition-none lg:col-start-2 lg:row-start-2">
+                            <span class="flex items-center justify-between gap-3">
+                                <span class="text-sm font-semibold">Weekly roundup</span>
+                                <ChevronRight weight="regular" :size="20" class="shrink-0 text-food" aria-hidden="true" />
+                            </span>
+                            <span class="flex items-end justify-between gap-4">
+                                <span class="flex min-w-0 flex-col gap-1">
+                                        <span data-date-placeholder class="text-[29px] leading-none font-semibold tracking-tight tabular-nums">{{ roundupLoggedDays }}<span class="text-xs font-normal tracking-normal text-muted-foreground"> / {{ week.length }} days</span></span>
+                                    <span class="text-xs text-muted-foreground">Food logged this week</span>
+                                </span>
+                                <span class="flex h-[54px] w-[137px] max-w-[45%] shrink-0 gap-[7px]" aria-hidden="true" :key="summary.date" data-date-thumbnail>
+                                    <span v-for="day in week" :key="day.date" class="flex min-w-0 flex-1 flex-col items-center gap-1 text-[9px] text-muted-foreground">
+                                        <span class="flex h-[37px] w-full items-end">
+                                            <span class="roundup-bar block h-full w-full origin-bottom rounded-[3px]" :class="day.consumed_calories > 0 ? 'bg-food' : 'bg-food/20'" :style="{'--roundup-bar-scale': Math.max(0.06, day.consumed_calories / roundupChartMaximum), transform: `scaleY(${Math.max(0.06, day.consumed_calories / roundupChartMaximum)})`}" />
+                                        </span>
+                                        <span>{{ day.label }}</span>
+                                    </span>
+                                </span>
+                            </span>
+                        </Link>
                     </div>
                 </div>
 
-                <div v-else class="py-6 text-center text-sm text-muted-foreground">No workouts yet.</div>
-                <dl v-if="summary.workouts?.length" class="-mx-5 border-t border-border/60 py-3 text-center">
-                    <dt class="text-xs font-medium text-muted-foreground">Total burned</dt>
-                    <dd class="mt-1 font-semibold tabular-nums">{{ summary.log.burned_calories }} kcal</dd>
-                </dl>
-            </Card>
-        </section>
-
-        <Button :as="Link" :href="`/weekly?date=${summary.date}`" variant="ghost" class="h-auto w-full justify-between rounded-2xl bg-card px-5 py-4 shadow-card">
-            <span class="flex items-center gap-2">
-                <TrendingUp :size="18" />
-                Weekly roundup
-            </span>
-            <span class="text-sm font-medium text-muted-foreground">Calories & macros</span>
-        </Button>
-
-        <p class="text-center text-xs text-muted-foreground">🔥 {{ summary.streak }} day streak</p>
+            </div>
+        </div>
 
         <AppSheet
             :open="Boolean(mealSheetMode && selectedMeal)"
@@ -995,134 +1115,136 @@ onBeforeUnmount(() => {
                 leave-from-class="opacity-100"
                 leave-to-class="opacity-0"
             >
-                <div v-if="mealSheetMode === 'details' && selectedMeal" key="details">
-                <div class="flex items-start justify-between gap-3">
-                    <div class="min-w-0 flex-1">
-                        <p class="field-label">{{ mealLabels[selectedMeal.meal_type] }}</p>
-                        <h2 id="meal-sheet-title" class="mt-1 truncate text-xl font-semibold tracking-tight">{{ selectedMeal.name }}</h2>
-                    </div>
-                    <Button variant="ghost" size="icon" class="flex-none rounded-full" aria-label="Close meal details" @click="closeMeal">
-                        <X :size="20"/>
-                    </Button>
-                </div>
-                <div class="mt-4 flex min-w-0 gap-4">
-                    <FoodThumbnail v-if="selectedMeal.image_url" :src="selectedMeal.image_url" class="h-24 w-24" :icon-size="28" />
-                    <div class="min-w-0 flex-1 text-sm text-muted-foreground">
-                        <p v-if="selectedMeal.brand" class="truncate">{{ selectedMeal.brand }}</p>
-                        <div>
-                            {{ selectedMeal.calories }} kcal
-                            <span v-if="selectedMeal.portion_quantity">
-                             · {{ mealPortionLabel(selectedMeal) }}
-                        </span>
+                <div v-if="mealSheetMode === 'details' && selectedMeal" key="details" class="flex flex-col gap-6">
+                    <div class="flex items-start justify-between gap-3">
+                        <div class="min-w-0 flex-1">
+                            <h2 id="meal-sheet-title" class="break-words text-xl font-semibold leading-tight">{{ selectedMeal.name }}</h2>
+                            <p class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+                                <span>{{ mealLabels[selectedMeal.meal_type] }}</span>
+                                <template v-if="selectedMeal.portion_quantity">
+                                    <span aria-hidden="true">·</span>
+                                    <span>{{ mealPortionLabel(selectedMeal) }}</span>
+                                </template>
+                            </p>
+                            <p v-if="selectedMeal.brand" class="mt-1 break-words text-sm text-muted-foreground">{{ selectedMeal.brand }}</p>
                         </div>
+                        <CloseButton aria-label="Close meal details" @click="closeMeal" />
                     </div>
-                </div>
-                <div v-if="mealPhotosLoading" class="mt-4 flex items-center gap-2 text-sm text-muted-foreground" role="status">
-                    <RefreshCw :size="16" class="animate-spin" />
+
+                    <div class="flex items-center justify-between gap-4">
+                        <p class="flex min-w-0 flex-wrap items-baseline gap-x-2 tabular-nums">
+                            <span class="break-all text-4xl font-medium tracking-tight">{{ selectedMeal.calories }}</span>
+                            <span class="text-sm text-muted-foreground">kcal</span>
+                        </p>
+                        <FoodThumbnail v-if="selectedMeal.image_url" :src="selectedMeal.image_url" :icon="selectedMeal.source_type === 'custom' ? 'custom' : 'utensils'" class="size-16 shrink-0 rounded-xl" :icon-size="28" />
+                    </div>
+
+                    <div v-if="mealPhotosLoading" class="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+                        <RefreshCw weight="regular" :size="16" class="animate-spin" />
                     Loading meal photos…
-                </div>
-                <div v-else-if="mealPhotosError" class="mt-4 space-y-2 text-sm text-destructive" role="alert">
-                    <p>{{ mealPhotosError }}</p>
-                    <Button type="button" variant="surface" @click="loadMealPhotos(selectedMeal.id)">Retry meal photos</Button>
-                </div>
-                <div v-else-if="selectedMealPhotos.length" class="mt-4 grid grid-cols-3 gap-2">
-                    <img
-                        v-for="(photo, index) in selectedMealPhotos"
-                        :key="photo.id"
-                        :src="photo.url"
-                        :loading="index === 0 ? 'eager' : 'lazy'"
-                        :fetchpriority="index === 0 ? 'high' : 'low'"
-                        alt="Meal photo"
-                        class="aspect-square w-full rounded-xl object-cover"
-                    >
-                </div>
-                <div class="mt-4 grid min-w-0 grid-cols-3 gap-2">
-                    <div v-for="macro in selectedMealMacros" :key="macro[0]" class="min-w-0 rounded-xl bg-muted p-3 max-[360px]:p-2">
-                        <p class="field-label truncate">{{ macro[0] }}</p>
-                        <p class="mt-1 font-semibold">{{ macro[1] }}g</p>
-                        <p class="truncate text-xs text-muted-foreground">{{ macroPercent(macro[1], macro[2]) }}% goal</p>
                     </div>
-                </div>
-                <div class="mt-4 grid gap-2">
-                    <Button type="button" class="w-full" :loading="repeatMealForm.processing" loading-label="Repeating meal…" @click="repeatMeal"><RefreshCw :size="18" />Repeat</Button>
-                    <p v-if="Object.values(repeatMealForm.errors)[0]" class="text-sm text-destructive" role="alert">{{ Object.values(repeatMealForm.errors)[0] }}</p>
-                    <div class="grid grid-cols-2 gap-2">
-                        <Button type="button" variant="surface" @click="startEditingMeal"><Pencil :size="18" />Edit</Button>
-                        <Button type="button" variant="destructive" @click="requestDelete('meal', selectedMeal.id, `Delete ${selectedMeal.name} from ${mealLabels[selectedMeal.meal_type]}?`)"><Trash2 :size="18" />Delete</Button>
+                    <div v-else-if="mealPhotosError" class="space-y-2 text-sm text-destructive" role="alert">
+                        <p>{{ mealPhotosError }}</p>
+                        <Button type="button" variant="surface" @click="loadMealPhotos(selectedMeal.id)">Retry meal photos</Button>
                     </div>
-                </div>
+                    <div v-else-if="selectedMealPhotos.length" class="grid grid-cols-3 gap-2">
+                        <img
+                            v-for="(photo, index) in selectedMealPhotos"
+                            :key="photo.id"
+                            :src="photo.url"
+                            :loading="index === 0 ? 'eager' : 'lazy'"
+                            :fetchpriority="index === 0 ? 'high' : 'low'"
+                            alt="Meal photo"
+                            class="aspect-square w-full rounded-xl object-cover"
+                        >
+                    </div>
+
+                    <dl class="divide-y divide-border border-y border-border">
+                        <div v-for="macro in selectedMealMacros" :key="macro[0]" class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1 py-3">
+                            <dt class="row-span-2 flex items-center gap-2 self-center text-sm text-muted-foreground">
+                                <span class="size-2 shrink-0 rounded-full" :class="macro[3]" aria-hidden="true" />
+                                {{ macro[0] }}
+                            </dt>
+                            <dd class="whitespace-nowrap text-right text-xl font-medium leading-tight tabular-nums">{{ macro[1] }}<span class="ml-1 text-sm font-normal text-muted-foreground">g</span></dd>
+                            <dd class="text-right text-xs text-muted-foreground tabular-nums">{{ macroPercent(macro[1], macro[2]) }}% goal</dd>
+                        </div>
+                    </dl>
+
+                    <div class="flex flex-col gap-3">
+                        <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2">
+                            <Button type="button" class="min-w-0 rounded-xl px-3 [&>span]:truncate" :loading="repeatMealForm.processing" loading-label="Repeating…" @click="repeatMeal"><RefreshCw weight="regular" :size="18" aria-hidden="true" />Repeat</Button>
+                            <Button type="button" variant="secondary" class="min-w-0 px-3" aria-label="Edit meal" @click="startEditingMeal"><Pencil weight="regular" :size="18" aria-hidden="true" />Edit</Button>
+                            <Button type="button" variant="ghost" size="icon" class="rounded-xl text-destructive hover:bg-destructive/10 hover:text-destructive dark:hover:bg-destructive/10" aria-label="Delete meal" @click="requestDelete('meal', selectedMeal.id, `Delete ${selectedMeal.name} from ${mealLabels[selectedMeal.meal_type]}?`)"><Trash2 weight="regular" :size="18" aria-hidden="true" /></Button>
+                        </div>
+                        <p v-if="Object.values(repeatMealForm.errors)[0]" class="text-sm text-destructive" role="alert">{{ Object.values(repeatMealForm.errors)[0] }}</p>
+                    </div>
                 </div>
                 <div v-else-if="mealSheetMode === 'edit' && selectedMeal" key="edit">
-                <div class="mb-4 flex items-center justify-between gap-3">
-                    <h2 id="meal-sheet-title" class="text-xl font-semibold tracking-tight">Edit meal</h2>
-                    <Button variant="ghost" size="icon" class="rounded-full" aria-label="Close meal editor" :disabled="editMealForm.processing" @click="closeMeal">
-                        <X :size="20"/>
-                    </Button>
-                </div>
+                    <div class="mb-4 flex items-center justify-between gap-3">
+                        <h2 id="meal-sheet-title" class="text-xl font-semibold tracking-tight">Edit meal</h2>
+                        <CloseButton aria-label="Close meal editor" :disabled="editMealForm.processing" @click="closeMeal" />
+                    </div>
 
-                <form @submit.prevent="saveMealEdit">
-                    <fieldset :disabled="editMealForm.processing" class="space-y-4">
-                        <label class="block">
-                            <span class="field-label">Name</span>
-                            <Input v-model="editMealForm.name" type="text" class="mt-1" :aria-invalid="Boolean(editMealForm.errors.name)" :aria-describedby="editMealForm.errors.name ? 'meal-edit-name-error' : undefined" @update:model-value="editMealForm.clearErrors('name')" />
-                            <span v-if="editMealForm.errors.name" id="meal-edit-name-error" class="mt-1 block text-sm text-destructive" role="alert">{{ editMealForm.errors.name }}</span>
-                        </label>
-
-                        <div v-if="selectedMeal.portion_quantity !== null" class="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1 dark:bg-secondary" role="group" aria-label="Nutrition edit mode">
-                            <Button
-                                v-for="mode in (['portion', 'macros'] as MealEditMode[])"
-                                :key="mode"
-                                type="button"
-                                variant="ghost"
-                                class="h-11"
-                                :class="editMealForm.edit_mode === mode ? 'bg-card text-foreground shadow-sm hover:bg-card' : 'text-muted-foreground'"
-                                :aria-pressed="editMealForm.edit_mode === mode"
-                                @click="editMealForm.edit_mode = mode"
-                            >
-                                {{ mode === 'portion' ? 'Portion' : 'Macros' }}
-                            </Button>
-                        </div>
-
-                        <label v-if="editMealForm.edit_mode === 'portion'" class="block">
-                            <span class="field-label">{{ editMealForm.portion_unit === null ? 'Servings' : 'Portion' }}</span>
-                            <div class="mt-1 flex items-center gap-3">
-                                <Input v-model.number="editMealForm.portion_quantity" type="number" min="0.1" step="0.01" class="text-right font-semibold" :aria-invalid="Boolean(editMealForm.errors.portion_quantity || editMealForm.errors.portion_unit)" :aria-describedby="editMealForm.errors.portion_quantity || editMealForm.errors.portion_unit ? 'meal-edit-portion-error' : undefined" @update:model-value="editMealForm.clearErrors('portion_quantity')" />
-                                <span v-if="editMealForm.portion_unit" class="w-8 text-sm text-muted-foreground">{{ editMealForm.portion_unit }}</span>
-                            </div>
-                            <span v-if="editMealForm.errors.portion_quantity || editMealForm.errors.portion_unit" id="meal-edit-portion-error" class="mt-1 block text-sm text-destructive" role="alert">
-                                {{ editMealForm.errors.portion_quantity || editMealForm.errors.portion_unit }}
-                            </span>
-                        </label>
-
-                        <div v-else class="grid grid-cols-3 gap-2">
-                            <label v-for="field in editMealMacroFields" :key="field[0]">
-                                <span class="field-label">{{ field[1] }}</span>
-                                <Input v-model.number="editMealForm[field[0]]" type="number" min="0" step="0.01" class="mt-1 px-2 text-right font-semibold" :aria-invalid="Boolean(editMealForm.errors[field[0]])" :aria-describedby="editMealForm.errors[field[0]] ? `meal-edit-${field[0]}-error` : undefined" @update:model-value="editMealForm.clearErrors(field[0])" />
-                                <span v-if="editMealForm.errors[field[0]]" :id="`meal-edit-${field[0]}-error`" class="mt-1 block text-sm text-destructive" role="alert">{{ editMealForm.errors[field[0]] }}</span>
+                    <form @submit.prevent="saveMealEdit" v-form-feedback="editMealForm">
+                        <fieldset :disabled="editMealForm.processing" class="space-y-4">
+                            <label class="block">
+                                <span class="field-label">Name</span>
+                                <Input v-model="editMealForm.name" type="text" class="mt-1" :aria-invalid="Boolean(editMealForm.errors.name)" :aria-describedby="editMealForm.errors.name ? 'meal-edit-name-error' : undefined" @update:model-value="editMealForm.clearErrors('name')" name="name" />
+                                <span v-if="editMealForm.errors.name" id="meal-edit-name-error" class="mt-1 block text-sm text-destructive" role="alert">{{ editMealForm.errors.name }}</span>
                             </label>
-                        </div>
 
-                        <div class="grid grid-cols-2 gap-2" role="group" aria-label="Meal" :aria-invalid="Boolean(editMealForm.errors.meal_type)" :aria-describedby="editMealForm.errors.meal_type ? 'meal-edit-meal-type-error' : undefined">
-                            <Button
-                                v-for="mealType in mealTypes"
-                                :key="mealType"
-                                type="button"
-                                class="min-h-11 px-3 text-sm"
-                                variant="outline"
-                                :class="editMealForm.meal_type === mealType ? 'border-brand-violet bg-brand-violet/10 ring-1 ring-brand-violet hover:bg-brand-violet/10 dark:border-brand-violet dark:bg-brand-violet/10 dark:hover:bg-brand-violet/10' : ''"
-                                :aria-pressed="editMealForm.meal_type === mealType"
-                                @click="editMealForm.meal_type = mealType; editMealForm.clearErrors('meal_type')"
-                            >
+                            <Tabs
+                                v-if="selectedMeal.portion_quantity !== null"
+                                v-model="editMealForm.edit_mode"
+                                :options="[{value: 'portion', label: 'Portion'}, {value: 'macros', label: 'Macros'}] as const"
+                                label="Nutrition edit mode"
+                            />
+
+                            <label v-if="editMealForm.edit_mode === 'portion'" class="block">
+                                <span class="field-label">{{ editMealForm.portion_unit === null ? 'Servings' : 'Portion' }}</span>
+                                <div class="mt-1 flex items-center gap-3">
+                                    <Input v-model.number="editMealForm.portion_quantity" type="number" min="0.1" step="0.01" class="text-right font-semibold" :aria-invalid="Boolean(editMealForm.errors.portion_quantity || editMealForm.errors.portion_unit)" :aria-describedby="editMealForm.errors.portion_quantity || editMealForm.errors.portion_unit ? 'meal-edit-portion-error' : undefined" @update:model-value="editMealForm.clearErrors('portion_quantity')" name="portion_quantity" />
+                                    <span v-if="editMealForm.portion_unit" class="w-8 text-sm text-muted-foreground">{{ editMealForm.portion_unit }}</span>
+                                </div>
+                                <span v-if="editMealForm.errors.portion_quantity || editMealForm.errors.portion_unit" id="meal-edit-portion-error" class="mt-1 block text-sm text-destructive" role="alert">
+                                {{ editMealForm.errors.portion_quantity || editMealForm.errors.portion_unit }}
+                                </span>
+                            </label>
+
+                            <div v-else class="grid grid-cols-3 gap-2">
+                                <label v-for="field in editMealMacroFields" :key="field[0]">
+                                    <span class="field-label">{{ field[1] }}</span>
+                                    <Input v-model.number="editMealForm[field[0]]" type="number" min="0" step="0.01" class="mt-1 px-2 text-right font-semibold" :aria-invalid="Boolean(editMealForm.errors[field[0]])" :aria-describedby="editMealForm.errors[field[0]] ? `meal-edit-${field[0]}-error` : undefined" @update:model-value="editMealForm.clearErrors(field[0])" :name="field[0]" />
+                                    <span v-if="editMealForm.errors[field[0]]" :id="`meal-edit-${field[0]}-error`" class="mt-1 block text-sm text-destructive" role="alert">{{ editMealForm.errors[field[0]] }}</span>
+                                </label>
+                            </div>
+
+                            <div v-if="editedMealNutrition" class="flex items-center justify-between rounded-lg bg-muted px-3 py-2 text-sm">
+                                <span>Calories</span>
+                                <output aria-live="polite" class="font-semibold tabular-nums">{{ editedMealNutrition.calories }} kcal</output>
+                            </div>
+
+                            <div class="grid grid-cols-2 gap-2" role="group" aria-label="Meal" :aria-invalid="Boolean(editMealForm.errors.meal_type)" :aria-describedby="editMealForm.errors.meal_type ? 'meal-edit-meal-type-error' : undefined">
+                                <Button
+                                    v-for="mealType in mealTypes"
+                                    :key="mealType"
+                                    type="button"
+                                    class="min-h-11 px-3 text-sm"
+                                    variant="outline"
+                                    :class="editMealForm.meal_type === mealType ? 'border-brand-violet bg-brand-violet/10 hover:bg-brand-violet/10 dark:border-brand-violet dark:bg-brand-violet/10 dark:hover:bg-brand-violet/10' : ''"
+                                    :aria-pressed="editMealForm.meal_type === mealType"
+                                    @click="editMealForm.meal_type = mealType; editMealForm.clearErrors('meal_type')"
+                                >
                                 {{ mealLabels[mealType] }}
-                            </Button>
-                        </div>
-                        <span v-if="editMealForm.errors.meal_type" id="meal-edit-meal-type-error" class="block text-sm text-destructive" role="alert">{{ editMealForm.errors.meal_type }}</span>
+                                </Button>
+                            </div>
+                            <span v-if="editMealForm.errors.meal_type" id="meal-edit-meal-type-error" class="block text-sm text-destructive" role="alert">{{ editMealForm.errors.meal_type }}</span>
 
-                        <Button class="w-full" :loading="editMealForm.processing" loading-label="Saving meal…">
+                            <Button class="w-full" :loading="editMealForm.processing" loading-label="Saving…">
                             Save meal
-                        </Button>
-                    </fieldset>
-                </form>
+                            </Button>
+                        </fieldset>
+                    </form>
                 </div>
             </Transition>
         </AppSheet>
@@ -1136,27 +1258,25 @@ onBeforeUnmount(() => {
         >
             <div class="mb-4 flex items-center justify-between gap-3">
                 <h2 id="workout-sheet-title" class="text-xl font-semibold tracking-tight">Edit workout</h2>
-                <Button variant="ghost" size="icon" class="rounded-full" aria-label="Close workout editor" :disabled="editWorkoutForm.processing" @click="closeWorkoutEditor">
-                    <X :size="20"/>
-                </Button>
+                <CloseButton aria-label="Close workout editor" :disabled="editWorkoutForm.processing" @click="closeWorkoutEditor" />
             </div>
 
-            <form class="space-y-4" @submit.prevent="saveWorkoutEdit">
+            <form class="space-y-4" @submit.prevent="saveWorkoutEdit" v-form-feedback="editWorkoutForm">
                 <label class="block">
                     <span class="field-label">Title</span>
-                    <Input v-model="editWorkoutForm.title" type="text" maxlength="120" class="mt-1" @update:model-value="editWorkoutForm.clearErrors('title')" />
+                    <Input v-model="editWorkoutForm.title" type="text" maxlength="120" class="mt-1" @update:model-value="editWorkoutForm.clearErrors('title')" name="title" />
                     <span v-if="editWorkoutForm.errors.title" class="mt-1 block text-sm text-destructive" role="alert">{{ editWorkoutForm.errors.title }}</span>
                 </label>
 
                 <div class="grid grid-cols-2 gap-2">
                     <label>
                         <span class="field-label">Calories burnt</span>
-                        <Input v-model.number="editWorkoutForm.calories_burned" type="number" min="1" max="10000" step="1" class="mt-1 text-right font-semibold" @update:model-value="editWorkoutForm.clearErrors('calories_burned')" />
+                        <Input v-model.number="editWorkoutForm.calories_burned" type="number" min="1" max="10000" step="1" class="mt-1 text-right font-semibold" @update:model-value="editWorkoutForm.clearErrors('calories_burned')" name="calories_burned" />
                         <span v-if="editWorkoutForm.errors.calories_burned" class="mt-1 block text-sm text-destructive" role="alert">{{ editWorkoutForm.errors.calories_burned }}</span>
                     </label>
                     <label>
                         <span class="field-label">Time</span>
-                        <Input v-model="editWorkoutForm.time" type="time" class="mt-1 font-semibold" @update:model-value="editWorkoutForm.clearErrors('time')" />
+                        <Input v-model="editWorkoutForm.time" type="time" class="mt-1 font-semibold" @update:model-value="editWorkoutForm.clearErrors('time')" name="time" />
                         <span v-if="editWorkoutForm.errors.time" class="mt-1 block text-sm text-destructive" role="alert">{{ editWorkoutForm.errors.time }}</span>
                     </label>
                 </div>
@@ -1184,7 +1304,7 @@ onBeforeUnmount(() => {
             class="top-0 left-0 h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 rounded-none border-0 bg-brand-acid p-0 sm:max-w-none"
             @close="subscriptionPromptOpen = false"
         >
-            <div class="relative -m-5 flex min-h-dvh flex-col overflow-x-hidden overflow-y-auto bg-brand-acid px-6 pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] pt-[calc(env(safe-area-inset-top,0px)+1.5rem)] text-black">
+            <div class="relative -m-5 flex min-h-dvh flex-col overflow-x-hidden overflow-y-auto bg-brand-acid px-6 pb-[calc(var(--app-inset-bottom)+1.5rem)] pt-[calc(var(--app-inset-top)+1.5rem)] text-black">
                 <div v-if="showSubscriptionLines" class="pointer-events-none absolute inset-0" aria-hidden="true">
                     <FloatingLines
                         class="opacity-65"
@@ -1199,9 +1319,7 @@ onBeforeUnmount(() => {
                     />
                 </div>
                 <div class="relative flex justify-end">
-                    <Button type="button" variant="ghost" size="icon" class="rounded-full text-black hover:bg-black/10 hover:text-black dark:hover:bg-black/10" aria-label="Close Buff+ offer" @click="subscriptionPromptOpen = false">
-                        <X :size="20" />
-                    </Button>
+                    <CloseButton aria-label="Close Buff+ offer" @click="subscriptionPromptOpen = false" />
                 </div>
                 <div class="relative mx-auto flex w-full max-w-sm flex-1 flex-col justify-center">
                     <div class="p-1 text-black">
@@ -1211,9 +1329,9 @@ onBeforeUnmount(() => {
                         <h2 id="subscription-prompt-title" class="mt-3 text-4xl font-bold tracking-tight">Meet Buff+</h2>
                         <p class="mt-4 text-base leading-relaxed">You’ve built a meal logging habit. Get more from it with Buff+</p>
                         <ul class="mt-8 grid gap-4 text-base">
-                            <li class="flex items-center gap-3 text-pretty"><Check :size="20" class="shrink-0" aria-hidden="true" /> AI meal analysis and follow-ups</li>
-                            <li class="flex items-center gap-3"><Check :size="20" class="shrink-0" aria-hidden="true" /> An ad-free experience</li>
-                            <li class="flex items-center gap-3"><Check :size="20" class="shrink-0" aria-hidden="true" /> Early access to future updates...</li>
+                            <li class="flex items-center gap-3 text-pretty"><Check weight="regular" :size="20" class="shrink-0" aria-hidden="true" /> AI meal analysis and follow-ups</li>
+                            <li class="flex items-center gap-3"><Check weight="regular" :size="20" class="shrink-0" aria-hidden="true" /> An ad-free experience</li>
+                            <li class="flex items-center gap-3"><Check weight="regular" :size="20" class="shrink-0" aria-hidden="true" /> Early access to future updates...</li>
                         </ul>
                         <div class="mt-8 grid gap-2">
                             <Button type="button" class="w-full bg-white text-black hover:bg-white/90" @click="viewSubscriptionPlans">See Buff+ plans</Button>
@@ -1225,3 +1343,125 @@ onBeforeUnmount(() => {
         </AppSheet>
     </section>
 </template>
+
+<style scoped>
+
+.food-entries > li {
+    display: grid;
+    grid-template-rows: 1fr;
+}
+
+.food-entry-content {
+    min-height: 0;
+    overflow-y: hidden;
+}
+
+.food-entry-leave-active {
+    pointer-events: none;
+    transition: grid-template-rows 200ms var(--ease-out), opacity 150ms var(--ease-out);
+}
+
+.food-entry-leave-to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .food-entry-leave-active {
+        transition: opacity 100ms var(--ease-out);
+    }
+
+    .food-entry-leave-to {
+        grid-template-rows: 1fr;
+    }
+}
+
+:global(html[data-reduce-motion]) .food-entry-leave-active {
+    transition: opacity 100ms var(--ease-out);
+}
+
+:global(html[data-reduce-motion]) .food-entry-leave-to {
+    grid-template-rows: 1fr;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .roundup-bar {
+        animation: roundup-bar-enter 240ms var(--ease-out) both;
+    }
+}
+
+@keyframes roundup-bar-enter {
+    from { transform: scaleY(0.06); }
+    to { transform: scaleY(var(--roundup-bar-scale)); }
+}
+
+.today-date-loading :deep(*) {
+    color: transparent !important;
+}
+
+.today-date-loading :deep(svg),
+.today-date-loading :deep(img),
+.today-date-loading :deep([data-slot='progress-indicator']) {
+    visibility: hidden;
+}
+
+.today-date-loading :deep([role='img'] svg) {
+    visibility: visible;
+}
+
+.today-date-loading :deep([role='img'] circle) {
+    stroke: var(--muted);
+    transition: none;
+}
+
+.today-date-loading :deep(p),
+.today-date-loading [data-date-placeholder],
+.today-date-loading :deep([data-date-thumbnail]) {
+    position: relative;
+}
+
+.today-date-loading :deep(p)::after,
+.today-date-loading [data-date-placeholder]::after {
+    content: '';
+    position: absolute;
+    inset-inline-start: 0;
+    top: 50%;
+    translate: 0 -50%;
+    height: 0.75em;
+    width: 100%;
+    max-width: 12rem;
+    border-radius: 0.25rem;
+    background: var(--muted);
+}
+
+.today-date-loading :deep([data-date-thumbnail])::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 0.75rem;
+    background: var(--muted);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    :global(.today-date-drawer[data-state='closed']) {
+        animation: today-date-drawer-exit var(--duration-sheet) var(--ease-drawer) both;
+        transition: none;
+        pointer-events: none;
+    }
+
+    @media (width >= 40rem) {
+        :global(html:not([data-native-platform='android']) .today-date-drawer[data-state='closed']) {
+            animation-duration: 200ms;
+            animation-timing-function: var(--ease-out);
+        }
+    }
+}
+
+@keyframes today-date-drawer-exit {
+    from {
+        opacity: 1;
+        transform: none;
+        translate: 0 0;
+    }
+}
+</style>

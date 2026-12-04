@@ -67,7 +67,56 @@ it('rejects invalid custom food without creating or changing a meal', function (
     'carbs above 1000' => ['carbs_g', 1000.1, 'The carbs g field must not be greater than 1000.'],
     'negative fat' => ['fat_g', -0.1, 'The fat g field must be at least 0.'],
     'fat above 1000' => ['fat_g', 1000.1, 'The fat g field must not be greater than 1000.'],
+    'negative printed calories' => ['calories', -1, 'The calories field must be at least 0.'],
+    'printed calories above 20000' => ['calories', 20000.1, 'The calories field must not be greater than 20000.'],
+    'non-numeric printed calories' => ['calories', 'unknown', 'The calories field must be a number.'],
 ]);
+
+it('saves printed label calories and scales a serving when repeating or editing', function (): void {
+    $this->post('/meals/custom', [
+        'date' => '2026-05-19',
+        'meal_type' => 'lunch',
+        'name' => 'Label food',
+        'portion_quantity' => 1,
+        'portion_unit' => 'serving',
+        'calories' => 180,
+        'protein_g' => 5,
+        'carbs_g' => 20,
+        'fat_g' => 8,
+    ])->assertSessionHasNoErrors()->assertRedirect('/?date=2026-05-19');
+
+    $meal = MealEntry::query()->sole();
+    expect($meal->calories)->toBe(180)
+        ->and($meal->portion_unit)->toBe('serving');
+
+    $this->post("/meals/{$meal->id}/repeat", [
+        'date' => '2026-05-20',
+        'portion_quantity' => 2,
+        'portion_unit' => 'serving',
+    ])->assertSessionHasNoErrors()->assertRedirect('/?date=2026-05-20');
+
+    $this->assertDatabaseHas('meal_entries', [
+        'date' => '2026-05-20 00:00:00',
+        'calories' => 360,
+        'protein_g' => 10,
+        'carbs_g' => 40,
+        'fat_g' => 16,
+    ]);
+
+    $this->put("/meals/{$meal->id}", [
+        'date' => '2026-05-19',
+        'meal_type' => 'lunch',
+        'name' => 'Label food',
+        'edit_mode' => 'portion',
+        'portion_quantity' => 0.5,
+        'portion_unit' => 'serving',
+    ])->assertSessionHasNoErrors()->assertRedirect('/?date=2026-05-19');
+
+    expect($meal->refresh()->calories)->toBe(90)
+        ->and((float) $meal->protein_g)->toBe(2.5)
+        ->and((float) $meal->carbs_g)->toBe(10.0)
+        ->and((float) $meal->fat_g)->toBe(4.0);
+});
 
 it('saves custom food at the name portion and numeric macro boundaries', function (string $name, float $quantity, string $unit, int $macro, int $calories): void {
     $payload = [
@@ -327,7 +376,26 @@ it('passes unique recent previous custom meals to add page', function (): void {
             ->where('previousCustomMeals.1.name', 'Chicken bowl')
             ->where('previousCustomMeals.1.portion_quantity', 350)
         );
+
+    $this->getJson('/add?mode=custom')
+        ->assertOk()
+        ->assertJsonPath('props.previousCustomMeals.0.name', 'Protein snack')
+        ->assertJsonPath('props.previousCustomMeals.1.name', 'Chicken bowl');
 });
+
+it('loads Add drawer data as JSON after an asset update', function (string $mode): void {
+    $this->getJson("/add?mode={$mode}&date=2026-05-19&meal=lunch", [
+        'X-Inertia-Version' => 'previous-assets',
+    ])
+        ->assertOk()
+        ->assertJsonPath('props.date', '2026-05-19')
+        ->assertJsonPath('props.meal', 'lunch')
+        ->assertJsonPath('props.mode', $mode === 'recipe' ? 'custom' : $mode)
+        ->assertJsonPath('props.previousCustomMeals', [])
+        ->assertJsonMissingPath('props.recipes')
+        ->assertJsonPath('props.previousFoodEntries', [])
+        ->assertJsonPath('props.recentMeals', []);
+})->with(['custom', 'recipe', 'food']);
 
 it('opens legacy add food modes on the food page', function (): void {
     foreach (['barcode', 'search'] as $mode) {

@@ -44,10 +44,9 @@ function saveBodyProfile() {
         <Card>
             <div class="space-y-3">
                 <div>
-                    <h2 class="card-title">Body profile</h2>
-                    <p class="mt-1 text-sm text-muted-foreground">Used for BMI and calorie estimates. Weight and body-fat goals live under Goals.</p>
+                    <p class="text-sm text-muted-foreground">Used for BMI and calorie estimates. Weight and body-fat goals live under Goals.</p>
                 </div>
-                <form class="space-y-3" @submit.prevent="saveBodyProfile">
+                <form class="space-y-3" @submit.prevent="saveBodyProfile" v-form-feedback="profileForm">
                     <BodyProfileEditor
                         v-model:age="profileForm.age"
                         v-model:sex="profileForm.sex"

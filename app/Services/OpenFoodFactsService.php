@@ -8,7 +8,7 @@ use Illuminate\Validation\ValidationException;
 
 class OpenFoodFactsService
 {
-    public function __construct(private readonly BuffApiClient $api) {}
+    public function __construct(private readonly BuffApiClient $api, private readonly OfflineFoodCatalogue $catalogue) {}
 
     public function lookup(string $barcode): FoodProduct
     {
@@ -16,6 +16,11 @@ class OpenFoodFactsService
 
         if ($barcode === '') {
             throw ValidationException::withMessages(['barcode' => 'Enter a valid barcode.']);
+        }
+
+        $downloaded = $this->catalogue->lookup($barcode);
+        if ($downloaded !== null) {
+            return $this->storeProduct($downloaded);
         }
 
         $result = $this->api->get("foods/barcodes/{$barcode}");

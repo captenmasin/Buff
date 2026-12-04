@@ -3,7 +3,37 @@
 use App\Models\FoodProduct;
 use App\Models\MealEntry;
 use App\Models\Recipe;
+use App\Services\RecipeToCustomFoodConverter;
 use Inertia\Testing\AssertableInertia as Assert;
+
+it('saves a recipe in its drawer without leaving the current page', function (string $page): void {
+    $this->from($page)->post('/recipes', [
+        'date' => '2026-05-19',
+        'drawer' => true,
+        'name' => 'Oat bowl',
+        'servings' => 1,
+        'items' => [[
+            'name' => 'Oats',
+            'food_product_id' => null,
+            'portion_quantity' => 80,
+            'portion_unit' => 'g',
+            'calories' => 300,
+            'protein_g' => 10,
+            'carbs_g' => 50,
+            'fat_g' => 5,
+        ]],
+    ])->assertRedirect($page)->assertSessionHasNoErrors();
+
+    $this->assertDatabaseHas('recipes', ['name' => 'Oat bowl', 'servings' => 1]);
+})->with(['/?date=2026-05-19', '/progress']);
+
+it('keeps recipe validation errors in the drawer on the current page', function (): void {
+    $this->from('/progress')->post('/recipes', ['drawer' => true])
+        ->assertRedirect('/progress')
+        ->assertSessionHasErrors(['name', 'servings', 'items']);
+
+    $this->assertDatabaseEmpty('recipes');
+});
 
 it('creates a recipe and logs it as one meal entry', function (): void {
     $this->post('/recipes', [
@@ -475,7 +505,7 @@ it('keeps logged meals after a recipe is deleted', function (): void {
     ]);
 });
 
-it('passes recipes to the add recipe mode', function (): void {
+it('opens saved recipes as custom food from legacy recipe links', function (): void {
     $recipe = Recipe::query()->create([
         'name' => 'Overnight oats',
         'servings' => 1,
@@ -493,14 +523,23 @@ it('passes recipes to the add recipe mode', function (): void {
         ],
     ]);
 
+    app(RecipeToCustomFoodConverter::class)->convert();
+
     $this->get('/add?mode=recipe')
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('Add')
-            ->where('mode', 'recipe')
-            ->has('recipes', 1)
-            ->where('recipes.0.id', $recipe->id)
-            ->where('recipes.0.name', 'Overnight oats')
-            ->where('recipes.0.calories', 300)
+            ->where('mode', 'custom')
+            ->missing('recipes')
+            ->has('previousCustomMeals', 1)
+            ->where('previousCustomMeals.0.id', $recipe->id)
+            ->where('previousCustomMeals.0.name', 'Overnight oats')
+            ->where('previousCustomMeals.0.calories', 300)
         );
+
+    $this->getJson('/add?mode=recipe')
+        ->assertOk()
+        ->assertJsonPath('props.previousCustomMeals.0.id', $recipe->id)
+        ->assertJsonPath('props.previousCustomMeals.0.name', 'Overnight oats')
+        ->assertJsonPath('props.previousCustomMeals.0.calories', 300);
 });

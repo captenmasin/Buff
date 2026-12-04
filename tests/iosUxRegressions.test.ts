@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {stripTypeScriptTypes} from 'node:module';
 import test from 'node:test';
 import {compile} from 'tailwindcss';
 import {nativephpHotFile} from '../vendor/nativephp/mobile/resources/js/vite-plugin.js';
@@ -9,7 +10,7 @@ const appStyles = readFileSync(new URL('../resources/css/app.css', import.meta.u
 const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const bodyProfileEditorSource = readFileSync(new URL('../resources/js/Components/BodyProfileEditor.vue', import.meta.url), 'utf8');
 const dailyTargetsEditorSource = readFileSync(new URL('../resources/js/Components/DailyTargetsEditor.vue', import.meta.url), 'utf8');
-const goalsSource = readFileSync(new URL('../resources/js/Pages/Goals.vue', import.meta.url), 'utf8');
+const goalsSource = readFileSync(new URL('../resources/js/Pages/Settings/Goals.vue', import.meta.url), 'utf8');
 const mealTypePickerSource = readFileSync(new URL('../resources/js/Components/Add/MealTypePicker.vue', import.meta.url), 'utf8');
 const onboardingSource = readFileSync(new URL('../resources/js/Pages/Onboarding.vue', import.meta.url), 'utf8');
 const progressSource = readFileSync(new URL('../resources/js/Pages/Progress.vue', import.meta.url), 'utf8');
@@ -28,8 +29,20 @@ test('disables pinch zoom and resizes app layouts for the keyboard', () => {
     assert.ok(viewport.includes('interactive-widget=resizes-content'));
     assert.ok(viewport.includes('maximum-scale=1'));
     assert.ok(viewport.includes('user-scalable=no'));
-    assert.match(view, /name="theme-color" media="\(prefers-color-scheme: light\)" content="#f5f6f6"/);
-    assert.match(view, /name="theme-color" media="\(prefers-color-scheme: dark\)" content="#151616"/);
+});
+
+test('matches the page background to browser chrome and the native shell', () => {
+    const view = readFileSync(new URL('../resources/views/app.blade.php', import.meta.url), 'utf8');
+    const nativeTheme = readFileSync(new URL('../config/native-ui.php', import.meta.url), 'utf8');
+    for (const [theme, color] of [['light', '#ffffff'], ['dark', '#171818']]) {
+        const palette = appStyles.match(theme === 'light' ? /:root\s*\{([^}]+)\}/ : /\.dark\s*\{([^}]+)\}/)?.[1] ?? '';
+        const background = palette.match(/--background:\s*([^;]+);/)?.[1];
+        const resolvedBackground = background?.replace(/var\((--[\w-]+)\)/g, (_, token) => appStyles.match(new RegExp(`${token}:\\s*([^;]+);`))?.[1] ?? '');
+
+        assert.ok(view.includes(`name="theme-color" media="(prefers-color-scheme: ${theme})" content="${color}"`));
+        assert.equal(resolvedBackground, color, theme);
+        assert.match(nativeTheme, new RegExp(`'${theme}' => \\[\\s*[^\\]]*'background' => '${color.toUpperCase()}'`));
+    }
 });
 
 test('uses the visible viewport and contains nested app scrolling', () => {
@@ -95,16 +108,16 @@ test('disables native theme sizing only for shared time inputs', async () => {
 });
 
 test('retains native time inputs and caller sizing for workouts and reminders', () => {
-    const paths = ['Add.vue', 'Today.vue', 'Settings/Reminders.vue'];
+    const paths = ['Components/Add/WorkoutEditor.vue', 'Pages/Today.vue', 'Pages/Settings/Reminders.vue'];
 
     for (const path of paths) {
-        const source = readFileSync(new URL(`../resources/js/Pages/${path}`, import.meta.url), 'utf8');
+        const source = readFileSync(new URL(`../resources/js/${path}`, import.meta.url), 'utf8');
         const field = source.match(/<Input\b[^>]*type="time"[^>]*>/)?.[0] ?? '';
 
         assert.match(field, /v-model=/, path);
         assert.doesNotMatch(field, /appearance-auto|@(?:click|focus)\.prevent/, path);
 
-        if (path === 'Settings/Reminders.vue') {
+        if (path === 'Pages/Settings/Reminders.vue') {
             assert.match(field, /w-\[7\.5rem\] shrink-0/);
             assert.match(field, /@change="saveMealReminders"/);
         }
@@ -124,7 +137,7 @@ test('renders meal choices as a distinct selection control', () => {
     assert.doesNotMatch(mealTypePickerSource, /rounded-xl border border-border bg-muted p-3/);
     assert.match(mealTypePickerSource, /role="radiogroup" aria-label="Meal type"/);
     assert.match(mealTypePickerSource, /variant="surface"/);
-    assert.match(mealTypePickerSource, /modelValue === mealType \? 'border-brand-violet bg-brand-violet\/10 ring-1 ring-brand-violet' : ''/);
+    assert.match(mealTypePickerSource, /modelValue === mealType \? 'bg-brand-violet\/10 text-link' : ''/);
     assert.match(mealTypePickerSource, /:aria-checked="modelValue === mealType"/);
 });
 
@@ -166,7 +179,7 @@ test('mirrors server profile and goal bounds while allowing optional selectors t
     assert.equal(bodyProfileEditorSource.match(/<SelectItem :value="unsetSelection">Not set<\/SelectItem>/g)?.length, 2);
     assert.match(bodyProfileEditorSource, /type="number" min="50" max="260"/);
     assert.match(goalsSource, /weightFromKg\(20, props\.preferences\.weight_unit\)/);
-    assert.match(goalsSource, /:disabled="!targetsValid \|\| !targetWeightIsValid \|\| !form\.isDirty"/);
+    assert.match(goalsSource, /:disabled="!form\.isDirty"/);
 });
 
 test('closes the workout editor from the successful Inertia callback', () => {
@@ -184,7 +197,7 @@ test('does not render the meal editor after its selected meal is cleared', () =>
 });
 
 test('makes meal day, repeat, edit errors, and recipe portions explicit', () => {
-    assert.match(todaySource, /:aria-current="day\.is_selected \? 'date' : undefined"/);
+    assert.match(todaySource, /:model-value="selectedDate"/);
     assert.match(todaySource, />Repeat<\/Button>/);
     assert.match(todaySource, /editMealForm\.errors\.name/);
     assert.match(todaySource, /editMealForm\.errors\.meal_type/);
@@ -192,14 +205,27 @@ test('makes meal day, repeat, edit errors, and recipe portions explicit', () => 
 });
 
 test('initializes calendars from their selected value and closes a reselected day', () => {
+    const declaration = todaySource.match(/function selectDate\([^]*?(?=\nfunction closeDateDrawer)/)?.[0];
+    assert.ok(declaration);
+    const destinations: (string | undefined)[] = [];
+    const selectDate = new Function('props', 'closeDateDrawer', `${stripTypeScriptTypes(declaration)}; return selectDate;`)(
+        {summary: {date: '2026-12-02'}, workoutsOnly: false},
+        (destination?: string) => destinations.push(destination),
+    );
+
+    selectDate({toString: () => '2026-12-02'});
+    selectDate({toString: () => '2026-12-01'});
+    selectDate(undefined);
+
+    assert.deepEqual(destinations, [undefined, '/?date=2026-12-01']);
     assert.match(calendarSource, /Array\.isArray\(props\.modelValue\) \? props\.modelValue\[0\] : props\.modelValue/);
-    assert.match(calendarSource, /emits\('dayClick', weekDate\)/);
-    assert.match(todaySource, /@day-click="\(value\) => closeSelectedDate\(value, close\)"/);
+    assert.match(todaySource, /<Calendar\b[^>]*prevent-deselect[^>]*@update:model-value="selectDate"/);
 });
 
-test('keeps date errors and health actions visible on an empty day', () => {
+test('keeps date errors and health actions available on an empty day', () => {
     assert.match(todaySource, /v-if="dateError"[^>]*role="alert"/);
-    assert.match(todaySource, /<section v-if="showDayLists \|\| showHealthConnect"/);
+    assert.match(todaySource, /<section[^>]*aria-labelledby="workouts-heading"/);
+    assert.match(todaySource, /<template v-if="showHealthConnect">/);
 });
 
 test('clears corrected workout edit errors immediately', () => {

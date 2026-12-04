@@ -10,8 +10,10 @@ use App\Models\SyncState;
 use App\Models\WorkoutEntry;
 use App\Services\BuffCredentialStore;
 use App\Services\BuffSyncService;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -29,6 +31,48 @@ beforeEach(function (): void {
 
 afterEach(function (): void {
     Date::setTestNow();
+});
+
+it('leaves changes queued without attempting sync or token rotation while offline', function (string $endpoint): void {
+    Http::preventStrayRequests();
+    Http::fake();
+    $log = DailyLog::query()->create(['date' => '2026-12-04', 'burned_calories' => 250]);
+    $this->travel(2)->days();
+
+    $this->withHeaders(['X-Buff-Online' => 'false'])->postJson($endpoint)
+        ->assertOk()
+        ->assertJsonPath('skipped', 'offline');
+
+    Http::assertNothingSent();
+    $this->assertDatabaseHas('sync_outboxes', ['record_id' => $log->id]);
+    expect(SyncState::current()->last_attempted_at)->toBeNull()
+        ->and(SyncState::current()->last_succeeded_at)->toBeNull()
+        ->and(SyncState::current()->last_error)->toBeNull();
+})->with(['/sync', '/sync/resume']);
+
+it('keeps changes queued without a sync error if the connection drops during sync', function (): void {
+    Http::preventStrayRequests();
+    Http::fake(['*/sync' => Http::failedConnection()]);
+    $log = DailyLog::query()->create(['date' => '2026-12-04', 'burned_calories' => 250]);
+
+    $result = app(BuffSyncService::class)->sync();
+
+    expect($result->status)->toBe(BuffApiStatus::ConnectionFailed)
+        ->and(SyncState::current()->cursor)->toBe(0)
+        ->and(SyncState::current()->last_error)->toBeNull()
+        ->and(SyncState::current()->last_succeeded_at)->toBeNull();
+    $this->assertDatabaseHas('sync_outboxes', ['record_id' => $log->id]);
+});
+
+it('still records server errors when a network connection is available', function (): void {
+    Http::preventStrayRequests();
+    Http::fake(['*/sync' => Http::response(['message' => 'Temporarily unavailable.'], 500)]);
+
+    $result = app(BuffSyncService::class)->sync();
+
+    expect($result->status)->toBe(BuffApiStatus::Failed)
+        ->and(SyncState::current()->last_error)->toBe('Temporarily unavailable.');
+    Http::assertSentCount(1);
 });
 
 it('shares pending and failed sync state with the app shell', function (): void {
@@ -108,6 +152,62 @@ it('captures complete normalized snapshots and fresh delete tombstones', functio
     expect($outbox->is_deleted)->toBeTrue()
         ->and($outbox->payload)->toBeNull()
         ->and($outbox->client_updated_at->greaterThan($snapshotTimestamp))->toBeTrue();
+});
+
+it('queues a large local history in batches while preserving snapshots and tombstones', function (): void {
+    Http::preventStrayRequests();
+    $this->travelTo('2026-12-04T12:00:00Z');
+    $workouts = [];
+
+    for ($index = 1; $index <= 2100; $index++) {
+        $workouts[] = [
+            'id' => sprintf('10000000-0000-4000-8000-%012d', $index),
+            'date' => '2026-12-03',
+            'title' => 'Imported workout',
+            'calories_burned' => 250,
+            'source_type' => WorkoutEntry::SOURCE_APPLE_HEALTH,
+            'logged_at' => '2026-12-03 10:00:00.123456',
+            'created_at' => '2026-12-03 10:00:00.123456',
+            'updated_at' => '2026-12-03 11:00:00.654321',
+        ];
+    }
+
+    foreach (array_chunk($workouts, 100) as $batch) {
+        WorkoutEntry::query()->insert($batch);
+    }
+
+    $deleted = DailyLog::query()->create(['date' => '2026-12-02', 'burned_calories' => 100]);
+    $deleted->delete();
+    SyncOutbox::query()->create([
+        'record_type' => 'workout_entries',
+        'record_id' => $workouts[0]['id'],
+        'payload' => null,
+        'client_updated_at' => '2026-12-03 10:00:00.123456',
+        'is_deleted' => true,
+    ]);
+    $queries = 0;
+    DB::listen(function (QueryExecuted $query) use (&$queries): void {
+        $queries++;
+    });
+
+    app(BuffSyncService::class)->queueExistingRecords();
+
+    expect($queries)->toBeLessThan(100);
+    $this->assertDatabaseCount('sync_outboxes', 2101);
+    $this->assertDatabaseHas('sync_outboxes', ['record_id' => $deleted->id, 'is_deleted' => true]);
+    foreach ([$workouts[0]['id'], $workouts[2099]['id']] as $id) {
+        $snapshot = SyncOutbox::query()->where('record_id', $id)->sole();
+        expect($snapshot->is_deleted)->toBeFalse();
+        expect($snapshot->payload)->toMatchArray([
+            'date' => '2026-12-03',
+            'title' => 'Imported workout',
+            'calories_burned' => 250,
+            'source_type' => WorkoutEntry::SOURCE_APPLE_HEALTH,
+            'logged_at' => '2026-12-03T10:00:00.123456Z',
+        ]);
+        expect($snapshot->client_updated_at->format('Y-m-d H:i:s.u'))->toBe('2026-12-03 11:00:00.654321');
+    }
+    Http::assertNothingSent();
 });
 
 it('pushes local changes, applies remote changes, and advances the cursor atomically', function (): void {
@@ -337,7 +437,8 @@ it('applies recipe meals even when the recipe arrives later in the same page', f
     expect(app(BuffSyncService::class)->sync()->successful())->toBeTrue()
         ->and(SyncState::current()->last_error)->toBeNull();
     $this->assertDatabaseHas('recipes', ['id' => $recipeId, 'name' => 'Chicken bowl']);
-    $this->assertDatabaseHas('meal_entries', ['id' => $mealId, 'recipe_id' => $recipeId]);
+    $this->assertDatabaseHas('meal_entries', ['id' => $mealId, 'recipe_id' => null, 'source_type' => MealEntry::SOURCE_CUSTOM, 'calories' => 200]);
+    $this->assertDatabaseHas('custom_foods', ['id' => $recipeId, 'name' => 'Chicken bowl']);
 });
 
 it('reconciles ignored health workouts that share a source and external id', function (): void {
@@ -474,6 +575,49 @@ it('pulls every page with an empty second push', function (): void {
     expect($requests[1][0]['changes'])->toBe([]);
 });
 
+it('restores onboarding before deferring the remaining history and resumes from its cursor', function (int $goalPage): void {
+    Http::preventStrayRequests();
+    $sequence = Http::sequence();
+    for ($page = 1; $page <= 3; $page++) {
+        $changes = [];
+        if ($page === $goalPage) {
+            $changes[] = [
+                'type' => 'daily_goals',
+                'id' => '20000000-0000-4000-8000-000000000001',
+                'updated_at' => '2026-12-03T10:00:00Z',
+                'deleted' => false,
+                'data' => ['calories' => 2000, 'protein_g' => 150, 'carbs_g' => 200, 'fat_g' => 60, 'macro_calories' => 2000],
+            ];
+        }
+        if ($page === 3) {
+            $changes[] = [
+                'type' => 'body_metrics',
+                'id' => '20000000-0000-4000-8000-000000000002',
+                'updated_at' => '2026-12-03T10:00:00Z',
+                'deleted' => false,
+                'data' => ['date' => '2026-12-03', 'weight_kg' => 80],
+            ];
+        }
+        $sequence->push(['acknowledged' => [], 'changes' => $changes, 'cursor' => $page * 10, 'has_more' => $page < 3]);
+    }
+    Http::fake(['*/sync' => $sequence]);
+
+    $result = app(BuffSyncService::class)->sync(stopAfterOnboarding: true);
+
+    expect($result->status)->toBe(BuffApiStatus::Success);
+    expect(SyncState::current()->cursor)->toBe($goalPage * 10);
+    $this->assertDatabaseHas('daily_goals', ['calories' => 2000]);
+    $this->assertDatabaseEmpty('body_metrics');
+    Http::assertSentCount($goalPage);
+
+    defer()->invoke();
+
+    expect(SyncState::current()->cursor)->toBe(30);
+    $this->assertDatabaseHas('body_metrics', ['weight_kg' => 80]);
+    Http::assertSentCount(3);
+    expect(Http::recorded()[$goalPage][0]['cursor'])->toBe($goalPage * 10);
+})->with(['goals in the first page' => 1, 'goals in a later page' => 2]);
+
 it('drops an in-flight response after local logout removes the device state', function (): void {
     Http::fake(function () {
         SyncState::query()->delete();
@@ -526,3 +670,86 @@ it('keeps the cursor and outbox when the server response is malformed', function
         ->and(SyncState::current()->cursor)->toBe(0);
     $this->assertDatabaseHas('sync_outboxes', ['record_id' => $meal->id]);
 });
+
+it('applies sync safely when another connection tries to write during apply', function (bool $useDeferredTransaction): void {
+    $database = tempnam(sys_get_temp_dir(), 'buff-sync-');
+    $originalConnection = DB::getDefaultConnection();
+    $connectionConfig = config('database.connections.sqlite');
+    $connectionConfig['database'] = $database;
+    $connectionConfig['journal_mode'] = 'WAL';
+
+    if ($useDeferredTransaction) {
+        $connectionConfig['transaction_mode'] = 'DEFERRED';
+    }
+
+    config(['database.connections.sync_contention' => $connectionConfig]);
+    DB::setDefaultConnection('sync_contention');
+    $writer = null;
+
+    try {
+        $this->artisan('migrate', ['--database' => 'sync_contention', '--force' => true, '--no-interaction' => true])->assertExitCode(0);
+        SyncState::current(app(BuffCredentialStore::class)->account()['id']);
+        $meal = MealEntry::query()->create([
+            'date' => '2026-12-02',
+            'meal_type' => 'lunch',
+            'source_type' => MealEntry::SOURCE_CUSTOM,
+            'name' => 'Pending meal',
+            'calories' => 300,
+            'protein_g' => 20,
+            'carbs_g' => 40,
+            'fat_g' => 6.67,
+        ]);
+        Http::preventStrayRequests();
+        Http::fake(['*/sync' => Http::response([
+            'acknowledged' => [['type' => 'meal_entries', 'id' => $meal->id, 'accepted' => true]],
+            'changes' => [[
+                'type' => 'body_metrics',
+                'id' => '20000000-0000-4000-8000-000000000002',
+                'updated_at' => '2026-12-02T10:00:00Z',
+                'deleted' => false,
+                'data' => ['date' => '2026-12-02', 'weight_kg' => 80],
+            ]],
+            'cursor' => 9,
+            'has_more' => false,
+        ])]);
+        $writer = new PDO('sqlite:'.$database);
+        $writer->exec('PRAGMA busy_timeout = 0');
+        $writeAttempted = false;
+        $writeSucceeded = false;
+
+        DB::listen(function (QueryExecuted $query) use ($writer, &$writeAttempted, &$writeSucceeded): void {
+            if ($writeAttempted || $query->connectionName !== 'sync_contention'
+                || $query->connection->transactionLevel() !== 1
+                || ! str_starts_with($query->sql, 'select * from "sync_states"')) {
+                return;
+            }
+
+            $writeAttempted = true;
+
+            try {
+                $writer->exec("UPDATE sync_states SET last_error = 'Concurrent write'");
+                $writeSucceeded = true;
+            } catch (PDOException $exception) {
+                expect($exception->errorInfo[1])->toBe(5);
+            }
+        });
+
+        $result = app(BuffSyncService::class)->sync();
+
+        expect($result->status)->toBe(BuffApiStatus::Success);
+        expect($writeAttempted)->toBeTrue();
+        expect($writeSucceeded)->toBe($useDeferredTransaction);
+        $this->assertDatabaseHas('sync_states', ['cursor' => 9, 'last_error' => null]);
+        $this->assertDatabaseHas('body_metrics', ['id' => '20000000-0000-4000-8000-000000000002', 'weight_kg' => 80]);
+        $this->assertDatabaseMissing('sync_outboxes', ['record_id' => $meal->id]);
+        Http::assertSentCount(1);
+    } finally {
+        DB::purge('sync_contention');
+        DB::setDefaultConnection($originalConnection);
+        $writer = null;
+
+        foreach (glob($database.'*') as $file) {
+            unlink($file);
+        }
+    }
+})->with(['configured locking' => false, 'retry after a stale read snapshot' => true]);

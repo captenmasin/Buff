@@ -83,6 +83,7 @@ it('keeps local credentials and their encryption key out of native bundles', fun
 
 it('requires sign in even when offline account data exists', function (): void {
     $this->get('/')->assertRedirect('/account/login');
+    $this->get('/workouts')->assertRedirect('/account/login');
     $this->get('/account/register')->assertOk();
 
     SyncState::current('10000000-0000-4000-8000-000000000001');
@@ -554,7 +555,9 @@ it('logs out remotely and wipes only user-owned local data', function (): void {
 
     Http::fake(['*/auth/logout' => Http::response(['message' => 'Signed out.'])]);
 
-    $this->post('/account/logout')->assertRedirect('/account/login');
+    $this->post('/account/logout')
+        ->assertRedirect('/account/login')
+        ->assertSessionMissing('message');
 
     $this->assertDatabaseEmpty('daily_goals');
     $this->assertDatabaseEmpty('recipes');

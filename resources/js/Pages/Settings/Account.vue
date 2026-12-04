@@ -63,8 +63,7 @@ function saveAccount() {
 
         <Card>
             <template v-if="page.props.buff.account">
-                <form class="space-y-3" @submit.prevent="saveAccount">
-                    <h2 class="card-title">My Account</h2>
+                <form class="space-y-3" @submit.prevent="saveAccount" v-form-feedback="accountForm">
                     <div class="flex items-center gap-3">
                         <div
                             class="grid size-12 flex-none place-items-center rounded-full text-lg font-semibold text-white"
@@ -80,12 +79,12 @@ function saveAccount() {
                     </div>
                     <label class="block">
                         <span class="field-label">Name</span>
-                        <Input v-model="accountForm.name" autocomplete="name" required class="mt-1" />
+                        <Input v-model="accountForm.name" autocomplete="name" required class="mt-1" name="name" />
                         <span v-if="accountForm.errors.name" class="mt-1 block text-sm text-destructive">{{ accountForm.errors.name }}</span>
                     </label>
                     <label class="block">
                         <span class="field-label">Email</span>
-                        <Input v-model="accountForm.email" type="email" autocomplete="email" required class="mt-1" />
+                        <Input v-model="accountForm.email" type="email" autocomplete="email" required class="mt-1" name="email" />
                         <span v-if="accountForm.errors.email" class="mt-1 block text-sm text-destructive">{{ accountForm.errors.email }}</span>
                     </label>
                     <label class="block">
@@ -112,7 +111,7 @@ function saveAccount() {
                 <h2 class="card-title">Account sync paused</h2>
                 <p class="text-sm text-muted-foreground">Your offline data remains on this device. Sign in before the next sync.</p>
                 <Button :as="Link" href="/account/login" class="w-full">Sign in</Button>
-                <form v-if="page.props.buff.has_local_account" @submit.prevent="logoutForm.post('/account/logout')">
+                <form v-if="page.props.buff.has_local_account" @submit.prevent="logoutForm.post('/account/logout')" v-form-feedback="logoutForm">
                     <Button variant="surface" class="w-full" :loading="logoutForm.processing" loading-label="Removing account…">Remove local account data</Button>
                 </form>
             </div>

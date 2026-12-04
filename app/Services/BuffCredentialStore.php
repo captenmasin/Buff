@@ -42,6 +42,15 @@ class BuffCredentialStore
         return $this->token;
     }
 
+    public function refresh(): void
+    {
+        $this->token = null;
+        $this->refreshToken = null;
+        $this->account = null;
+        $this->lastRotationAttemptedAt = null;
+        $this->restore();
+    }
+
     public function refreshToken(): ?string
     {
         return $this->refreshToken;
@@ -50,7 +59,14 @@ class BuffCredentialStore
     /** @return array<string, mixed>|null */
     public function account(): ?array
     {
-        return $this->account;
+        $account = $this->account;
+
+        if ($account !== null && config('buff.plus_enabled')) {
+            $account['subscription']['entitled'] = true;
+            $account['subscription']['override_enabled'] = true;
+        }
+
+        return $account;
     }
 
     /** @param array<string, mixed> $account */

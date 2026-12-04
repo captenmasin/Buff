@@ -26,6 +26,7 @@ export function applyAppearance(appearance: Appearance = storedAppearance()): vo
 export function saveAppearance(appearance: Appearance): void {
     window.localStorage.setItem(appearanceStorageKey, appearance);
     applyAppearance(appearance);
+    window.dispatchEvent(new Event('buff:appearance-changed'));
 }
 
 export function storedReducedMotion(): boolean {

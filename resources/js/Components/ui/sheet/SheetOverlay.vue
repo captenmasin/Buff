@@ -13,7 +13,7 @@ const delegatedProps = reactiveOmit(props, 'class')
 <template>
   <DialogOverlay
     data-slot="sheet-overlay"
-    :class="cn('bg-black/10 supports-backdrop-filter:backdrop-blur-xs fixed inset-0 z-50 transition-opacity duration-200 ease-out data-closed:opacity-0 starting:opacity-0 data-open:opacity-100', props.class)"
+    :class="cn('bg-brand-night/24 dark:bg-black/50 supports-backdrop-filter:backdrop-blur-[3px] fixed inset-0 z-50 transition-opacity duration-[220ms] ease-out data-closed:opacity-0 starting:opacity-0 data-open:opacity-100', props.class)"
     v-bind="delegatedProps"
   >
     <slot />

@@ -11,13 +11,7 @@ export function calorieRemainingLabel(remaining: number, goal: number): string {
         return 'No daily target yet';
     }
 
-    const amount = Math.abs(Math.round(remaining));
-
-    if (remaining < 0) {
-        return `You're ${amount} over`;
-    }
-
-    return `${amount} left of ${goal}`;
+    return remaining < 0 ? 'Over target' : 'Calories left';
 }
 
 export function calorieRemainingAriaLabel(consumed: number, remaining: number, goal: number): string {

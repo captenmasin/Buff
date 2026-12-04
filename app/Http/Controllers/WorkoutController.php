@@ -29,7 +29,7 @@ class WorkoutController extends Controller
             'source_type' => WorkoutEntry::SOURCE_MANUAL,
         ]);
 
-        return redirect('/?date='.$validated['date'])->with('message', 'Workout added.');
+        return redirect()->route('workouts.index', ['date' => $validated['date']])->with('message', 'Workout added.');
     }
 
     public function update(Request $request, WorkoutEntry $workoutEntry, AnalyticsEventService $analytics): RedirectResponse
@@ -55,7 +55,7 @@ class WorkoutController extends Controller
 
         $analytics->record('workout_updated');
 
-        return redirect('/?date='.$validated['date'])->with('message', 'Workout updated.');
+        return redirect()->route('workouts.index', ['date' => $validated['date']])->with('message', 'Workout updated.');
     }
 
     public function destroy(WorkoutEntry $workoutEntry, AnalyticsEventService $analytics): RedirectResponse
@@ -68,7 +68,7 @@ class WorkoutController extends Controller
 
         $analytics->record('workout_deleted');
 
-        return redirect('/?date='.$date)->with('message', 'Workout removed.');
+        return redirect()->route('workouts.index', ['date' => $date])->with('message', 'Workout removed.');
     }
 
     private function ignoreImportedWorkout(WorkoutEntry $workoutEntry): void

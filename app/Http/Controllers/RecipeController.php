@@ -21,7 +21,7 @@ class RecipeController extends Controller
 
         $analytics->record('recipe_saved');
 
-        return redirect('/add?mode=recipe&date='.$date)
+        return ($request->boolean('drawer') ? back() : redirect('/add?mode=recipe&date='.$date))
             ->with('message', "{$recipe->name} saved.");
     }
 

@@ -11,6 +11,8 @@ use App\Models\Recipe;
 use App\Models\WorkoutEntry;
 
 return [
+    'dev_tools_enabled' => (bool) env('BUFF_DEV_TOOLS_ENABLED', false),
+    'plus_enabled' => (bool) env('BUFF_PLUS_ENABLED', false),
     'api_url' => env('BUFF_API_URL'),
     'mcp_url' => env('BUFF_MCP_URL'),
 

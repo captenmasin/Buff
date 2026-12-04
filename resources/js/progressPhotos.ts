@@ -2,6 +2,19 @@ export const progressPhotoPoses = ['front', 'side', 'back'] as const;
 
 export type ProgressPhotoPose = typeof progressPhotoPoses[number];
 
+export interface SelectedProgressPhoto { file: File; preview: string; pose: ProgressPhotoPose }
+
+export function nextProgressPhotoPose(after: ProgressPhotoPose, completed: Array<string | null | undefined>): ProgressPhotoPose | null {
+    const start = progressPhotoPoses.indexOf(after) + 1;
+    for (let offset = 0; offset < progressPhotoPoses.length; offset++) {
+        const pose = progressPhotoPoses[(start + offset) % progressPhotoPoses.length];
+        if (!completed.includes(pose)) {
+            return pose;
+        }
+    }
+    return null;
+}
+
 export const progressPhotoLabels: Record<ProgressPhotoPose, string> = {
     front: 'Front',
     side: 'Side',
@@ -46,11 +59,8 @@ export function selectPoseOverlays<T extends { pose?: string | null }>(
     metrics: Array<{ date: string; photos: T[] }>,
     currentDate: string,
 ): Partial<Record<ProgressPhotoPose, { photo: T; date: string }>> {
-    const byRecency = [...metrics].sort((left, right) => right.date.localeCompare(left.date));
-    const ordered = [
-        ...byRecency.filter((metric) => metric.date !== currentDate),
-        ...byRecency.filter((metric) => metric.date === currentDate),
-    ];
+    const ordered = metrics.filter(metric => metric.date < currentDate)
+        .sort((left, right) => right.date.localeCompare(left.date));
     const overlays: Partial<Record<ProgressPhotoPose, { photo: T; date: string }>> = {};
 
     for (const pose of progressPhotoPoses) {

@@ -13,6 +13,7 @@ const mealLabels: Record<MealType, string> = {
 defineProps<{
     mealTypes: MealType[];
     modelValue: string;
+    compact?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -22,16 +23,16 @@ const emit = defineEmits<{
 
 <template>
     <div>
-        <p class="text-sm font-semibold">When did you have it?</p>
-        <div class="mt-3 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Meal type">
+        <p class="text-sm font-semibold">{{ compact ? 'Meal' : 'When did you have it?' }}</p>
+        <div class="grid" :class="compact ? 'mt-1.5 grid-cols-4 gap-1' : 'mt-3 grid-cols-2 gap-2'" role="radiogroup" aria-label="Meal type">
             <Button
                 v-for="mealType in mealTypes"
                 :key="mealType"
                 type="button"
                 role="radio"
                 variant="surface"
-                class="min-h-11 px-3 text-sm"
-                :class="modelValue === mealType ? 'border-brand-violet bg-brand-violet/10 ring-1 ring-brand-violet' : ''"
+                class="min-h-11"
+                :class="[compact ? 'px-1 text-xs' : 'px-3 text-sm', modelValue === mealType ? 'bg-brand-violet/10 text-link' : '']"
                 :aria-checked="modelValue === mealType"
                 @click="emit('update:modelValue', mealType)"
             >

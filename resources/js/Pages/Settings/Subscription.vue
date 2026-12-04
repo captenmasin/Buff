@@ -2,7 +2,7 @@
 import {Head, Link, usePage} from '@inertiajs/vue3';
 import axios from 'axios';
 import {computed, onMounted, onUnmounted, ref} from 'vue';
-import {Check, Crown, ExternalLink} from '@lucide/vue';
+import {PhCheck as Check, PhCrown as Crown, PhArrowSquareOut as ExternalLink} from '@phosphor-icons/vue';
 import Card from '../../Components/Card.vue';
 import SettingsPageHeader from '../../Components/SettingsPageHeader.vue';
 import Button from '../../Components/ui/button/Button.vue';
@@ -38,7 +38,7 @@ const storeErrorMessage = ref('');
 const refreshErrorMessage = ref('');
 let removeNativeListeners: (() => void) | null = null;
 
-const active = computed(() => isSubscriptionActive(account.value?.subscription?.expires_at));
+const active = computed(() => isSubscriptionActive(account.value?.subscription));
 const manageUrl = computed(() => managementUrl(platform.value, account.value?.subscription?.management_url));
 const storeName = computed(() => platform.value === 'ios' ? 'App Store' : platform.value === 'android' ? 'Google Play' : 'mobile store');
 const errorMessage = computed(() => [storeErrorMessage.value, refreshErrorMessage.value].filter(Boolean).join(' '));
@@ -67,7 +67,7 @@ async function refreshServer(silent = false): Promise<boolean | null> {
             account.value = refreshed;
         }
 
-        return isSubscriptionActive(account.value?.subscription?.expires_at);
+        return isSubscriptionActive(account.value?.subscription);
     } catch (error) {
         if (!silent) {
             refreshErrorMessage.value = axios.isAxiosError(error)
@@ -235,14 +235,14 @@ onUnmounted(() => removeNativeListeners?.());
                     <div class="grid gap-2">
                         <h2 class="card-title">Buff+</h2>
                         <ul class="grid gap-2 text-sm text-muted-foreground">
-                            <li class="flex items-center gap-2"><Check :size="17" aria-hidden="true" /> AI meal analysis and follow-ups</li>
-                            <li class="flex items-center gap-2"><Check :size="17" aria-hidden="true" /> No ads</li>
+                            <li class="flex items-center gap-2"><Check weight="regular" :size="17" aria-hidden="true" /> AI meal analysis and follow-ups</li>
+                            <li class="flex items-center gap-2"><Check weight="regular" :size="17" aria-hidden="true" /> No ads</li>
                         </ul>
                     </div>
                 </div>
             </Card>
             <p v-if="active" class="flex items-center gap-2 text-sm font-semibold text-success-soft-foreground">
-                <Check :size="17" aria-hidden="true" />
+                <Check weight="regular" :size="17" aria-hidden="true" />
                 Buff+ active<span v-if="expiryLabel"> · access through {{ expiryLabel }}</span>
             </p>
 
@@ -289,7 +289,7 @@ onUnmounted(() => removeNativeListeners?.());
                 </Button>
                 <Button v-if="manageUrl" variant="surface" @click="openManagement">
                     Manage subscription
-                    <ExternalLink :size="17" aria-hidden="true" />
+                    <ExternalLink weight="regular" :size="17" aria-hidden="true" />
                 </Button>
                 <Button variant="ghost" :disabled="refreshing" @click="refreshServer()">Refresh status</Button>
             </div>

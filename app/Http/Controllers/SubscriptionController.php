@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\AnalyticsEventService;
 use App\Services\BuffApiClient;
+use App\Services\BuffApiResult;
 use App\Services\BuffCredentialStore;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -11,16 +12,25 @@ use Illuminate\Validation\Rule;
 
 class SubscriptionController extends Controller
 {
-    public function store(BuffApiClient $api, BuffCredentialStore $credentials): JsonResponse
+    public function store(Request $request, BuffCredentialStore $credentials): JsonResponse
     {
-        $result = $api->post('subscription/refresh');
-        $account = $result->data['data'] ?? null;
-
-        if ($result->successful() && is_array($account)) {
-            $credentials->updateAccount($account);
+        if (config('buff.plus_enabled')) {
+            return response()->json(['data' => $credentials->account()]);
         }
 
-        return $this->buffApiResponse($result);
+        return $this->buffApiBackgroundResponse($request, static function (): BuffApiResult {
+            $credentials = app(BuffCredentialStore::class);
+            $accountId = $credentials->account()['id'] ?? null;
+            $result = app(BuffApiClient::class)->post('subscription/refresh');
+            $account = $result->data['data'] ?? null;
+            $credentials->refresh();
+
+            if ($result->successful() && is_array($account) && ($credentials->account()['id'] ?? null) === $accountId) {
+                $credentials->updateAccount($account);
+            }
+
+            return $result;
+        });
     }
 
     public function markPromptSeen(BuffApiClient $api): JsonResponse

@@ -18,7 +18,6 @@ class InstallNativeShellIntegrationsCommand extends NativePluginHookCommand
         if ($this->isAndroid()) {
             $this->syncAndroidBuildMetadata();
             $this->installAndroidRefresh();
-            $this->installAndroidRequestCapture();
             $this->installAndroidBackHandler();
             $this->installAndroidDeepLinkScheme();
             $this->installAndroidAddShortcut();
@@ -30,8 +29,10 @@ class InstallNativeShellIntegrationsCommand extends NativePluginHookCommand
             $this->installIosPrivacyManifest();
             $this->installIosRefresh();
             $this->installIosToastPosition();
+            $this->installIosTabBarMotion();
             $this->installIosRootPathNormalization();
             $this->installIosShortcuts();
+            $this->installIosStatusBarStyle();
             $this->installIosSimulatorEntitlements();
         }
 
@@ -257,45 +258,66 @@ SWIFT."\n",
         );
     }
 
+    private function installIosTabBarMotion(): void
+    {
+        $this->patchFile(
+            $this->buildPath().'/NativePHP/NativeRender/NativeRootTabsRenderer.swift',
+            function (string $content): string {
+                if (str_contains($content, 'private var buffTabBarHidden: Bool')) {
+                    return $content;
+                }
+
+                $replacement = <<<'SWIFT'
+private struct HideTabBarOnPushModifier: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let isRoot: Bool
+    let forceHide: Bool
+    var hidesOnPush: Bool = true
+    var forceShow: Bool = false
+
+    private var buffTabBarHidden: Bool {
+        forceHide || (!isRoot && hidesOnPush && !forceShow)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .toolbar(buffTabBarHidden ? .hidden : .automatic, for: .tabBar)
+            .ignoresSafeArea(.container, edges: buffTabBarHidden ? .bottom : [])
+            .animation(
+                reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: buffTabBarHidden ? 0.35 : 0.4),
+                value: buffTabBarHidden
+            )
+    }
+}
+SWIFT;
+
+                $patched = preg_replace(
+                    '/private struct HideTabBarOnPushModifier: ViewModifier \{.*?\n\}/s',
+                    $replacement,
+                    $content,
+                    1,
+                    $count,
+                );
+
+                if ($patched === null || $count !== 1) {
+                    throw new RuntimeException('Could not install iOS tab bar motion: the NativePHP tab bar renderer has changed.');
+                }
+
+                return $patched;
+            },
+        );
+    }
+
     private function installIosRootPathNormalization(): void
     {
         $this->patchFile(
             $this->buildPath().'/NativePHP/PHPSchemeHandler.swift',
-            function (string $content): string {
-                $content = str_replace(
-                    '            uri = urlComponents?.percentEncodedPath ?? "/"',
-                    "            let encodedPath = urlComponents?.percentEncodedPath ?? \"\"\n            uri = encodedPath.isEmpty ? \"/\" : encodedPath",
-                    $content,
-                );
-
-                return str_replace(
-                    <<<'SWIFT'
-                    request.uri = location.trimmingCharacters(in: .whitespaces)
-                    request.method = "GET"
-
-                    // Fix root URL redirects: ensure php://127.0.0.1 has trailing slash
-                    if request.uri == "php://127.0.0.1" {
-                        request.uri = "php://127.0.0.1/"
-                    }
-
-                    // Perform an external redirect to the webview, not trying to pass the location to PHP again
-                    if !request.uri.hasPrefix("http://") && !request.uri.hasPrefix("php://") {
-                        let trimmedLocation = location.trimmingCharacters(in: .whitespaces)
-SWIFT,
-                    <<<'SWIFT'
-                    let trimmedLocation = location.trimmingCharacters(in: .whitespaces)
-                    let redirectComponents = URLComponents(string: trimmedLocation)
-                    let encodedPath = redirectComponents?.percentEncodedPath ?? ""
-                    request.uri = encodedPath.isEmpty ? "/" : (encodedPath.hasPrefix("/") ? encodedPath : "/\(encodedPath)")
-                    request.query = redirectComponents?.percentEncodedQuery
-                    request.method = "GET"
-
-                    // Perform an external redirect to the webview, not trying to pass the location to PHP again
-                    if !trimmedLocation.hasPrefix("http://") && !trimmedLocation.hasPrefix("php://") {
-SWIFT,
-                    $content,
-                );
-            },
+            fn (string $content): string => str_replace(
+                '            uri = urlComponents?.percentEncodedPath ?? "/"',
+                "            let encodedPath = urlComponents?.percentEncodedPath ?? \"/\"\n            uri = encodedPath.isEmpty ? \"/\" : encodedPath",
+                $content,
+            ),
         );
     }
 
@@ -372,6 +394,28 @@ PLIST;
         }
     }
 
+    private function installIosStatusBarStyle(): void
+    {
+        $statusBar = <<<'PLIST'
+	<key>UIStatusBarStyle</key>
+	<string>UIStatusBarStyleDarkContent</string>
+	<key>UIViewControllerBasedStatusBarAppearance</key>
+	<false/>
+PLIST;
+
+        foreach (['NativePHP/Info.plist', 'NativePHP-simulator-Info.plist'] as $plist) {
+            $this->patchFile($this->buildPath().'/'.$plist, function (string $content) use ($statusBar): string {
+                $content = preg_replace(
+                    '~\s*<key>(?:UIStatusBarStyle|UIViewControllerBasedStatusBarAppearance)</key>\s*(?:<string>[^<]*</string>|<(?:true|false)\s*/>)~',
+                    '',
+                    $content,
+                ) ?? $content;
+
+                return str_replace("</dict>\n</plist>", $statusBar."\n</dict>\n</plist>", $content);
+            });
+        }
+    }
+
     private function installIosSimulatorEntitlements(): void
     {
         $this->patchFile(
@@ -442,7 +486,11 @@ PLIST;
                     );
                 }
 
-                return $content;
+                return str_replace(
+                    'setOnRefreshListener { webView.reload() }',
+                    "// Keep pull-to-refresh and drawer gestures in the WebView.\n                                            isEnabled = false",
+                    $content
+                );
             }
         );
 
@@ -454,55 +502,14 @@ PLIST;
                 }
 
                 return str_replace(
-                    "                // Inject safe area insets again to ensure they're set\n                (context as? MainActivity)?.injectSafeAreaInsetsToWebView()\n",
-                    "                // Inject safe area insets again to ensure they're set\n                (context as? MainActivity)?.injectSafeAreaInsetsToWebView()\n                (context as? MainActivity)?.finishPullRefresh()\n",
+                    "                super.onPageFinished(view, url)\n",
+                    "                super.onPageFinished(view, url)\n                (context as? MainActivity)?.finishPullRefresh()\n",
                     $content
                 );
             }
         );
 
-        $this->info('Installed Android native pull-to-refresh.');
-    }
-
-    private function installAndroidRequestCapture(): void
-    {
-        $this->patchFile(
-            $this->buildPath().'/app/src/main/java/com/nativephp/mobile/network/WebViewManager.kt',
-            function (string $content): string {
-                if (str_contains($content, 'private fun nativeJavaScript(): String')) {
-                    return $content;
-                }
-
-                $replacements = [
-                    "        setupJavaScriptInterfaces()\n" => <<<'KOTLIN'
-        setupJavaScriptInterfaces()
-        if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            androidx.webkit.WebViewCompat.addDocumentStartJavaScript(
-                webView, nativeJavaScript(), setOf("http://127.0.0.1")
-            )
-        }
-KOTLIN."\n",
-                    "                injectJavaScript(view)\n" => <<<'KOTLIN'
-                if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                    injectJavaScript(view)
-                }
-KOTLIN."\n",
-                    "    private fun injectJavaScript(view: WebView) {\n        val jsCode = \"\"\"" => '    private fun nativeJavaScript(): String = """',
-                    'observer.observe(document.body, {' => 'observer.observe(document, {',
-                    '        view.evaluateJavascript(jsCode) { result ->' => "    private fun injectJavaScript(view: WebView) {\n        view.evaluateJavascript(nativeJavaScript()) { result ->",
-                ];
-
-                foreach ($replacements as $before => $after) {
-                    if (substr_count($content, $before) !== 1) {
-                        throw new RuntimeException('NativePHP Android request capture changed; review the document-start integration before building.');
-                    }
-
-                    $content = str_replace($before, $after, $content);
-                }
-
-                return $content;
-            },
-        );
+        $this->info('Delegated Android pull gestures to the WebView.');
     }
 
     private function installAndroidBackHandler(): void

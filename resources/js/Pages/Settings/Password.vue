@@ -44,8 +44,7 @@ function updatePassword() {
         <SettingsPageHeader>Change password</SettingsPageHeader>
 
         <Card>
-            <form class="space-y-3" @submit.prevent="updatePassword">
-                <h2 class="card-title">Change password</h2>
+            <form class="space-y-3" @submit.prevent="updatePassword" v-form-feedback="passwordForm">
                 <p class="text-sm text-muted-foreground">
                     Signed in with Google or Apple, or don't know your current password?
                     <Link :href="passwordResetUrl" class="text-link">Reset it by email.</Link>
@@ -58,7 +57,7 @@ function updatePassword() {
                         autocomplete="current-password"
                         required
                         class="mt-1"
-                    />
+                    name="current_password" />
                     <span v-if="passwordForm.errors.current_password" class="mt-1 block text-sm text-destructive">{{ passwordForm.errors.current_password }}</span>
                 </div>
                 <div>
@@ -70,7 +69,7 @@ function updatePassword() {
                         minlength="8"
                         required
                         class="mt-1"
-                    />
+                    name="password" />
                     <span v-if="passwordForm.errors.password" class="mt-1 block text-sm text-destructive">{{ passwordForm.errors.password }}</span>
                 </div>
                 <div>
@@ -82,7 +81,7 @@ function updatePassword() {
                         minlength="8"
                         required
                         class="mt-1"
-                    />
+                    name="password_confirmation" />
                 </div>
                 <div class="grid gap-2">
                     <Button :loading="passwordForm.processing" loading-label="Updating password…">Update password</Button>

@@ -35,7 +35,7 @@ function updateValue(event: Event): void {
     data-slot="textarea"
     :value="textareaValue"
     :class="cn(
-      'border-input dark:bg-input/30 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 disabled:bg-input/50 dark:disabled:bg-input/80 min-h-16 w-full rounded-lg border bg-card px-3.5 py-3 text-base transition-colors aria-invalid:ring-3 field-sizing-content outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50',
+      'border-input dark:bg-input/30 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 disabled:bg-input/50 dark:disabled:bg-input/80 min-h-16 w-full rounded-lg border bg-card px-3.5 py-3 text-base transition-colors field-sizing-content outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50',
       props.class,
     )"
     @input="updateValue"

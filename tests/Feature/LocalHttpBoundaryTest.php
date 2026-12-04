@@ -1,6 +1,8 @@
 <?php
 
 use App\Models\DailyGoal;
+use Native\Mobile\Edge\NativeComponent;
+use Native\Mobile\Support\Lane;
 
 beforeEach(function (): void {
     DailyGoal::query()->create([
@@ -36,6 +38,9 @@ it('rejects remote http requests by default', function (): void {
 });
 
 it('allows nativephp android embedded loopback requests', function (): void {
+    NativeComponent::restoreActive(null);
+    Lane::dedicateToWebView();
+    $this->beforeApplicationDestroyed(fn () => Lane::reset());
     config(['app.allow_remote_http' => false]);
 
     $this
@@ -49,6 +54,9 @@ it('allows nativephp android embedded loopback requests', function (): void {
 });
 
 it('allows nativephp ios embedded loopback requests', function (): void {
+    NativeComponent::restoreActive(null);
+    Lane::dedicateToWebView();
+    $this->beforeApplicationDestroyed(fn () => Lane::reset());
     config(['app.allow_remote_http' => false]);
 
     $this

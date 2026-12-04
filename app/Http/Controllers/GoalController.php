@@ -19,7 +19,7 @@ class GoalController extends Controller
         $goal = DailyGoal::query()->latest('updated_at')->first();
         $preferences = AppPreference::current();
 
-        return Inertia::render('Goals', [
+        return Inertia::render('Settings/Goals', [
             'preferences' => [
                 'weight_unit' => $preferences->weight_unit,
             ],
@@ -79,6 +79,6 @@ class GoalController extends Controller
 
         $analytics->record('daily_goals_saved');
 
-        return redirect('/goals')->with('message', 'Daily goals saved.');
+        return redirect()->route('settings.goals')->with('message', 'Daily goals saved.');
     }
 }

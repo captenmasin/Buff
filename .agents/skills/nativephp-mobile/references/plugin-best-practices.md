@@ -22,6 +22,73 @@ Plugins can leverage:
 - **init_function** — native code called during app initialization
 - **Native EDGE components** — plugins can ship their own SwiftUI/Compose EDGE elements
 
+## UI component element events
+
+A UI plugin that needs a first-class Blade handler (`@link`, `@scan`, `@signed`) must **declare** the name. Undeclared `@foo` is rewritten as a child-component binding (`_event-foo`) and stripped off a plain element — that is why hijacking `@change` used to be the only option.
+
+Declare names in either place (both are merged at boot):
+
+```json
+{
+  "type": "markdown",
+  "element": "Vendor\\Markdown\\Elements\\Markdown",
+  "blade": "Vendor\\Markdown\\Components\\Markdown",
+  "ios_renderer": "MarkdownRenderer",
+  "android_renderer": "com.vendor.plugins.markdown.MarkdownRenderer",
+  "element_events": ["link"]
+}
+```
+
+```php
+class Markdown extends Element
+{
+    public static function elementEvents(): array
+    {
+        return ['link'];
+    }
+
+    public function onLink(string $method): static
+    {
+        $this->componentProps['on_link'] = $method;
+
+        return $this;
+    }
+
+    protected function resolveProps(CallbackRegistry $registry): array
+    {
+        $props = $this->componentProps;
+
+        if (isset($props['on_link'])) {
+            $props['on_link'] = $registry->register($props['on_link']);
+        }
+
+        return $props;
+    }
+}
+```
+
+Apps then write `@link="openMarkdownLink"`. The native renderer still sends the payload with `sendTextChangeEvent(callbackId, …)` — PHP routes by callback id.
+
+Registered names are **global** at compile time (the same as `@change`). If a plugin registers `link`, `@link` on a nested child component is no longer `$this->emit('link')` — it becomes a first-class element handler. Pick spellings that will not collide with child-component emits.
+
+## UI component overlays
+
+A UI plugin element presented over the whole window (a sheet, a modal) and shown while its `visible` prop is true should close when its screen navigates away. Otherwise it covers the next screen, and its later dismiss callback can reach the wrong component. Return `true` from `closesOnNavigation()`:
+
+```php
+class Sheet extends Element
+{
+    protected string $type = 'vendor.sheet';
+
+    public static function closesOnNavigation(): bool
+    {
+        return true;
+    }
+}
+```
+
+`navigate()`, `back()` and `replace()` then publish the leaving screen's last frame with `visible` set to `false` on that element, including inside child components. The element's `type` must match the manifest `type`.
+
 ## v4 Compatibility
 
 - Require the SDK with a constraint that allows v4: `"nativephp/mobile": "^3.0|^4.0"`.
@@ -31,23 +98,37 @@ Plugins can leverage:
 - Test your plugin's events and facades from a `NativeComponent` (SuperNative screen) using `#[On]` — native UI
   is the primary consumer context in v4 — in addition to the Livewire/Inertia web-view contexts below.
 
+## Security: Authenticate Anything You Unserialize
+
+`unserialize()` runs the code of whatever classes its bytes name (their `__wakeup`/`__destruct`).
+A plugin routinely moves data across a boundary a web view can reach — a bridge payload, a cached
+result, a spool or temp file, a native-event payload — so **never unserialize such data until your
+plugin has proven it wrote it.**
+
+- Sign or encrypt serialized bytes with the app key (`app('encrypter')->getKey()`) on write, and
+  verify (`hash_equals`) or decrypt **before** you unserialize — never after.
+- Bind a purpose string (and any correlating id) into the signature so a value signed for one
+  thing can't be replayed as another.
+- Discard anything whose signature, key, or shape doesn't match — drop it and log, don't
+  unserialize it as a fallback. A missing app key means skip the durable copy, not write it
+  unprotected.
+- Prefer JSON for data that doesn't need PHP objects.
+
+The core `AsyncTaskTransport` (encrypt-seal), `GlobalEventTransport` and `NativeCallbacks`
+(HMAC sign) are the reference pattern. Add a test that proves a tampered or forged value is
+dropped without being unserialized.
+
 ## Directory Structure
 
 ```
 my-plugin/
 ├── composer.json                  # type must be "nativephp-plugin"
-
 ├── nativephp.json                 # central manifest
-
 ├── src/                           # PHP classes, facades, events, service provider
-
 ├── resources/
 │   ├── android/src/               # Kotlin bridge functions
-
 │   ├── ios/Sources/               # Swift bridge functions
-
 │   └── js/                        # JavaScript library stubs
-
 ```
 
 Scaffold a plugin with: `php artisan native:plugin:create`
@@ -60,7 +141,8 @@ The manifest is the central configuration file. Key fields:
 |---|---|
 | `namespace` | Plugin identifier for code generation |
 | `bridge_functions` | Maps PHP calls to native implementations |
-| `events` | Event classes the plugin dispatches |
+| `events` | Event classes the plugin dispatches (Laravel events from native code) |
+| `components[].element_events` | Blade `@event` names this UI element owns (`["link"]` → `@link`). Do not reuse the top-level `events` key. |
 | `init_function` | Native function called during app init |
 | `android.permissions` | Required Android permissions |
 | `android.dependencies` | Gradle dependencies |

@@ -6,6 +6,7 @@ use App\BuffApiStatus;
 use App\Services\BuffApiResult;
 use App\Services\BuffSyncService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class SyncController extends Controller
 {
@@ -14,8 +15,19 @@ class SyncController extends Controller
         return $this->response($sync->sync());
     }
 
-    public function resume(BuffSyncService $sync): JsonResponse
+    public function resume(Request $request, BuffSyncService $sync): JsonResponse
     {
+        if ($request->boolean('background') && $request->attributes->get('native_navigation')
+            && $request->header('X-Buff-Online') !== 'false') {
+            $task = $sync->backgroundTask(resume: true);
+
+            if (! $task->start()) {
+                return response()->json(['message' => 'Background sync could not start.'], 503);
+            }
+
+            return response()->json(['task_id' => $task->getId()], 202);
+        }
+
         return $this->response($sync->resume());
     }
 

@@ -8,6 +8,7 @@ use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Validation\ValidationException;
 
 class BuffApiClient
 {
@@ -17,6 +18,31 @@ class BuffApiClient
     public function get(string $path, array $data = []): BuffApiResult
     {
         return $this->send('get', $path, $data);
+    }
+
+    public function download(string $path, string $destination, int $maxBytes): BuffApiResult
+    {
+        $request = $this->request(600);
+        if ($request instanceof BuffApiResult) {
+            return $request;
+        }
+
+        try {
+            $response = $request->withOptions([
+                'sink' => $destination, 'allow_redirects' => false, 'decode_content' => false,
+                'progress' => static function (int $total, int $downloaded) use ($maxBytes): void {
+                    if ($total > $maxBytes || $downloaded > $maxBytes) {
+                        throw ValidationException::withMessages(['catalogue' => 'The food download is larger than expected. Try again.']);
+                    }
+                },
+            ])->get($path);
+
+            return $response->successful()
+                ? new BuffApiResult(BuffApiStatus::Success)
+                : $this->result($response);
+        } catch (ConnectionException) {
+            return new BuffApiResult(BuffApiStatus::ConnectionFailed, message: 'Could not download foods. Check your connection and try again.');
+        }
     }
 
     /** @param array<string, mixed> $data */
@@ -58,7 +84,7 @@ class BuffApiClient
     /**
      * @param  array<int, UploadedFile>  $photos
      */
-    public function analyzeMeal(array $photos, ?string $note): BuffApiResult
+    public function analyzeMeal(array $photos, ?string $note, string $kind = 'meal'): BuffApiResult
     {
         $request = $this->request(config('buff.http.meal_analysis_timeout'));
 
@@ -76,7 +102,10 @@ class BuffApiClient
         }
 
         try {
-            return $this->result($request->post('meal-analyses', ['note' => $note]));
+            return $this->result($request->post(
+                $kind === 'nutrition_label' ? 'nutrition-labels' : 'meal-analyses',
+                $kind === 'nutrition_label' ? [] : ['note' => $note],
+            ));
         } catch (ConnectionException) {
             return new BuffApiResult(
                 BuffApiStatus::ConnectionFailed,
@@ -91,6 +120,22 @@ class BuffApiClient
      */
     public function uploadBodyMetricPhotos(string $bodyMetricId, array $photos, array $poses): BuffApiResult
     {
+        return $this->uploadPhotos("body-metrics/{$bodyMetricId}/photos", $photos, ['poses' => array_values($poses)]);
+    }
+
+    /** @param array<int, UploadedFile> $photos
+     * @param  array<int, string>  $poses
+     */
+    public function uploadProgressPhotos(string $date, array $photos, array $poses): BuffApiResult
+    {
+        return $this->uploadPhotos('progress-photos', $photos, ['date' => $date, 'poses' => array_values($poses)]);
+    }
+
+    /** @param array<int, UploadedFile> $photos
+     * @param  array<string, mixed>  $fields
+     */
+    private function uploadPhotos(string $path, array $photos, array $fields): BuffApiResult
+    {
         $request = $this->request(config('buff.http.meal_analysis_timeout'));
 
         if ($request instanceof BuffApiResult) {
@@ -107,9 +152,7 @@ class BuffApiClient
         }
 
         try {
-            return $this->result($request->post("body-metrics/{$bodyMetricId}/photos", [
-                'poses' => array_values($poses),
-            ]));
+            return $this->result($request->post($path, $fields));
         } catch (ConnectionException) {
             return new BuffApiResult(
                 BuffApiStatus::ConnectionFailed,

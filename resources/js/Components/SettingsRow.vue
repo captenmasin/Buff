@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {Link} from '@inertiajs/vue3';
-import {ChevronRight} from '@lucide/vue';
-import {computed} from 'vue';
+import {PhCaretRight as ChevronRight} from '@phosphor-icons/vue';
+import {computed, type Component} from 'vue';
 
 const props = withDefaults(defineProps<{
     href?: string;
@@ -10,6 +10,7 @@ const props = withDefaults(defineProps<{
     detail?: string;
     destructive?: boolean;
     disclose?: boolean;
+    icon?: Component;
 }>(), {
     href: '',
     method: 'get',
@@ -21,7 +22,7 @@ const props = withDefaults(defineProps<{
 
 const showChevron = computed(() => props.disclose ?? (props.href !== '' && props.method === 'get'));
 const rowClass = computed(() => [
-    'flex min-h-12 w-full items-center gap-3 bg-transparent px-5 py-3 text-left text-[1rem] leading-snug no-underline active:bg-muted/80',
+    'flex min-h-14 w-full items-center gap-3 bg-transparent py-3 text-left text-sm leading-snug no-underline active:bg-muted/80 ',
     props.destructive ? 'text-destructive' : 'text-foreground',
 ]);
 </script>
@@ -33,12 +34,13 @@ const rowClass = computed(() => [
         prefetch
         :class="rowClass"
     >
+        <component :is="icon" v-if="icon" :size="20" class="shrink-0 text-muted-foreground" aria-hidden="true" />
         <span class="min-w-0 flex-1">
             <span class="block font-medium"><slot /></span>
-            <span v-if="supporting" class="mt-0.5 block text-sm font-medium text-muted-foreground">{{ supporting }}</span>
+            <span v-if="supporting" class="mt-0.5 block break-words text-xs text-muted-foreground">{{ supporting }}</span>
         </span>
-        <span v-if="detail" class="shrink-0 text-sm text-muted-foreground">{{ detail }}</span>
-        <ChevronRight v-if="showChevron" class="shrink-0 text-muted-foreground" :size="18" stroke-width="2.2" />
+        <span v-if="detail" class="max-w-[45%] text-right text-xs text-muted-foreground">{{ detail }}</span>
+        <ChevronRight weight="regular" v-if="showChevron" class="shrink-0 text-muted-foreground" :size="18" />
     </Link>
     <Link
         v-else-if="href"
@@ -47,23 +49,25 @@ const rowClass = computed(() => [
         as="button"
         :class="rowClass"
     >
+        <component :is="icon" v-if="icon" :size="20" class="shrink-0 text-muted-foreground" aria-hidden="true" />
         <span class="min-w-0 flex-1">
             <span class="block font-medium"><slot /></span>
-            <span v-if="supporting" class="mt-0.5 block text-sm font-medium text-muted-foreground">{{ supporting }}</span>
+            <span v-if="supporting" class="mt-0.5 block break-words text-xs text-muted-foreground">{{ supporting }}</span>
         </span>
-        <span v-if="detail" class="shrink-0 text-sm text-muted-foreground">{{ detail }}</span>
-        <ChevronRight v-if="showChevron" class="shrink-0 text-muted-foreground" :size="18" stroke-width="2.2" />
+        <span v-if="detail" class="max-w-[45%] text-right text-xs text-muted-foreground">{{ detail }}</span>
+        <ChevronRight weight="regular" v-if="showChevron" class="shrink-0 text-muted-foreground" :size="18" />
     </Link>
     <button
         v-else
         type="button"
         :class="rowClass"
     >
+        <component :is="icon" v-if="icon" :size="20" class="shrink-0 text-muted-foreground" aria-hidden="true" />
         <span class="min-w-0 flex-1">
             <span class="block font-medium"><slot /></span>
-            <span v-if="supporting" class="mt-0.5 block text-sm font-medium text-muted-foreground">{{ supporting }}</span>
+            <span v-if="supporting" class="mt-0.5 block break-words text-xs text-muted-foreground">{{ supporting }}</span>
         </span>
-        <span v-if="detail" class="shrink-0 text-sm text-muted-foreground">{{ detail }}</span>
-        <ChevronRight v-if="showChevron" class="shrink-0 text-muted-foreground" :size="18" stroke-width="2.2" />
+        <span v-if="detail" class="max-w-[45%] text-right text-xs text-muted-foreground">{{ detail }}</span>
+        <ChevronRight weight="regular" v-if="showChevron" class="shrink-0 text-muted-foreground" :size="18" />
     </button>
 </template>

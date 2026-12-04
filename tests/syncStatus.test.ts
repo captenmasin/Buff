@@ -27,3 +27,9 @@ test('uses singular pending copy and hides absent sync state', () => {
     assert.equal(buffSyncStatus({pending: 1}, false)?.detail, '1 change waiting to sync.');
     assert.equal(buffSyncStatus(null, false), null);
 });
+
+test('hides sync failures and retries while offline and restores them online', () => {
+    assert.equal(buffSyncStatus(completeState, false, false), null);
+    assert.equal(buffSyncStatus(completeState, true, false), null);
+    assert.equal(buffSyncStatus(completeState, false, true)?.kind, 'failed');
+});

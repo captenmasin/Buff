@@ -19,11 +19,9 @@ const props = withDefaults(defineProps<{
     xDomain: [number, number];
     lines: string[];
     dashed?: string[];
-    dots?: string[];
     valueSuffix?: string;
 }>(), {
     dashed: () => [],
-    dots: () => [],
     valueSuffix: '',
 });
 
@@ -43,6 +41,8 @@ const yDomain = computed(() => {
 
     return domain[0] === undefined ? undefined : domain;
 });
+const yTickValues = computed(() => yDomain.value ? Array.from({length: 4}, (_, index) => yDomain.value![0]! + (yDomain.value![1]! - yDomain.value![0]!) * index / 3) : []);
+const goalInView = computed(() => goalValue.value !== null && yDomain.value && goalValue.value >= yDomain.value[0]! && goalValue.value <= yDomain.value[1]!);
 const chartKey = computed(() => `${props.xDomain[0]}-${props.xDomain[1]}-${props.data.length}-${yDomain.value?.[0]}`);
 const xTickValues = computed(() => chartTickValues(props.xDomain));
 const xTickFormat = computed(() => chartTickFormatter(props.xDomain));
@@ -57,7 +57,7 @@ const dashedKeys = computed(() => props.dashed.filter((key) => props.lines.inclu
 const solidKeys = computed(() => props.lines.filter((key) => !dashedKeys.value.includes(key) && key !== 'goal'));
 const measuredKeys = computed(() => props.lines.filter((key) => key !== 'goal'));
 const goalLineData = computed(() => {
-    if (!dashedKeys.value.includes('goal') || goalValue.value === null) {
+    if (!dashedKeys.value.includes('goal') || !goalInView.value) {
         return [];
     }
 
@@ -91,7 +91,8 @@ function formatYTick(value: number | Date): string {
 </script>
 
 <template>
-    <ChartContainer :config="config" class="aspect-auto h-48 w-full" cursor>
+    <div class="min-w-0">
+    <ChartContainer :config="config" class="aspect-auto h-56 w-full [--vis-axis-grid-color:var(--border)] [--vis-axis-grid-opacity:0.5] [--vis-axis-grid-line-width:1px]" cursor>
         <VisXYContainer
             :key="chartKey"
             :data="data"
@@ -105,7 +106,7 @@ function formatYTick(value: number | Date): string {
                 :x="x"
                 :y="solidY"
                 :color="solidColors"
-                :line-width="2"
+                :line-width="2.5"
                 :curve-type="CurveType.Linear"
             />
             <VisLine
@@ -118,14 +119,16 @@ function formatYTick(value: number | Date): string {
                 :line-dash-array="[4, 3]"
                 :curve-type="CurveType.Linear"
             />
-            <VisScatter
-                v-for="key in dots"
-                :key="key"
-                :x="x"
-                :y="yFor(key)"
-                :size="6"
-                :color="colorFor(key)"
-            />
+            <template v-if="data.length <= 3">
+                <VisScatter
+                    v-for="key in measuredKeys"
+                    :key="key"
+                    :x="x"
+                    :y="yFor(key)"
+                    :size="4"
+                    :color="colorFor(key)"
+                />
+            </template>
             <VisAxis
                 type="x"
                 :tick-line="false"
@@ -140,7 +143,7 @@ function formatYTick(value: number | Date): string {
                 :tick-line="false"
                 :domain-line="false"
                 :grid-line="true"
-                :num-ticks="4"
+                :tick-values="yTickValues"
                 :tick-text-font-size="'11px'"
                 :tick-format="formatYTick"
             />
@@ -154,4 +157,9 @@ function formatYTick(value: number | Date): string {
             />
         </VisXYContainer>
     </ChartContainer>
+    <p v-if="goalValue !== null" class="mt-2 flex items-center justify-end gap-1.5 text-xs tabular-nums text-muted-foreground">
+        <span v-if="goalInView" class="w-4 border-t border-dashed" :style="{borderColor: colorFor('goal')}" aria-hidden="true" />
+        Target {{ formatYTick(goalValue) }}{{ valueSuffix }}
+    </p>
+    </div>
 </template>

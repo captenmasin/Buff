@@ -2,7 +2,7 @@
 import type { PrimitiveProps } from 'reka-ui'
 import type { HTMLAttributes } from 'vue'
 import type { ButtonVariants } from '.'
-import { LoaderCircle } from '@lucide/vue'
+import {PhSpinnerGap as LoaderCircle} from '@phosphor-icons/vue'
 import { Primitive } from 'reka-ui'
 import { cn } from '@/lib/utils'
 import { buttonVariants } from '.'
@@ -33,7 +33,7 @@ const props = withDefaults(defineProps<Props>(), {
     :aria-busy="loading || undefined"
   >
     <template v-if="loading">
-      <LoaderCircle :size="18" class="animate-spin" aria-hidden="true" />
+      <LoaderCircle weight="regular" :size="18" class="animate-spin" aria-hidden="true" />
       <span>{{ loadingLabel }}</span>
     </template>
     <slot v-else />

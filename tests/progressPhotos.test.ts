@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import test, { mock } from 'node:test';
 import axios from 'axios';
 import { responseErrorMessage } from '../resources/js/foodRequests.ts';
 import {
+    nextProgressPhotoPose,
     overlayPhotoForPose,
     poseSortKey,
     progressPhotoCaptureLabels,
@@ -11,6 +13,66 @@ import {
     selectPoseOverlays,
     sortProgressPhotos,
 } from '../resources/js/progressPhotos.ts';
+
+test('loads history photos only when rows approach the viewport and ignores collapsed rows', async () => {
+    const source = readFileSync(new URL('../resources/js/Pages/Progress.vue', import.meta.url), 'utf8');
+    const declaration = source.slice(source.indexOf('const historyPhotoIds'), source.indexOf('function clearSelectedPhotos'));
+    const loadPhotosForMetric = mock.fn(async () => []);
+    const observers: Array<{callback: Function; observe: ReturnType<typeof mock.fn>; unobserve: ReturnType<typeof mock.fn>}> = [];
+    class Observer {
+        callback: Function;
+        observe = mock.fn();
+        unobserve = mock.fn();
+        constructor(callback: Function) {
+            this.callback = callback;
+            observers.push(this);
+        }
+    }
+    const directive = new Function('IntersectionObserver', 'loadPhotosForMetric', `${stripTypeScriptTypes(declaration)}; return vHistoryPhotos;`)(Observer, loadPhotosForMetric);
+    const visibleRow = {}, collapsedRow = {};
+    directive.mounted(visibleRow, {value: 'visible'});
+    directive.mounted(collapsedRow, {value: 'collapsed'});
+
+    assert.equal(loadPhotosForMetric.mock.callCount(), 0);
+    assert.equal(observers.length, 1);
+    observers[0].callback([
+        {target: visibleRow, isIntersecting: false, intersectionRatio: 0},
+        {target: collapsedRow, isIntersecting: true, intersectionRatio: 0},
+    ]);
+    assert.equal(loadPhotosForMetric.mock.callCount(), 0);
+
+    observers[0].callback([{target: visibleRow, isIntersecting: true, intersectionRatio: 0.5}]);
+    await Promise.resolve();
+
+    assert.deepEqual(loadPhotosForMetric.mock.calls.map(call => call.arguments), [['visible']]);
+    assert.deepEqual(observers[0].unobserve.mock.calls[0].arguments, [visibleRow]);
+    directive.unmounted(collapsedRow);
+    assert.deepEqual(observers[0].unobserve.mock.calls[1].arguments, [collapsedRow]);
+});
+
+test('fetches camera overlays only while the camera is open', async () => {
+    const source = readFileSync(new URL('../resources/js/Pages/Progress.vue', import.meta.url), 'utf8');
+    const declaration = source.match(/async function loadOverlayPhotos\([^]*?\n\}/)?.[0];
+    assert.ok(declaration);
+    const cameraOpen = {value: false};
+    const overlayByPose = {value: {}};
+    const loadHistoryPhotos = mock.fn(async () => {});
+    const load = new Function('cameraOpen', 'overlayByPose', 'loadHistoryPhotos', 'selectPoseOverlays', `
+        let overlayRequest = 0;
+        const props = {history: [{id: 'previous', date: '2026-12-03'}]};
+        const photoTargetMetric = {value: null}, metricForm = {date: '2026-12-04'};
+        const cachedPhotos = () => [{pose: 'front', url: 'previous.jpg'}];
+        ${stripTypeScriptTypes(declaration)}; return loadOverlayPhotos;
+    `)(cameraOpen, overlayByPose, loadHistoryPhotos, selectPoseOverlays);
+
+    await load();
+    assert.equal(loadHistoryPhotos.mock.callCount(), 0);
+    cameraOpen.value = true;
+    await load();
+
+    assert.equal(loadHistoryPhotos.mock.callCount(), 1);
+    assert.deepEqual(overlayByPose.value, {front: {date: '2026-12-03', photo: {pose: 'front', url: 'previous.jpg'}}});
+});
 
 test('orders front, side, then back and leaves unlabeled photos last', () => {
     assert.deepEqual([...progressPhotoPoses], ['front', 'side', 'back']);
@@ -95,47 +157,44 @@ test('shows progress photos before notes and distinguishes the heading from pose
     const progressSource = readFileSync(new URL('../resources/js/Pages/Progress.vue', import.meta.url), 'utf8');
 
     assert.match(progressSource, /class="text-sm font-semibold text-foreground">Progress photos/);
-    assert.match(progressSource, /class="field-label">\{\{ progressPhotoLabels\[pose\] \}\}/);
+    assert.match(progressSource, /text-center text-xs text-muted-foreground">\{\{ progressPhotoLabels\[pose\] \}\}/);
     assert.ok(progressSource.indexOf('>Progress photos<') < progressSource.indexOf('>Notes<'));
 });
 
-test('scrolls progress photo capture slots horizontally with a 2.5-card peek', () => {
+test('shows all three photo poses without horizontal scrolling', () => {
     const progressSource = readFileSync(new URL('../resources/js/Pages/Progress.vue', import.meta.url), 'utf8');
     const captureSlots = progressSource.match(
-        /Progress photos<\/p>\s*<div[\s\S]*?v-for="pose in progressPhotoPoses"[\s\S]*?<\/div>\s*<\/div>\s*<input/,
+        /<div v-if="!isMobile && selectedPhotoCount" aria-label="Progress photo poses"[^]*?Continue photo session/,
     )?.[0] ?? '';
 
-    assert.match(captureSlots, /-mx-5/);
-    assert.match(captureSlots, /auto-cols-\[calc\(\(100%-1\.5rem\)\/2\.5\)\]/);
-    assert.match(captureSlots, /grid-flow-col/);
-    assert.match(captureSlots, /overflow-x-auto/);
-    assert.match(captureSlots, /gap-3/);
-    assert.doesNotMatch(captureSlots, /grid-cols-3/);
-    assert.match(captureSlots, /aspect-square/);
-    assert.doesNotMatch(captureSlots, /aspect-\[3\/4\]/);
+    assert.match(captureSlots, /grid-cols-3/);
+    assert.doesNotMatch(captureSlots, /overflow-x-auto|grid-flow-col|auto-cols-/);
+    assert.match(captureSlots, /aspect-\[3\/4\]/);
+    assert.match(captureSlots, /object-contain/);
     assert.match(captureSlots, /progressPhotoCaptureLabels\[pose\]/);
-    assert.match(captureSlots, /openLibrary\(pose\)/);
+    assert.match(captureSlots, /openFormCamera\(pose\)/);
+    assert.match(captureSlots, /Remove/);
 });
 
-test('keeps native camera controls visible and lets Android Back close the camera', () => {
-    const progressSource = readFileSync(new URL('../resources/js/Pages/Progress.vue', import.meta.url), 'utf8');
+test('keeps camera controls clear of system UI and lets Android Back request a safe close', () => {
+    const source = readFileSync(new URL('../resources/js/Components/ProgressPhotoSession.vue', import.meta.url), 'utf8');
     const shellSource = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
 
-    assert.match(progressSource, /bg-foreground text-background/);
-    assert.match(progressSource, /bg-background[^>]+text-foreground[^>]+safe-area-inset-top/);
-    assert.match(progressSource, /bg-background\/10 text-background" aria-label="Flip camera"/);
-    assert.match(progressSource, /window\.addEventListener\('buff:android-back', handleNativeAndroidBack\)/);
+    const sheetSource = readFileSync(new URL('../resources/js/Components/AppSheet.vue', import.meta.url), 'utf8');
+    assert.match(source, /<AppSheet[\s\S]*?viewport/);
+    assert.match(source, /var\(--app-inset-bottom\)/);
+    assert.match(source, /aria-label="Flip camera"/);
+    assert.match(sheetSource, /window\.addEventListener\('buff:android-back', handleNativeAndroidBack\)/);
     assert.match(shellSource, /new Event\('buff:android-back', \{ cancelable: true \}\)/);
-    assert.match(shellSource, /router\.visit\('\/settings', \{ replace: true \}\)/);
 });
 
 test('offers native app settings after camera permission is denied', () => {
-    const progressSource = readFileSync(new URL('../resources/js/Pages/Progress.vue', import.meta.url), 'utf8');
+    const source = readFileSync(new URL('../resources/js/Components/ProgressPhotoSession.vue', import.meta.url), 'utf8');
 
-    assert.match(progressSource, /cameraPermissionDenied\.value = cameraPermissionWasDenied\(error\)/);
-    assert.match(progressSource, /await BridgeCall\('System\.OpenAppSettings'\)/);
-    assert.match(progressSource, /v-if="cameraPermissionDenied && canOpenCameraSettings"[^>]+@click(?:\.stop)?="openCameraSettings"/);
-    assert.match(progressSource, />\s*Open Buff settings\s*</);
+    assert.match(source, /permissionDenied\.value = error instanceof Error/);
+    assert.match(source, /await BridgeCall\('System\.OpenAppSettings'\)/);
+    assert.match(source, /v-if="permissionDenied && canOpenSettings"[^>]+@click="openCameraSettings"/);
+    assert.match(source, />Open Buff settings</);
 });
 
 test('hydrates dated check-ins and exposes every progress form error', () => {
@@ -152,15 +211,15 @@ test('keeps failed check-ins locked until a successful retry hydrates the select
     const progressSource = readFileSync(new URL('../resources/js/Pages/Progress.vue', import.meta.url), 'utf8');
     const loadMetric = progressSource.match(/async function loadMetricForDate\(date: string\): Promise<void> \{[\s\S]*?\n\}/)?.[0] ?? '';
 
-    assert.match(progressSource, /function saveMetric\(\): void \{\s+if \(metricDateLoading\.value \|\| metricLoadError\.value \|\| metricForm\.errors\.date\) \{\s+return;/);
-    assert.match(progressSource, /<fieldset :disabled="metricDateLoading \|\| Boolean\(metricLoadError\) \|\| Boolean\(metricForm\.errors\.date\)"/);
-    assert.match(progressSource, /:disabled="metricDateLoading \|\| Boolean\(metricLoadError\) \|\| Boolean\(metricForm\.errors\.date\)"[\s\S]*?>\s*Save progress/);
+    assert.match(progressSource, /function saveMetric\(\): void \{\s+if \(metricDateLoading\.value \|\| metricLoadError\.value \|\| metricForm\.errors\.date \|\| metricBusy\.value\) \{\s+return;/);
+    assert.match(progressSource, /<fieldset :disabled="metricDateLoading \|\| Boolean\(metricLoadError\) \|\| Boolean\(metricForm\.errors\.date\) \|\| metricBusy"/);
+    assert.match(progressSource, /data-measurement-footer[^]*?:disabled="metricDateLoading \|\| Boolean\(metricLoadError\) \|\| Boolean\(metricForm\.errors\.date\)"/);
     assert.match(progressSource, /@click="loadMetricForDate\(metricForm\.date\)">Retry loading check-in<\/Button>/);
     assert.match(loadMetric, /hydrateMetricForm\(data\.metric \?\? null\);\s+metricLoadError\.value = '';/);
     assert.doesNotMatch(loadMetric, /metricForm\.clearErrors\(\)|hydrateMetricForm\(null\)/);
 });
 
-function metricDateHarness(get: (url: string) => Promise<unknown>) {
+function metricDateHarness(get: (url: string) => Promise<unknown>, pageData: Record<string, unknown> = {}) {
     const source = readFileSync(new URL('../resources/js/Pages/Progress.vue', import.meta.url), 'utf8');
     const loader = source.match(/async function loadMetricForDate\(date: string\): Promise<void> \{[\s\S]*?\n\}/)?.[0]
         .replace('(date: string): Promise<void>', '(date)');
@@ -180,8 +239,8 @@ function metricDateHarness(get: (url: string) => Promise<unknown>) {
             if (field) { delete this.errors[field]; } else { this.errors = {}; }
         },
     };
-    const harness = new Function('axios', 'responseErrorMessage', 'metricForm', 'hydrateMetricForm', 'clearSelectedPhotos', 'loadOverlayPhotos', `
-        const props = { today: '2026-09-04' };
+    const harness = new Function('axios', 'responseErrorMessage', 'metricForm', 'hydrateMetricForm', 'clearSelectedPhotos', 'loadOverlayPhotos', 'pageData', `
+        const props = { today: '2026-09-04', history: [], latest: null, range: '30', range_start: '2026-09-04', range_end: '2026-09-04', ...pageData };
         const metricDateLoading = { value: false };
         const metricLoadError = { value: '' };
         let metricDateRequest = 0;
@@ -190,10 +249,52 @@ function metricDateHarness(get: (url: string) => Promise<unknown>) {
         ${loader}
         ${dateWatcher}
         return { props, metricDateLoading, metricLoadError, selectDate, retry: loadMetricForDate };
-    `)(http, responseErrorMessage, form, hydrateMetricForm, clearSelectedPhotos, loadOverlayPhotos);
+    `)(http, responseErrorMessage, form, hydrateMetricForm, clearSelectedPhotos, loadOverlayPhotos, pageData);
 
     return { ...harness, form, http, hydrateMetricForm, clearSelectedPhotos, loadOverlayPhotos };
 }
+
+test('enables known measurement dates immediately without a duplicate request', () => {
+    const saved = {id: 'saved', date: '2026-09-03', weight_kg: 75};
+    for (const pageData of [
+        {history: [saved]},
+        {latest: saved},
+        {range_start: '2026-09-01'},
+        {range: 'all'},
+    ]) {
+        const state = metricDateHarness(async () => { throw new Error('No request expected'); }, pageData);
+
+        void state.selectDate('2026-09-03');
+
+        assert.equal(state.metricDateLoading.value, false);
+        assert.equal(state.http.get.mock.callCount(), 0);
+        assert.deepEqual(state.hydrateMetricForm.mock.calls.at(-1)?.arguments, [pageData.history || pageData.latest ? saved : null]);
+    }
+});
+
+test('opens a new measurement for today immediately when no reading exists', () => {
+    const state = metricDateHarness(async () => { throw new Error('No request expected'); });
+
+    void state.selectDate('2026-09-04');
+
+    assert.equal(state.metricDateLoading.value, false);
+    assert.equal(state.http.get.mock.callCount(), 0);
+    assert.deepEqual(state.hydrateMetricForm.mock.calls.at(-1)?.arguments, [null]);
+});
+
+test('ignores an older lookup when switching to a date already loaded on the page', async () => {
+    const response = Promise.withResolvers<unknown>();
+    const state = metricDateHarness(() => response.promise);
+    const previous = state.selectDate('2026-09-03');
+    assert.equal(state.metricDateLoading.value, true);
+
+    await state.selectDate('2026-09-04');
+    response.resolve({data: {metric: {weight_kg: 76}}});
+    await previous;
+
+    assert.equal(state.metricDateLoading.value, false);
+    assert.deepEqual(state.hydrateMetricForm.mock.calls.map(({arguments: args}) => args), [[null], [null], [null]]);
+});
 
 test('explains future and empty check-in dates without fetching or offering a network retry', async () => {
     for (const [date, expected] of [['2026-09-05', 'Choose today or an earlier date.'], ['', 'Choose a date.']]) {
@@ -215,7 +316,7 @@ test('keeps a corrected date loading until its own check-in has hydrated', async
     const state = metricDateHarness(() => response.promise);
     await state.selectDate('2026-09-05');
 
-    const loading = state.selectDate('2026-09-04');
+    const loading = state.selectDate('2026-09-03');
 
     assert.equal(state.form.errors.date, undefined);
     assert.equal(state.metricDateLoading.value, true);
@@ -245,12 +346,12 @@ test('keeps connection failures retryable and clears them only after successful 
         if (!connected) { throw new Error('Offline'); }
         return { data: { metric: null } };
     });
-    await state.selectDate('2026-09-04');
+    await state.selectDate('2026-09-03');
     assert.match(state.metricLoadError.value, /Check your connection/);
     assert.equal(state.form.errors.date, undefined);
     connected = true;
 
-    await state.retry('2026-09-04');
+    await state.retry('2026-09-03');
 
     assert.equal(state.metricLoadError.value, '');
     assert.equal(state.metricDateLoading.value, false);
@@ -297,7 +398,27 @@ test('keeps failed photo loads retryable and every pose retakeable', () => {
 
     assert.doesNotMatch(progressSource, /\.catch\(\(\) => cachePhotos\(metricId, \[\]\)\)/);
     assert.match(progressSource, /Could not load progress photos\. Check your connection and try again\./);
-    assert.match(progressSource, /Could not prepare that image\. Choose another photo\./);
+    const session = readFileSync(new URL('../resources/js/Components/ProgressPhotoSession.vue', import.meta.url), 'utf8');
+    assert.match(session, /Could not prepare that image\. Choose another photo\./);
     assert.match(progressSource, /Retake \$\{photoPoseLabel\(photo\.pose\)\.toLowerCase\(\)\} photo/);
-    assert.match(progressSource, /data-native-overlay/);
+    assert.match(session, /<AppSheet/);
+});
+
+
+test('guides the next missing pose and leaves existing photos alone', () => {
+    assert.equal(nextProgressPhotoPose('front', ['front']), 'side');
+    assert.equal(nextProgressPhotoPose('front', ['front', 'back']), 'side');
+    assert.equal(nextProgressPhotoPose('side', ['side', 'back']), 'front');
+    assert.equal(nextProgressPhotoPose('back', ['front', 'side', 'back']), null);
+});
+
+test('never uses a future or same-day photo as the previous photo', () => {
+    const metrics = [
+        {date: '2026-12-03', photos: [{id: 'today', pose: 'front'}]},
+        {date: '2026-12-04', photos: [{id: 'future', pose: 'back'}]},
+        {date: '2026-12-01', photos: [{id: 'previous', pose: 'front'}]},
+    ];
+    assert.equal(selectPoseOverlays(metrics, '2026-12-03').front?.photo.id, 'previous');
+    assert.equal(selectPoseOverlays(metrics, '2026-12-03').back, undefined);
+    assert.deepEqual(selectPoseOverlays(metrics, '2026-11-30'), {});
 });

@@ -9,8 +9,11 @@ use Buff\CameraPermissions\CameraPermissionsServiceProvider;
 use Buff\HealthConnect\HealthConnectServiceProvider;
 use Buff\InAppPurchases\InAppPurchasesServiceProvider;
 use Buff\NativeRefresh\NativeRefreshServiceProvider;
+use Buff\Navigation\NavigationServiceProvider;
 use Illuminate\Support\ServiceProvider;
 use Native\Mobile\Providers\BrowserServiceProvider;
+use Native\Mobile\UI\NativeUIServiceProvider;
+use Unloc\NativephpEnhancedSplash\NativephpEnhancedSplashServiceProvider;
 
 class NativeServiceProvider extends ServiceProvider
 {
@@ -38,6 +41,9 @@ class NativeServiceProvider extends ServiceProvider
             BrowserServiceProvider::class,
             InAppPurchasesServiceProvider::class,
             AdmobServiceProvider::class,
+            NativeUIServiceProvider::class,
+            NavigationServiceProvider::class,
+            NativephpEnhancedSplashServiceProvider::class,
         ];
     }
 }

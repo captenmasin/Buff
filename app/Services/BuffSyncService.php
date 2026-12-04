@@ -22,6 +22,8 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Native\Mobile\AsyncTask;
+use Native\Mobile\PendingAsyncTask;
 use Throwable;
 
 class BuffSyncService
@@ -31,11 +33,49 @@ class BuffSyncService
         private readonly BuffCredentialStore $credentials,
         private readonly MealReminderBridge $mealReminders,
         private readonly BodyMetricPhotoUploader $bodyMetricPhotos,
+        private readonly ProgressPhotoUploader $progressPhotos,
         private readonly AnalyticsEventService $analytics,
+        private readonly RecipeToCustomFoodConverter $recipeConverter,
     ) {}
+
+    public function backgroundTask(bool $resume = false): PendingAsyncTask
+    {
+        $accountId = $this->credentials->account()['id'] ?? null;
+
+        return AsyncTask::dispatch(static function () use ($accountId, $resume): void {
+            $credentials = app(BuffCredentialStore::class);
+            $credentials->refresh();
+
+            if (($credentials->account()['id'] ?? null) === $accountId) {
+                $sync = app(BuffSyncService::class);
+                $resume ? $sync->resume() : $sync->sync();
+            }
+        });
+    }
+
+    public function deferSync(): void
+    {
+        if (request()->header('X-Buff-Online') === 'false') {
+            return;
+        }
+
+        $native = (bool) request()->attributes->get('native_navigation');
+
+        defer(function () use ($native): void {
+            if ($native) {
+                $this->backgroundTask()->start();
+            } else {
+                $this->sync();
+            }
+        }, 'buff-sync');
+    }
 
     public function resume(): BuffApiResult
     {
+        if (request()->header('X-Buff-Online') === 'false') {
+            return BuffApiResult::success(['skipped' => 'offline']);
+        }
+
         if ($this->credentials->token() === null) {
             return new BuffApiResult(BuffApiStatus::Unauthenticated, message: 'Sign in to sync Buff.');
         }
@@ -61,14 +101,18 @@ class BuffSyncService
         return $this->sync();
     }
 
-    public function sync(): BuffApiResult
+    public function sync(bool $stopAfterOnboarding = false): BuffApiResult
     {
+        if (request()->header('X-Buff-Online') === 'false') {
+            return BuffApiResult::success(['skipped' => 'offline']);
+        }
+
         if ($this->credentials->token() === null) {
             return new BuffApiResult(BuffApiStatus::Unauthenticated, message: 'Sign in to sync Buff.');
         }
 
         try {
-            $result = Cache::lock('buff-sync', 120)->get(fn (): BuffApiResult => $this->run());
+            $result = Cache::lock('buff-sync', 120)->get(fn (): BuffApiResult => $this->run($stopAfterOnboarding));
         } catch (Throwable $exception) {
             report($exception);
             SyncState::query()->first()?->update(['last_error' => 'Sync could not be applied locally.']);
@@ -85,13 +129,30 @@ class BuffSyncService
     {
         $observer = app(SyncableObserver::class);
 
-        foreach (array_keys(config('buff.sync_models')) as $modelClass) {
-            $modelClass::query()->each(fn (SyncedModel $model) => $observer->saved($model));
+        foreach (config('buff.sync_models') as $modelClass => $definition) {
+            $modelClass::query()->chunkById(100, function (Collection $models) use ($observer, $definition): void {
+                $snapshots = $models->map(fn (SyncedModel $model): array => (new SyncOutbox([
+                    'record_type' => $definition['type'],
+                    'record_id' => (string) $model->getKey(),
+                    'payload' => $observer->payload($model),
+                    'client_updated_at' => $model->updated_at ?? Date::now(),
+                    'is_deleted' => false,
+                ]))->getAttributes())->all();
+
+                SyncOutbox::query()->upsert(
+                    $snapshots,
+                    ['record_type', 'record_id'],
+                    ['payload', 'client_updated_at', 'is_deleted'],
+                );
+
+                $this->deferSync();
+            });
         }
     }
 
-    private function run(): BuffApiResult
+    private function run(bool $stopAfterOnboarding): BuffApiResult
     {
+        $this->recipeConverter->convert();
         $accountId = $this->credentials->account()['id'] ?? null;
         $state = SyncState::current(is_string($accountId) ? $accountId : null);
         $this->analytics->flush();
@@ -120,7 +181,9 @@ class BuffSyncService
                     $this->credentials->clearToken();
                 }
 
-                $state->update(['last_error' => $response->message ?? $response->code ?? $response->status->name]);
+                if ($response->status !== BuffApiStatus::ConnectionFailed) {
+                    $state->update(['last_error' => $response->message ?? $response->code ?? $response->status->name]);
+                }
 
                 return $response;
             }
@@ -140,10 +203,18 @@ class BuffSyncService
 
             $state->refresh();
             $pullOnly = (bool) ($response->data['has_more'] ?? false);
+
+            if ($stopAfterOnboarding && $pullOnly && DailyGoal::query()->exists()) {
+                $this->deferSync();
+
+                break;
+            }
         } while ($pullOnly);
 
+        $this->recipeConverter->convert();
         $this->retryPendingConfirmations();
         $this->bodyMetricPhotos->flushPending();
+        $this->progressPhotos->flushPending();
 
         return BuffApiResult::success([
             'cursor' => $state->cursor,
@@ -213,7 +284,7 @@ class BuffSyncService
                     ]);
 
                     return true;
-                });
+                }, attempts: 5);
             } finally {
                 Schema::enableForeignKeyConstraints();
             }

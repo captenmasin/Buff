@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
+import {PhArrowRight as ArrowRight} from '@phosphor-icons/vue';
 import { Browser } from '#nativephp';
 import axios from 'axios';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import Card from '../Components/Card.vue';
 import ConfirmSheet from '../Components/ConfirmSheet.vue';
-import OfflineBanner from '../Components/OfflineBanner.vue';
+import OfflineStatus from '../Components/OfflineStatus.vue';
 import PasswordInput from '../Components/PasswordInput.vue';
-import SetupFlow from '../Components/SetupFlow.vue';
 import SocialLoginButtons from '../Components/SocialLoginButtons.vue';
 import Button from '../Components/ui/button/Button.vue';
 import Input from '../Components/ui/input/Input.vue';
@@ -59,6 +59,9 @@ const canResume = computed(() => page.props.buff?.can_resume === true);
 const loginForm = useForm({ email: localAccountEmail.value ?? '', password: '', timezone });
 const resumeForm = useForm({ account: '', email: '' });
 const showLoginOptions = ref(localAccountEmail.value === null);
+const showEmailLogin = ref(false);
+const loginMethods = ref<HTMLDivElement | null>(null);
+const emailLoginForm = ref<HTMLFormElement | null>(null);
 const switchConfirmOpen = ref(false);
 const clearDataConfirmOpen = ref(false);
 const socialSwitchProcessing = ref(false);
@@ -67,6 +70,7 @@ const clearDataError = ref('');
 const pendingSocialProvider = ref<SocialProvider | null>(null);
 const registerForm = useForm({ name: rememberedRegistrationName(), email: '', password: '', password_confirmation: '', timezone });
 const registerStep = ref<RegisterStep>('name');
+const accountPanel = ref<HTMLDivElement | null>(null);
 const forgotForm = useForm({ email: props.email || '' });
 const resetForm = useForm({
     email: props.email || '',
@@ -87,6 +91,13 @@ const title = computed(() => ({
     verify: 'Check your email',
 }[props.screen]));
 const registerSteps: RegisterStep[] = ['name', 'method', 'email', 'password'];
+const compactAccountHeader = computed(() => props.screen === 'register' ? registerStep.value !== 'method' : showEmailLogin.value);
+const accountHeading = computed(() => props.screen === 'register' ? {
+    name: 'Create account',
+    method: 'Sign-up method',
+    email: 'Enter your email',
+    password: 'Create a password',
+}[registerStep.value] : title.value);
 const registrationProgress = computed(() => ((registerSteps.indexOf(registerStep.value) + 1) / registerSteps.length) * 100);
 const registrationNextLabel = computed(() => registerStep.value === 'password' ? 'Create account' : 'Next');
 const registrationNextDisabled = computed(() => {
@@ -164,7 +175,24 @@ function submitLogin() {
         return;
     }
 
-    loginForm.post('/account/login');
+    loginForm.post('/account/login', {
+        onError: async () => {
+            await nextTick();
+            emailLoginForm.value?.querySelector<HTMLInputElement>('input[aria-invalid="true"]')?.focus();
+        },
+    });
+}
+
+async function openEmailLogin() {
+    showEmailLogin.value = true;
+    await nextTick();
+    emailLoginForm.value?.querySelector<HTMLInputElement>('#login-email')?.focus();
+}
+
+async function openLoginMethods() {
+    showEmailLogin.value = false;
+    await nextTick();
+    loginMethods.value?.querySelector<HTMLButtonElement>('#show-email-login')?.focus();
 }
 
 function continueWithLocalAccount() {
@@ -175,6 +203,7 @@ function continueWithLocalAccount() {
     }
 
     showLoginOptions.value = true;
+    void openEmailLogin();
 }
 
 function useDifferentAccount() {
@@ -182,6 +211,7 @@ function useDifferentAccount() {
     loginForm.password = '';
     loginForm.clearErrors();
     showLoginOptions.value = true;
+    void openLoginMethods();
 }
 
 function cancelSwitch() {
@@ -237,6 +267,12 @@ function confirmClearData() {
     });
 }
 
+async function openRegisterStep(step: RegisterStep) {
+    registerStep.value = step;
+    await nextTick();
+    accountPanel.value?.querySelector<HTMLElement>('[data-register-focus]')?.focus();
+}
+
 function previousRegisterStep() {
     if (registerStep.value === 'name') {
         router.visit('/account/login');
@@ -245,27 +281,23 @@ function previousRegisterStep() {
     }
 
     const currentIndex = registerSteps.indexOf(registerStep.value);
-    registerStep.value = registerSteps[currentIndex - 1];
+    void openRegisterStep(registerSteps[currentIndex - 1]);
 }
 
 function submitRegistration() {
     registerForm
         .transform((data) => ({ ...data, password_confirmation: data.password }))
         .post('/account/register', {
-            onError: (errors) => {
-                if (errors.name) {
-                    registerStep.value = 'name';
-                } else if (errors.email) {
-                    registerStep.value = 'email';
-                } else {
-                    registerStep.value = 'password';
-                }
-            },
+            onError: (errors) => openRegisterStep(errors.name ? 'name' : errors.email ? 'email' : 'password'),
         });
 }
 
 function nextRegisterStep() {
-    if (registrationNextDisabled.value || registerForm.processing) {
+    if (registerForm.processing) return;
+    if (registrationNextDisabled.value) {
+        const field = registerStep.value === 'name' ? 'name' : registerStep.value === 'email' ? 'email' : 'password';
+        const messages = {name: 'Enter your first name.', email: 'Enter a valid email address.', password: 'Use at least 8 characters for your password.'};
+        registerForm.setError(field, messages[field]);
         return;
     }
 
@@ -273,10 +305,10 @@ function nextRegisterStep() {
 
     if (registerStep.value === 'name') {
         registerForm.name = registerForm.name.trim();
-        registerStep.value = 'method';
+        void openRegisterStep('method');
     } else if (registerStep.value === 'email') {
         registerForm.email = registerForm.email.trim();
-        registerStep.value = 'password';
+        void openRegisterStep('password');
     } else if (registerStep.value === 'password') {
         submitRegistration();
     }
@@ -319,118 +351,236 @@ async function signInWith(provider: SocialProvider) {
 <template>
     <div>
         <Head :title="title" />
-        <OfflineBanner />
+        <OfflineStatus class="fixed right-4 top-[calc(var(--app-inset-top)+0.75rem)] z-40 text-brand-night" />
 
-        <SetupFlow
-            v-if="screen === 'register'"
-            phase="Welcome"
-            :progress="registrationProgress"
-            :next-label="registrationNextLabel"
-            :next-disabled="registrationNextDisabled"
-            :processing="registerForm.processing"
-            :show-next="registerStep !== 'method'"
-            @back="previousRegisterStep"
-            @next="nextRegisterStep"
+        <main
+            v-if="screen === 'login' || screen === 'register'"
+            class="grid min-h-dvh bg-brand-acid text-foreground"
+            :class="compactAccountHeader ? 'grid-rows-[clamp(7.5rem,20dvh,10rem)_1fr]' : 'grid-rows-[clamp(9rem,28dvh,15rem)_1fr] sm:grid-rows-[minmax(12rem,38dvh)_1fr]'"
         >
-            <Transition
-                mode="out-in"
-                enter-active-class="transition duration-200 ease-out motion-reduce:transition-none"
-                enter-from-class="translate-x-3 opacity-0"
-                enter-to-class="translate-x-0 opacity-100"
-                leave-active-class="transition duration-150 ease-in motion-reduce:transition-none"
-                leave-from-class="translate-x-0 opacity-100"
-                leave-to-class="-translate-x-3 opacity-0"
-            >
-                <div :key="registerStep" class="space-y-8">
-                    <template v-if="registerStep === 'name'">
-                        <header>
-                            <h1 class="page-title">First, what can we call you?</h1>
-                            <p class="mt-2 text-lg font-medium text-muted-foreground">We’d like to get to know you</p>
-                        </header>
-                        <label class="block">
-                            <span class="field-label">Preferred first name</span>
-                            <Input
-                                v-model="registerForm.name"
-                                autocomplete="given-name"
-                                maxlength="120"
-                                autofocus
-                                class="mt-2 h-16 rounded-xl px-4 text-lg"
-                                :aria-invalid="Boolean(registerForm.errors.name)"
-                                @keyup.enter="nextRegisterStep"
-                            />
-                            <span v-if="registerForm.errors.name" class="mt-2 block text-sm text-destructive">{{ registerForm.errors.name }}</span>
-                        </label>
-                    </template>
+            <div class="relative grid place-items-center px-6 pt-[max(1rem,var(--app-inset-top))] pb-5">
+                <div
+                    role="img"
+                    aria-label="Buff"
+                    class="aspect-[1024/468] bg-brand-night mask-contain mask-center mask-no-repeat"
+                    :class="compactAccountHeader ? 'w-32' : 'w-[clamp(9rem,18vw,15rem)]'"
+                    :style="{ maskImage: `url('${publicAssetUrl('/logo.svg')}')` }"
+                />
+                <div
+                    v-if="screen === 'register'"
+                    class="absolute bottom-3.5 h-1 w-32 overflow-hidden rounded-full bg-brand-night/20"
+                    role="progressbar"
+                    aria-label="Account setup progress"
+                    :aria-valuenow="registrationProgress"
+                >
+                    <div class="h-full rounded-full bg-brand-night" :style="{ width: registrationProgress + '%' }" />
+                </div>
+            </div>
+            <div class="rounded-t-[1.75rem] bg-card px-6 pt-8 pb-[calc(var(--app-inset-bottom)+2rem)] sm:rounded-t-4xl">
+                <div ref="accountPanel" class="mx-auto w-full max-w-[22rem]">
+                    <h1
+                        id="account-title"
+                        class="mb-6 text-center leading-none font-semibold tracking-[-0.055em]"
+                        :class="screen === 'login' ? 'text-[2.65rem]' : 'text-[clamp(2rem,9vw,2.65rem)]'"
+                        :tabindex="screen === 'register' && registerStep === 'method' ? -1 : undefined"
+                        :data-register-focus="screen === 'register' && registerStep === 'method' ? '' : undefined"
+                    >
+                        {{ accountHeading }}
+                    </h1>
 
-                    <template v-else-if="registerStep === 'method'">
-                        <header>
-                            <h1 class="page-title">How would you like to sign up?</h1>
-                            <p class="mt-2 text-lg font-medium text-muted-foreground">Choose the account you’ll use with Buff.</p>
-                        </header>
-                        <div class="space-y-3">
-                            <Button type="button" size="lg" class="h-14 w-full rounded-full text-base" @click="registerStep = 'email'">
-                                Continue with email
-                            </Button>
+                    <p v-if="page.props.flash?.message" class="mb-4 rounded-xl bg-secondary px-4 py-3 text-sm" role="status">
+                        {{ page.props.flash.message }}
+                    </p>
+
+                    <div v-if="screen === 'register'">
+                        <div v-if="registerStep === 'method'">
                             <SocialLoginButtons
                                 :apple-login-available="appleLoginAvailable"
                                 :divided="false"
+                                apple-first
+                                class="[&_button]:h-[3.125rem] [&_button]:text-base [&_button]:font-semibold"
                                 @sign-in="signInWith"
                             />
+                            <div class="my-3 flex items-center gap-3 text-xs text-muted-foreground before:flex-1 before:border-t before:border-foreground/15 after:flex-1 after:border-t after:border-foreground/15">or</div>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                class="relative h-[3.125rem] w-full border-foreground/45 px-10 text-base font-semibold"
+                                @click="openRegisterStep('email')"
+                            >
+                                Continue with email
+                                <ArrowRight weight="regular" :size="18" aria-hidden="true" class="absolute end-4" />
+                            </Button>
                         </div>
-                    </template>
 
-                    <template v-else-if="registerStep === 'email'">
-                        <header>
-                            <h1 class="page-title">What’s your email?</h1>
-                            <p class="mt-2 text-lg font-medium text-muted-foreground">You’ll use this to sign in and recover your account.</p>
-                        </header>
-                        <label class="block">
-                            <span class="field-label">Email address</span>
-                            <Input
-                                v-model="registerForm.email"
-                                type="email"
-                                inputmode="email"
-                                autocomplete="email"
-                                autofocus
-                                class="mt-2 h-16 rounded-xl px-4 text-lg"
-                                :aria-invalid="Boolean(registerForm.errors.email)"
-                                @keyup.enter="nextRegisterStep"
-                            />
-                            <span v-if="registerForm.errors.email" class="mt-2 block text-sm text-destructive">{{ registerForm.errors.email }}</span>
-                        </label>
-                    </template>
+                        <form v-else method="post" class="space-y-4" aria-labelledby="account-title" @submit.prevent="nextRegisterStep" v-form-feedback="registerForm">
+                            <div v-if="registerStep === 'name'">
+                                <label for="register-name" class="text-sm font-semibold">Preferred first name</label>
+                                <Input
+                                    id="register-name"
+                                    v-model="registerForm.name"
+                                    name="name"
+                                    autocomplete="given-name"
+                                    enterkeyhint="next"
+                                    maxlength="120"
+                                    required
+                                    data-register-focus
+                                    class="mt-1.5 h-13 rounded-xl border-foreground/45 bg-card px-3 text-base"
+                                    :aria-invalid="Boolean(registerForm.errors.name)"
+                                    :aria-describedby="registerForm.errors.name ? 'register-name-error' : undefined"
+                                    @input="registerForm.clearErrors('name')"
+                                />
+                                <p v-if="registerForm.errors.name" id="register-name-error" class="mt-1 text-sm text-destructive" role="alert">{{ registerForm.errors.name }}</p>
+                            </div>
 
-                    <template v-else>
-                        <header>
-                            <h1 class="page-title">Create a password</h1>
-                            <p class="mt-2 text-lg font-medium text-muted-foreground">Use at least 8 characters. You can reveal it to check for typos.</p>
-                        </header>
-                        <div>
-                            <label for="register-password" class="field-label">Password</label>
-                            <PasswordInput
-                                id="register-password"
-                                v-model="registerForm.password"
-                                autocomplete="new-password"
-                                minlength="8"
-                                autofocus
-                                class="mt-2"
-                                input-class="h-16 rounded-xl px-4 pr-14 text-lg"
-                                :aria-invalid="Boolean(registerForm.errors.password)"
-                                @keyup.enter="nextRegisterStep"
-                            />
-                            <span v-if="registerForm.errors.password" class="mt-2 block text-sm text-destructive">{{ registerForm.errors.password }}</span>
+                            <div v-else-if="registerStep === 'email'">
+                                <label for="register-email" class="text-sm font-semibold">Email address</label>
+                                <Input
+                                    id="register-email"
+                                    v-model="registerForm.email"
+                                    name="email"
+                                    type="email"
+                                    autocomplete="username"
+                                    autocapitalize="none"
+                                    spellcheck="false"
+                                    enterkeyhint="next"
+                                    maxlength="255"
+                                    required
+                                    data-register-focus
+                                    class="mt-1.5 h-13 rounded-xl border-foreground/45 bg-card px-3 text-base"
+                                    :aria-invalid="Boolean(registerForm.errors.email)"
+                                    :aria-describedby="registerForm.errors.email ? 'register-email-error' : undefined"
+                                    @input="registerForm.clearErrors('email')"
+                                />
+                                <p v-if="registerForm.errors.email" id="register-email-error" class="mt-1 text-sm text-destructive" role="alert">{{ registerForm.errors.email }}</p>
+                            </div>
+
+                            <div v-else>
+                                <label for="register-password" class="text-sm font-semibold">Password</label>
+                                <PasswordInput
+                                    id="register-password"
+                                    v-model="registerForm.password"
+                                    name="password"
+                                    autocomplete="new-password"
+                                    enterkeyhint="go"
+                                    minlength="8"
+                                    required
+                                    data-register-focus
+                                    class="mt-1.5"
+                                    input-class="h-13 rounded-xl border-foreground/45 bg-card px-3 pr-12 text-base"
+                                    :aria-invalid="Boolean(registerForm.errors.password)"
+                                    :aria-describedby="registerForm.errors.password ? 'register-password-error' : 'register-password-hint'"
+                                    @input="registerForm.clearErrors('password')"
+                                />
+                                <p v-if="registerForm.errors.password" id="register-password-error" class="mt-1 text-sm text-destructive" role="alert">{{ registerForm.errors.password }}</p>
+                                <p v-else id="register-password-hint" class="mt-1 text-sm text-muted-foreground">At least 8 characters.</p>
+                            </div>
+
+                            <Button
+                                type="submit"
+                                class="relative h-13 w-full px-10 text-base font-semibold"
+                                :loading="registerForm.processing"
+                                loading-label="Creating account…"
+                            >
+                                {{ registrationNextLabel }}
+                                <ArrowRight weight="regular" :size="18" aria-hidden="true" class="absolute end-4" />
+                            </Button>
+                        </form>
+
+                        <div class="mt-2 flex justify-center">
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                class="underline underline-offset-4"
+                                :disabled="registerForm.processing"
+                                @click="previousRegisterStep"
+                            >
+                                {{ registerStep === 'name' ? 'Back to sign in' : 'Back' }}
+                            </Button>
                         </div>
-                    </template>
+                    </div>
 
-                    <p v-if="page.props.flash?.message" class="rounded-xl bg-secondary px-4 py-3 text-sm" role="status">
-                        {{ page.props.flash.message }}
-                    </p>
+                    <div v-else-if="localAccountEmail && !showLoginOptions" class="space-y-4">
+                        <div class="flex items-center gap-3">
+                            <div class="grid size-11 flex-none place-items-center rounded-full text-lg font-semibold text-white" :class="localAccountColor">
+                                {{ localAccountInitials }}
+                            </div>
+                            <div class="min-w-0">
+                                <p class="font-semibold">{{ localAccountName }}</p>
+                                <p class="truncate text-sm text-muted-foreground">{{ localAccountEmail }}</p>
+                            </div>
+                        </div>
+                        <form @submit.prevent="continueWithLocalAccount" v-form-feedback="resumeForm">
+                            <Button type="submit" class="h-auto min-h-13 w-full whitespace-normal" :loading="resumeForm.processing" loading-label="Continuing…">Continue as {{ localAccountName }}</Button>
+                            <p v-if="resumeForm.errors.account || resumeForm.errors.email" class="text-sm text-destructive" role="alert">
+                                {{ resumeForm.errors.account || resumeForm.errors.email }}
+                            </p>
+                        </form>
+                        <Button type="button" variant="surface" class="w-full" @click="useDifferentAccount">Use a different account</Button>
+                    </div>
+                    <div v-else>
+                        <div v-show="!showEmailLogin" ref="loginMethods">
+                            <SocialLoginButtons
+                                :apple-login-available="appleLoginAvailable"
+                                :divided="false"
+                                apple-first
+                                class="[&_button]:h-[3.125rem] [&_button]:text-base [&_button]:font-semibold"
+                                @sign-in="signInWith"
+                            />
+                            <div class="my-3 flex items-center gap-3 text-xs text-muted-foreground before:flex-1 before:border-t before:border-foreground/15 after:flex-1 after:border-t after:border-foreground/15">or</div>
+                            <Button
+                                id="show-email-login"
+                                type="button"
+                                variant="ghost"
+                                class="relative h-[3.125rem] w-full border-foreground/45 px-10 text-base font-semibold aria-expanded:bg-transparent"
+                                :aria-expanded="showEmailLogin"
+                                aria-controls="login-email-form"
+                                @click="openEmailLogin"
+                            >
+                                Sign in with email
+                                <ArrowRight weight="regular" :size="18" aria-hidden="true" class="absolute end-4" />
+                            </Button>
+                        </div>
+                        <form v-show="showEmailLogin" id="login-email-form" ref="emailLoginForm" aria-labelledby="account-title" class="space-y-4" @submit.prevent="submitLogin" v-form-feedback="loginForm">
+                            <label class="block">
+                                <span class="text-sm font-semibold">Email</span>
+                                <Input id="login-email" v-model="loginForm.email" name="email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" enterkeyhint="next" required class="mt-1.5 h-13 rounded-xl border-foreground/45 bg-card px-3 text-base" :aria-invalid="Boolean(loginForm.errors.email)" :aria-describedby="loginForm.errors.email ? 'login-email-error' : undefined" @input="loginForm.clearErrors('email')" />
+                                <span v-if="loginForm.errors.email" id="login-email-error" class="mt-1 block text-sm text-destructive" role="alert">{{ loginForm.errors.email }}</span>
+                            </label>
+                            <div>
+                                <div class="flex items-center justify-between gap-2">
+                                    <label for="login-password" class="text-sm font-semibold">Password</label>
+                                    <Link href="/account/forgot-password" class="-my-2 inline-flex min-h-12 items-center text-sm font-medium text-muted-foreground underline underline-offset-4">Forgot password?</Link>
+                                </div>
+                                <PasswordInput id="login-password" v-model="loginForm.password" name="password" autocomplete="current-password" enterkeyhint="go" required class="mt-1.5" input-class="h-13 rounded-xl border-foreground/45 bg-card px-3 pr-12 text-base" :aria-invalid="Boolean(loginForm.errors.password)" :aria-describedby="loginForm.errors.password ? 'login-password-error' : undefined" @input="loginForm.clearErrors('password')" />
+                                <span v-if="loginForm.errors.password" id="login-password-error" class="mt-1 block text-sm text-destructive" role="alert">{{ loginForm.errors.password }}</span>
+                            </div>
+                            <Button type="submit" class="relative h-13 w-full px-10 text-base font-semibold" :loading="loginForm.processing" loading-label="Signing in…">
+                                Sign in
+                                <ArrowRight weight="regular" :size="18" aria-hidden="true" class="absolute end-4" />
+                            </Button>
+                        </form>
+                        <div class="mt-2 flex flex-col items-center">
+                            <Button v-if="showEmailLogin" type="button" variant="ghost" class="underline underline-offset-4" :disabled="loginForm.processing" @click="openLoginMethods">Other sign-in options</Button>
+                            <Link href="/account/register" class="inline-flex min-h-12 items-center text-sm font-semibold underline underline-offset-4">Create account</Link>
+                        </div>
+                    </div>
+                    <Button
+                        v-if="screen === 'login' && hasDeviceData"
+                        type="button"
+                        variant="ghost"
+                        class="mt-2 w-full text-destructive underline underline-offset-4 hover:text-destructive"
+                        :disabled="clearDataForm.processing"
+                        @click="clearDataError = ''; clearDataConfirmOpen = true"
+                    >
+                        Clear device data
+                    </Button>
                 </div>
-            </Transition>
-        </SetupFlow>
+            </div>
+        </main>
 
-        <main v-else class="grid min-h-dvh place-items-center bg-background px-4 py-10 text-foreground">
-            <div class="w-full max-w-sm space-y-6">
+        <main v-else class="grid min-h-dvh justify-items-center bg-background px-5 pt-[calc(var(--app-inset-top)+1.25rem)] pb-[calc(var(--app-inset-bottom)+1.25rem)] text-foreground sm:items-center">
+            <div class="w-full max-w-sm space-y-5">
                 <header class="flex flex-col items-center gap-4 text-center">
                     <img :src="publicAssetUrl('/icon.png')" alt="Buff" class="size-20 rounded-2xl" />
                     <h1 class="page-title">{{ title }}</h1>
@@ -440,65 +590,12 @@ async function signInWith(provider: SocialProvider) {
                     {{ page.props.flash.message }}
                 </p>
 
-                <template v-if="screen === 'login'">
-                    <Card v-if="localAccountEmail && !showLoginOptions">
-                        <div class="space-y-4">
-                            <div class="flex items-center gap-3">
-                                <div class="grid size-11 flex-none place-items-center rounded-full text-lg font-semibold text-white" :class="localAccountColor">
-                                    {{ localAccountInitials }}
-                                </div>
-                                <div class="min-w-0">
-                                    <p class="font-semibold">{{ localAccountName }}</p>
-                                    <p class="truncate text-sm text-muted-foreground">{{ localAccountEmail }}</p>
-                                </div>
-                            </div>
-                            <form @submit.prevent="continueWithLocalAccount">
-                                <Button class="w-full" :loading="resumeForm.processing" loading-label="Continuing…">Continue as {{ localAccountName }}</Button>
-                            </form>
-                            <p v-if="resumeForm.errors.account || resumeForm.errors.email" class="text-sm text-destructive">
-                                {{ resumeForm.errors.account || resumeForm.errors.email }}
-                            </p>
-                            <Button type="button" variant="surface" class="w-full" @click="useDifferentAccount">Use a different account</Button>
-                        </div>
-                    </Card>
-                    <Card v-else>
-                        <form class="space-y-4" @submit.prevent="submitLogin">
-                            <label class="block">
-                                <span class="field-label">Email</span>
-                                <Input v-model="loginForm.email" type="email" autocomplete="email" required class="mt-1" />
-                                <span v-if="loginForm.errors.email" class="mt-1 block text-sm text-destructive">{{ loginForm.errors.email }}</span>
-                            </label>
-                            <div>
-                                <label for="login-password" class="field-label">Password</label>
-                                <PasswordInput id="login-password" v-model="loginForm.password" autocomplete="current-password" required class="mt-1" />
-                                <span v-if="loginForm.errors.password" class="mt-1 block text-sm text-destructive">{{ loginForm.errors.password }}</span>
-                            </div>
-                            <Button class="w-full" :loading="loginForm.processing" loading-label="Signing in…">Sign in</Button>
-                            <SocialLoginButtons :apple-login-available="appleLoginAvailable" @sign-in="signInWith" />
-                            <div class="flex justify-between text-sm">
-                                <Link href="/account/forgot-password" class="text-link">Forgot password?</Link>
-                                <Link href="/account/register" class="text-link">Create account</Link>
-                            </div>
-                        </form>
-                    </Card>
-                    <Button
-                        v-if="hasDeviceData"
-                        type="button"
-                        variant="destructive"
-                        class="w-full"
-                        :disabled="clearDataForm.processing"
-                        @click="clearDataError = ''; clearDataConfirmOpen = true"
-                    >
-                        Clear device data
-                    </Button>
-                </template>
-
-                <Card v-else-if="screen === 'forgot'">
-                    <form class="space-y-4" @submit.prevent="forgotForm.post('/account/forgot-password')">
+                <Card v-if="screen === 'forgot'">
+                    <form class="space-y-4" @submit.prevent="forgotForm.post('/account/forgot-password')" v-form-feedback="forgotForm">
                         <p class="text-sm text-muted-foreground">We’ll email a link if the account exists.</p>
                         <label class="block">
                             <span class="field-label">Email</span>
-                            <Input v-model="forgotForm.email" type="email" autocomplete="email" required class="mt-1" />
+                            <Input v-model="forgotForm.email" type="email" autocomplete="email" required class="mt-1" name="email" />
                             <span v-if="forgotForm.errors.email" class="mt-1 block text-sm text-destructive">{{ forgotForm.errors.email }}</span>
                         </label>
                         <Button class="w-full" :loading="forgotForm.processing" loading-label="Sending reset link…">Send reset link</Button>
@@ -507,20 +604,20 @@ async function signInWith(provider: SocialProvider) {
                 </Card>
 
                 <Card v-else-if="screen === 'reset'">
-                    <form class="space-y-4" @submit.prevent="resetForm.post('/reset-password')">
+                    <form class="space-y-4" @submit.prevent="resetForm.post('/reset-password')" v-form-feedback="resetForm">
                         <label class="block">
                             <span class="field-label">Email</span>
-                            <Input v-model="resetForm.email" type="email" autocomplete="email" required class="mt-1" />
+                            <Input v-model="resetForm.email" type="email" autocomplete="email" required class="mt-1" name="email" />
                             <span v-if="resetForm.errors.email" class="mt-1 block text-sm text-destructive">{{ resetForm.errors.email }}</span>
                         </label>
                         <div>
                             <label for="reset-password" class="field-label">New password</label>
-                            <PasswordInput id="reset-password" v-model="resetForm.password" autocomplete="new-password" minlength="8" required class="mt-1" />
+                            <PasswordInput id="reset-password" v-model="resetForm.password" autocomplete="new-password" minlength="8" required class="mt-1" name="password" />
                             <span v-if="resetForm.errors.password" class="mt-1 block text-sm text-destructive">{{ resetForm.errors.password }}</span>
                         </div>
                         <div>
                             <label for="reset-password-confirmation" class="field-label">Confirm password</label>
-                            <PasswordInput id="reset-password-confirmation" v-model="resetForm.password_confirmation" autocomplete="new-password" minlength="8" required class="mt-1" />
+                            <PasswordInput id="reset-password-confirmation" v-model="resetForm.password_confirmation" autocomplete="new-password" minlength="8" required class="mt-1" name="password_confirmation" />
                         </div>
                         <Button class="w-full" :loading="resetForm.processing" loading-label="Resetting password…">Reset password</Button>
                     </form>
@@ -530,11 +627,11 @@ async function signInWith(provider: SocialProvider) {
                     <div class="space-y-4 text-center">
                         <p class="text-sm text-muted-foreground">We sent a verification link to <strong class="text-foreground">{{ email }}</strong>.</p>
                         <p class="text-sm text-muted-foreground">This screen checks automatically while it is open.</p>
-                        <form @submit.prevent="resendForm.post('/account/verification/resend')">
+                        <form @submit.prevent="resendForm.post('/account/verification/resend')" v-form-feedback="resendForm">
                             <Button variant="surface" class="w-full" :loading="resendForm.processing" loading-label="Sending email…">Resend email</Button>
                         </form>
                         <Button :as="Link" href="/" class="w-full">Continue to Buff</Button>
-                        <form @submit.prevent="logoutForm.post('/account/logout')">
+                        <form @submit.prevent="logoutForm.post('/account/logout')" v-form-feedback="logoutForm">
                             <Button type="submit" variant="ghost" class="w-full">Use another account</Button>
                         </form>
                     </div>

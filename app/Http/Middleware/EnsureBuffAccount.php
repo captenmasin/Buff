@@ -14,6 +14,8 @@ class EnsureBuffAccount
     /** @param Closure(Request): Response $next */
     public function handle(Request $request, Closure $next): Response
     {
+        $this->credentials->refresh();
+
         if ($this->credentials->token() !== null) {
             return $next($request);
         }

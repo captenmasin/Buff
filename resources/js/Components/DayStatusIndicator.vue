@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, Minus, Plus } from '@lucide/vue';
+import {PhCheck as Check, PhMinus as Minus, PhPlus as Plus} from '@phosphor-icons/vue';
 import { computed } from 'vue';
 import { dayStatusClass, dayStatusIcon, type DayStatus } from '../dayStatus';
 
@@ -21,20 +21,17 @@ const glyphSize = computed(() => Math.round(props.size * 0.62));
         :style="{ width: `${size}px`, height: `${size}px` }"
         aria-hidden="true"
     >
-        <Check
+        <Check weight="regular"
             v-if="glyph === 'check'"
             :size="glyphSize"
-            stroke-width="3"
         />
-        <Minus
+        <Minus weight="regular"
             v-else-if="glyph === 'minus'"
             :size="glyphSize"
-            stroke-width="3"
         />
-        <Plus
+        <Plus weight="regular"
             v-else-if="glyph === 'plus'"
             :size="glyphSize"
-            stroke-width="3"
         />
     </span>
 </template>

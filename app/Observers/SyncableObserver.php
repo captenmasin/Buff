@@ -29,17 +29,21 @@ class SyncableObserver
             return;
         }
 
-        $payload = collect($definition['fields'])
-            ->mapWithKeys(fn (string $field): array => [$field => $this->value($model, $field)])
-            ->all();
-
         $this->store(
             $definition['type'],
             (string) $model->getKey(),
-            $payload,
+            $this->payload($model),
             $model->updated_at instanceof Carbon ? $model->updated_at : Date::now(),
             false,
         );
+    }
+
+    /** @return array<string, mixed> */
+    public function payload(SyncedModel $model): array
+    {
+        return collect(config('buff.sync_models')[$model::class]['fields'])
+            ->mapWithKeys(fn (string $field): array => [$field => $this->value($model, $field)])
+            ->all();
     }
 
     public function deleted(SyncedModel $model): void
@@ -91,7 +95,7 @@ class SyncableObserver
             ],
         );
 
-        defer(fn () => app(BuffSyncService::class)->sync(), 'buff-sync');
+        app(BuffSyncService::class)->deferSync();
     }
 
     private function timestamp(Carbon $date): string

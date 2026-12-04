@@ -25,7 +25,12 @@ const progress = computed(() => {
 const dashOffset = computed(() => circumference * (1 - progress.value));
 const strokeClass = computed(() => calorieRingStrokeClass(props.consumed, props.goal));
 const remainingLabel = computed(() => calorieRemainingLabel(props.remaining, props.goal));
-const ariaLabel = computed(() => calorieRemainingAriaLabel(props.consumed, props.remaining, props.goal));
+const remainingAmount = computed(() => Math.abs(Math.round(props.remaining)));
+const ariaLabel = computed(() => {
+    const calories = calorieRemainingAriaLabel(props.consumed, props.remaining, props.goal);
+
+    return props.burned ? `${calories}, ${props.burned} calories burned` : calories;
+});
 </script>
 
 <template>
@@ -36,7 +41,7 @@ const ariaLabel = computed(() => calorieRemainingAriaLabel(props.consumed, props
     >
         <div class="relative grid size-28 shrink-0 place-items-center">
             <svg viewBox="0 0 112 112" class="size-full -rotate-90" aria-hidden="true">
-                <circle cx="56" cy="56" :r="radius" fill="none" class="stroke-muted" stroke-width="8" />
+                <circle cx="56" cy="56" :r="radius" fill="none" class="stroke-success-soft" stroke-width="8" />
                 <circle
                     cx="56"
                     cy="56"
@@ -48,16 +53,21 @@ const ariaLabel = computed(() => calorieRemainingAriaLabel(props.consumed, props
                     stroke-linecap="round"
                     :stroke-dasharray="circumference"
                     :stroke-dashoffset="dashOffset"
+                    :opacity="progress > 0 ? 1 : 0"
                 />
             </svg>
-            <div class="absolute inset-0 grid place-items-center text-center">
-                <p class="text-display font-bold leading-none tracking-tight tabular-nums">{{ consumed }}</p>
+            <div class="absolute inset-0 flex flex-col items-center justify-center gap-0.5 text-center">
+                <p class="text-2xl font-bold leading-none tracking-tight tabular-nums">{{ consumed.toLocaleString() }}</p>
+                <p class="text-xs text-muted-foreground">kcal logged</p>
             </div>
         </div>
         <div class="min-w-0 flex-1">
-            <p class="font-semibold tracking-tight">Calories</p>
-            <p class="mt-1 text-sm text-muted-foreground">{{ remainingLabel }}</p>
-            <p v-if="burned" class="mt-1 text-sm text-muted-foreground">{{ burned }} burned</p>
+            <p class="text-sm font-medium text-muted-foreground">{{ remainingLabel }}</p>
+            <template v-if="goal > 0">
+                <p class="mt-0.5 text-3xl leading-none font-semibold tracking-tight tabular-nums">{{ remainingAmount.toLocaleString() }}</p>
+                <p class="mt-1 text-xs text-muted-foreground">{{ goal.toLocaleString() }} kcal target</p>
+            </template>
+            <p v-if="burned" class="mt-1 text-xs text-muted-foreground">{{ burned }} kcal burned</p>
         </div>
     </div>
 </template>

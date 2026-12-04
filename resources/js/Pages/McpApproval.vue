@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Head, Link, useForm } from '@inertiajs/vue3';
-import { ArrowLeft, CheckCircle2, ShieldCheck } from '@lucide/vue';
+import {PhCaretLeft as ChevronLeft, PhCheckCircle as CheckCircle2, PhShieldCheck as ShieldCheck} from '@phosphor-icons/vue';
 import Card from '../Components/Card.vue';
 import Button from '../Components/ui/button/Button.vue';
 
@@ -47,7 +47,7 @@ function deny() {
 </script>
 
 <template>
-    <main class="grid min-h-dvh place-items-center bg-background px-4 py-[calc(env(safe-area-inset-top,0px)+2rem)] text-foreground sm:px-6">
+    <main class="grid min-h-dvh place-items-center bg-background px-4 py-[calc(var(--app-inset-top)+2rem)] text-foreground sm:px-6">
         <Head title="Connect AI assistant" />
 
         <section class="w-full max-w-md" aria-labelledby="approval-title">
@@ -106,7 +106,7 @@ function deny() {
                             <p v-if="approvalForm.errors.token || denialForm.errors.token || denialForm.errors.decision" class="text-sm text-destructive" role="alert">
                                 {{ approvalForm.errors.token || denialForm.errors.token || denialForm.errors.decision }}
                             </p>
-                            <form @submit.prevent="approve">
+                            <form @submit.prevent="approve" v-form-feedback="approvalForm">
                                 <Button
                                     type="submit"
                                     class="w-full"
@@ -117,7 +117,7 @@ function deny() {
                                     Approve {{ approval.clientName }}
                                 </Button>
                             </form>
-                            <form @submit.prevent="deny">
+                            <form @submit.prevent="deny" v-form-feedback="denialForm">
                                 <Button
                                     type="submit"
                                     variant="surface"
@@ -141,7 +141,7 @@ function deny() {
                             <p class="text-sm leading-6 text-muted-foreground" role="alert">{{ error }}</p>
                         </div>
                         <Button :as="Link" href="/" variant="surface" class="w-full">
-                            <ArrowLeft :size="18" />
+                            <ChevronLeft weight="regular" :size="18" />
                             Back to Buff
                         </Button>
                     </div>
