@@ -108,7 +108,7 @@ test('disables native theme sizing only for shared time inputs', async () => {
 });
 
 test('retains native time inputs and caller sizing for workouts and reminders', () => {
-    const paths = ['Components/Add/WorkoutEditor.vue', 'Pages/Today.vue', 'Pages/Settings/Reminders.vue'];
+    const paths = ['Components/Add/WorkoutEditor.vue', 'Pages/Settings/Reminders.vue'];
 
     for (const path of paths) {
         const source = readFileSync(new URL(`../resources/js/${path}`, import.meta.url), 'utf8');
@@ -172,7 +172,7 @@ test('uses cloud weight limits in the selected unit for onboarding and progress'
     assert.equal(onboardingSource.match(/weight >= 20 && weight <= 1000/g)?.length, 2);
     assert.match(progressSource, /weightMinimum = computed\(\(\) => weightFromKg\(20, props\.preferences\.weight_unit\)/);
     assert.match(progressSource, /weightMaximum = computed\(\(\) => weightFromKg\(1000, props\.preferences\.weight_unit\)/);
-    assert.match(progressSource, /v-model="metricForm\.weight_kg"[^>]*:min="weightMinimum" :max="weightMaximum"/);
+    assert.match(progressSource, /<NumberField[^\n]*:model-value="metricForm\.weight_kg[^\n]*:min="weightMinimum" :max="weightMaximum"/);
 });
 
 test('mirrors server profile and goal bounds while allowing optional selectors to clear', () => {
@@ -185,7 +185,7 @@ test('mirrors server profile and goal bounds while allowing optional selectors t
 test('closes the workout editor from the successful Inertia callback', () => {
     const closeWorkoutEditor = todaySource.match(/function closeWorkoutEditor\(\) \{[\s\S]*?\n\}/)?.[0] ?? '';
 
-    assert.match(todaySource, /onSuccess: closeWorkoutEditor/);
+    assert.match(todaySource, /<WorkoutEditor[^>]*@saved="closeWorkoutEditor"/);
     assert.doesNotMatch(closeWorkoutEditor, /editWorkoutForm\.processing/);
     assert.match(closeWorkoutEditor, /selectedWorkout\.value = null/);
 });
@@ -225,11 +225,12 @@ test('initializes calendars from their selected value and closes a reselected da
 test('keeps date errors and health actions available on an empty day', () => {
     assert.match(todaySource, /v-if="dateError"[^>]*role="alert"/);
     assert.match(todaySource, /<section[^>]*aria-labelledby="workouts-heading"/);
-    assert.match(todaySource, /<template v-if="showHealthConnect">/);
+    assert.match(todaySource, /v-if="showHealthConnect && healthImport\?\.state\.available"/);
 });
 
 test('clears corrected workout edit errors immediately', () => {
     for (const field of ['title', 'calories_burned', 'time']) {
-        assert.match(todaySource, new RegExp(`editWorkoutForm\\.clearErrors\\('${field}'\\)`));
+        const workoutEditor = readFileSync(new URL('../resources/js/Components/Add/WorkoutEditor.vue', import.meta.url), 'utf8');
+        assert.match(workoutEditor, new RegExp(`workoutForm\\.clearErrors\\('${field}'\\)`));
     }
 });

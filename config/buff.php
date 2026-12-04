@@ -49,7 +49,7 @@ return [
         ],
         WorkoutEntry::class => [
             'type' => 'workout_entries',
-            'fields' => ['date', 'title', 'calories_burned', 'logged_at', 'source_type', 'external_id', 'external_source', 'external_source_package', 'started_at', 'ended_at', 'duration_seconds', 'imported_at'],
+            'fields' => ['date', 'title', 'calories_burned', 'logged_at', 'source_type', 'external_id', 'external_source', 'external_source_package', 'started_at', 'ended_at', 'duration_seconds', 'imported_at', 'workout_type', 'effort', 'notes'],
         ],
         HealthConnectIgnoredWorkout::class => [
             'type' => 'health_connect_ignored_workouts',

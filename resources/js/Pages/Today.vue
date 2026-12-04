@@ -6,9 +6,10 @@ import {backgroundGet} from '../backgroundGet';
 import {computed, defineAsyncComponent, inject, onBeforeUnmount, onMounted, ref, shallowReactive, useTemplateRef, watch} from 'vue';
 import type {DateValue} from '@internationalized/date';
 import {parseDate} from '@internationalized/date';
-import {PhOrangeSlice as Apple, PhCalendarBlank as CalendarIcon, PhCheck as Check, PhCaretRight as ChevronRight, PhCoffee as Coffee, PhCrown as Crown, PhDrop as Droplet, PhEgg as Drumstick, PhDotsThreeVertical as EllipsisVertical, PhPlus as Plus, PhPencilSimple as Pencil, PhArrowsClockwise as RefreshCw, PhHamburger as Sandwich, PhTrash as Trash2, PhBread as Wheat} from '@phosphor-icons/vue';
+import {PhOrangeSlice as Apple, PhBarbell as Barbell, PhCalendarBlank as CalendarIcon, PhCheck as Check, PhCaretRight as ChevronRight, PhCoffee as Coffee, PhCrown as Crown, PhDrop as Droplet, PhEgg as Drumstick, PhDotsThreeVertical as EllipsisVertical, PhPlus as Plus, PhPencilSimple as Pencil, PhArrowsClockwise as RefreshCw, PhHamburger as Sandwich, PhTrash as Trash2, PhBread as Wheat} from '@phosphor-icons/vue';
 import {formatChartTooltipDate, formatDisplayDate, parseLocalDate} from '../dateFormat';
 import {type DayStatus} from '../dayStatus';
+import {workoutTypes, workoutEfforts, type WorkoutEntry} from '../workoutLogging';
 import {responseErrorMessage} from '../foodRequests';
 import {portionNutrition} from '../quickLog';
 import { hapticImpact } from '../haptics';
@@ -27,6 +28,7 @@ import Progress from '../Components/ui/progress/Progress.vue';
 import {subscriptionPlatform, type SubscriptionAccount} from '../subscriptions';
 
 const FloatingLines = defineAsyncComponent(() => import('../Components/FloatingLines.vue'));
+const WorkoutEditor = defineAsyncComponent(() => import('../Components/Add/WorkoutEditor.vue'));
 const Calendar = defineAsyncComponent(() => import('../Components/ui/calendar/Calendar.vue'));
 const openAddDrawer = inject<(meal?: MealType) => void>('openAddDrawer');
 const openWorkout = inject<(date?: string) => void>('openWorkout');
@@ -75,14 +77,6 @@ interface MealEntry {
 
 type SelectedMeal = MealEntry & { meal_type: MealType };
 
-interface WorkoutEntry {
-    id: string;
-    title: string;
-    calories_burned: number;
-    logged_time: string | null;
-    source_type: string;
-    external_source?: string | null;
-}
 
 interface DailySummary {
     date: string;
@@ -218,6 +212,7 @@ const canSyncHealthConnect = computed(() => ['connected', 'sync_queued'].include
 const selectedMeal = ref<SelectedMeal | null>(null);
 const mealSheetMode = ref<'details' | 'edit' | null>(null);
 const selectedWorkout = ref<WorkoutEntry | null>(null);
+const workoutEditBusy = ref(false);
 const selectedMealPhotos = ref<MealPhoto[]>([]);
 const mealPhotosLoading = ref(false);
 const mealPhotosError = ref('');
@@ -307,12 +302,6 @@ const repeatMealForm = useForm({
     meal_type: 'breakfast' as MealType,
 });
 
-const editWorkoutForm = useForm({
-    date: props.summary.date,
-    title: '',
-    calories_burned: 0,
-    time: '',
-});
 
 const selectedMealMacros = computed(() => {
     if (!selectedMeal.value) {
@@ -754,32 +743,11 @@ function startEditingWorkout(workout: WorkoutEntry, closeMenu: () => void) {
     closeMenu();
     hapticImpact();
     selectedWorkout.value = workout;
-    editWorkoutForm.defaults({
-        date: props.summary.date,
-        title: workout.title,
-        calories_burned: workout.calories_burned,
-        time: workout.logged_time ?? '',
-    });
-    editWorkoutForm.reset();
-    editWorkoutForm.clearErrors();
+    workoutEditBusy.value = false;
 }
 
 function closeWorkoutEditor() {
     selectedWorkout.value = null;
-    editWorkoutForm.reset();
-    editWorkoutForm.clearErrors();
-}
-
-function saveWorkoutEdit() {
-    if (!selectedWorkout.value) {
-        return;
-    }
-
-    hapticImpact();
-    editWorkoutForm.put(`/workouts/${selectedWorkout.value.id}`, {
-        preserveScroll: true,
-        onSuccess: closeWorkoutEditor,
-    });
 }
 
 function macroPercent(consumed: number, goal?: number) {
@@ -880,6 +848,9 @@ onBeforeUnmount(() => {
                             @click="dateDrawerOpen = true"
                         >
                         {{ headerDate }} <CalendarIcon :size="17" class="shrink-0" aria-hidden="true" />
+                        </Button>
+                        <Button v-if="workoutsOnly" type="button" size="sm" aria-label="Log workout" :disabled="dateLoading" @click="openWorkout?.(summary.date)">
+                            <Plus weight="regular" :size="17" aria-hidden="true" />Log
                         </Button>
                     </template>
                 </PageHeader>
@@ -1000,52 +971,59 @@ onBeforeUnmount(() => {
                                 </div>
                             </section>
                         </div>
-                        <section v-if="workoutsOnly" class="min-w-0 border-t border-border py-2" aria-labelledby="workouts-heading">
-                            <div class="flex min-h-11 items-center justify-between gap-2">
-                                <h2 data-date-placeholder id="workouts-heading" class="min-w-0 flex-1 text-sm font-normal text-muted-foreground">{{ summary.workouts.length }} {{ summary.workouts.length === 1 ? 'workout' : 'workouts' }} · {{ summary.log.burned_calories }} kcal burned</h2>
-                                <Button type="button" size="sm" data-date-placeholder aria-label="Log workout" @click="openWorkout?.(summary.date)"><Plus weight="regular" :size="16" aria-hidden="true" />Log workout</Button>
-                            </div>
-                            <div id="today-workout-details" class="mt-2 space-y-3 border-t border-border pt-3">
-                                <div v-if="showHealthConnect" class="flex items-center justify-between gap-3">
+                        <section v-if="workoutsOnly" class="min-w-0 space-y-6 pt-2" aria-labelledby="workouts-heading">
+                            <dl class="grid grid-cols-2 gap-5" aria-label="Daily workout summary">
+                                <div class="min-w-0" data-date-placeholder>
+                                    <dt class="text-xs text-muted-foreground">Calories burned</dt>
+                                    <dd class="mt-1 text-4xl font-semibold tracking-tight tabular-nums">{{ summary.log.burned_calories.toLocaleString('en-GB') }}<span class="ml-1 text-sm font-normal text-muted-foreground">kcal</span></dd>
+                                </div>
+                                <div class="min-w-0 border-l border-border pl-5" data-date-placeholder>
+                                    <dt class="text-xs text-muted-foreground">Workouts</dt>
+                                    <dd class="mt-1 text-4xl font-semibold tracking-tight tabular-nums">{{ summary.workouts.length.toLocaleString('en-GB') }}</dd>
+                                </div>
+                            </dl>
+                            <div id="today-workout-details" class="space-y-3">
+                                <div v-if="showHealthConnect && healthImport?.state.available" class="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
                                     <span class="text-sm text-muted-foreground">{{ healthImport?.name }}</span>
                                     <div class="flex items-center gap-2">
-                                        <template v-if="showHealthConnect">
-                                            <Button
-                                                v-if="canSyncHealthConnect"
-                                                variant="outline"
-                                                size="sm"
-                                                class="rounded-xl"
-                                                :disabled="healthConnectLoading"
-                                                aria-label="Sync health workouts"
-                                                @click="syncHealthConnect"
-                                            >
-                                                <RefreshCw weight="regular" :size="16" :class="{ 'animate-spin': healthConnectLoading }"/>
-                            Sync
-                                            </Button>
-                                            <Button
-                                                v-else
-                                                size="sm"
-                                                :disabled="healthConnectLoading || !healthImport?.state.available"
-                                                @click="connectHealthConnect"
-                                            >
-                            Connect
-                                            </Button>
-                                        </template>
+                                        <Button
+                                            v-if="canSyncHealthConnect"
+                                            variant="ghost"
+                                            size="sm"
+                                            class="text-muted-foreground"
+                                            :disabled="healthConnectLoading"
+                                            aria-label="Sync health workouts"
+                                            @click="syncHealthConnect"
+                                        >
+                                            <RefreshCw weight="regular" :size="16" :class="{ 'animate-spin': healthConnectLoading }"/>
+                                            Sync
+                                        </Button>
+                                        <Button
+                                            v-else
+                                            variant="ghost"
+                                            size="sm"
+                                            class="text-muted-foreground"
+                                            :disabled="healthConnectLoading"
+                                            @click="connectHealthConnect"
+                                        >
+                                            Connect
+                                        </Button>
                                     </div>
                                 </div>
 
-                                <div>
-                                    <div v-if="summary.workouts?.length" class="divide-y divide-border/60">
-                                        <div v-for="workout in summary.workouts" :key="workout.id" class="flex items-center gap-3 py-3">
+                                <div class="border-t border-border pt-4">
+                                    <h2 v-if="summary.workouts.length" id="workouts-heading" class="text-sm font-semibold">{{ isToday ? 'Today’s workouts' : 'Logged workouts' }}</h2>
+                                    <ul v-if="summary.workouts?.length" class="mt-1 divide-y divide-border/60">
+                                        <li v-for="workout in summary.workouts" :key="workout.id" class="flex items-center gap-3 py-3.5">
                                             <div class="min-w-0 flex-1">
-                                                <p class="truncate font-medium">{{ workout.title }}</p>
-                                                <p class="text-sm text-muted-foreground">
-                                {{ workout.logged_time }}
+                                                <p class="wrap-anywhere text-sm font-medium">{{ workout.title }}</p>
+                                                <p v-if="workout.workout_type || workout.logged_time || workout.duration_seconds || workout.effort" class="mt-1 text-xs tabular-nums text-muted-foreground">
+                                                    {{ [workoutTypes.find(type => type.value === workout.workout_type)?.label, workout.logged_time, workout.duration_seconds && workout.duration_seconds > 0 ? `${Math.max(1, Math.round(workout.duration_seconds / 60))} min` : null, workoutEfforts.find(effort => effort.value === workout.effort)?.label].filter(Boolean).join(' · ') }}
                                                 </p>
+                                                <p v-if="workout.notes" class="mt-1 line-clamp-2 wrap-anywhere whitespace-pre-line text-sm text-muted-foreground">{{ workout.notes }}</p>
                                             </div>
-                                            <p class="min-w-10 shrink-0 text-center leading-none">
-                                                <span class="block text-sm font-semibold tabular-nums">{{ workout.calories_burned }}</span>
-                                                <span class="mt-1 block text-xs font-medium leading-none text-muted-foreground">kcal</span>
+                                            <p class="shrink-0 whitespace-nowrap text-right text-sm font-semibold tabular-nums">
+                                                {{ workout.calories_burned.toLocaleString('en-GB') }}<span class="ml-1 text-xs font-normal text-muted-foreground">kcal</span>
                                             </p>
                                             <Popover v-slot="{ close }">
                                                 <PopoverTrigger as-child>
@@ -1062,11 +1040,15 @@ onBeforeUnmount(() => {
                                                     </Button>
                                                 </PopoverContent>
                                             </Popover>
-                                        </div>
-                                    </div>
+                                        </li>
+                                    </ul>
 
-                                    <div v-else class="space-y-3">
-                                        <p class="text-sm text-muted-foreground">No workouts logged for this day.</p>
+                                    <div v-else class="flex min-h-64 flex-col items-center justify-center gap-4 px-4 py-10 text-center">
+                                        <Barbell :size="48" weight="duotone" class="text-muted-foreground" aria-hidden="true" />
+                                        <h2 id="workouts-heading" class="text-lg font-semibold tracking-tight">No workouts logged</h2>
+                                        <Button type="button" variant="secondary" size="sm" @click="openWorkout?.(summary.date)">
+                                            <Plus :size="17" weight="regular" aria-hidden="true" />Log workout
+                                        </Button>
                                     </div>
                                 </div>
                             </div>
@@ -1253,38 +1235,20 @@ onBeforeUnmount(() => {
             labelled-by="workout-sheet-title"
             title="Edit workout"
             description="Update this workout’s details."
-            :dismissible="!editWorkoutForm.processing"
+            :dismissible="!workoutEditBusy"
+            variant="drawer"
+            viewport
+            class="h-[min(42rem,88dvh)]! px-5 pt-2"
             @close="closeWorkoutEditor"
         >
-            <div class="mb-4 flex items-center justify-between gap-3">
+            <div class="mb-3 flex shrink-0 items-center justify-between gap-3">
                 <h2 id="workout-sheet-title" class="text-xl font-semibold tracking-tight">Edit workout</h2>
-                <CloseButton aria-label="Close workout editor" :disabled="editWorkoutForm.processing" @click="closeWorkoutEditor" />
+                <CloseButton aria-label="Close workout editor" :disabled="workoutEditBusy" @click="closeWorkoutEditor" />
             </div>
 
-            <form class="space-y-4" @submit.prevent="saveWorkoutEdit" v-form-feedback="editWorkoutForm">
-                <label class="block">
-                    <span class="field-label">Title</span>
-                    <Input v-model="editWorkoutForm.title" type="text" maxlength="120" class="mt-1" @update:model-value="editWorkoutForm.clearErrors('title')" name="title" />
-                    <span v-if="editWorkoutForm.errors.title" class="mt-1 block text-sm text-destructive" role="alert">{{ editWorkoutForm.errors.title }}</span>
-                </label>
-
-                <div class="grid grid-cols-2 gap-2">
-                    <label>
-                        <span class="field-label">Calories burnt</span>
-                        <Input v-model.number="editWorkoutForm.calories_burned" type="number" min="1" max="10000" step="1" class="mt-1 text-right font-semibold" @update:model-value="editWorkoutForm.clearErrors('calories_burned')" name="calories_burned" />
-                        <span v-if="editWorkoutForm.errors.calories_burned" class="mt-1 block text-sm text-destructive" role="alert">{{ editWorkoutForm.errors.calories_burned }}</span>
-                    </label>
-                    <label>
-                        <span class="field-label">Time</span>
-                        <Input v-model="editWorkoutForm.time" type="time" class="mt-1 font-semibold" @update:model-value="editWorkoutForm.clearErrors('time')" name="time" />
-                        <span v-if="editWorkoutForm.errors.time" class="mt-1 block text-sm text-destructive" role="alert">{{ editWorkoutForm.errors.time }}</span>
-                    </label>
-                </div>
-
-                <Button class="w-full" :loading="editWorkoutForm.processing" loading-label="Saving workout…">
-                    Save workout
-                </Button>
-            </form>
+            <div class="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-(--drawer-bottom-padding)">
+                <WorkoutEditor v-if="selectedWorkout" :key="selectedWorkout.id" :date="summary.date" :workout="selectedWorkout" @busy="workoutEditBusy = $event" @saved="closeWorkoutEditor" />
+            </div>
         </AppSheet>
         <ConfirmSheet
             :open="Boolean(pendingDelete)"

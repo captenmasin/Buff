@@ -25,11 +25,6 @@ class HealthConnectSyncWorker(
     appContext: Context,
     workerParams: WorkerParameters
 ) : CoroutineWorker(appContext, workerParams) {
-    private data class ImportedInterval(
-        val start: Instant,
-        val end: Instant
-    )
-
     override suspend fun doWork(): Result {
         if (!HealthConnectPlugin.isAvailable(applicationContext)) {
             return Result.success()
@@ -81,7 +76,6 @@ class HealthConnectSyncWorker(
         val end = Instant.now()
         val start = end.minus(30, ChronoUnit.DAYS)
         val records = JSONArray()
-        val importedIntervals = mutableListOf<ImportedInterval>()
         var sessionsRead = 0
         var sessionsWithCalories = 0
         var pageToken: String? = null
@@ -100,7 +94,6 @@ class HealthConnectSyncWorker(
                 workoutJson(client, session)?.let {
                     sessionsWithCalories++
                     records.put(it)
-                    importedIntervals.add(ImportedInterval(session.startTime, session.endTime))
                 }
             }
 
@@ -110,14 +103,6 @@ class HealthConnectSyncWorker(
         Log.d(
             "BuffHealthConnect",
             "Read $sessionsRead Health Connect exercise sessions; importing $sessionsWithCalories with calories."
-        )
-
-        val totalCaloriesRead = appendTotalCaloriesRecords(client, start, end, records, importedIntervals)
-        val activeCaloriesRead = appendActiveCaloriesRecords(client, start, end, records, importedIntervals)
-
-        Log.d(
-            "BuffHealthConnect",
-            "Read $totalCaloriesRead total calorie records and $activeCaloriesRead active calorie records; payload has ${records.length()} records."
         )
 
         return JSONObject()
@@ -155,133 +140,6 @@ class HealthConnectSyncWorker(
             .put("duration_seconds", ChronoUnit.SECONDS.between(session.startTime, session.endTime))
             .put("source_name", sourcePackage)
             .put("source_package", sourcePackage)
-    }
-
-    private suspend fun appendTotalCaloriesRecords(
-        client: HealthConnectClient,
-        start: Instant,
-        end: Instant,
-        records: JSONArray,
-        importedIntervals: MutableList<ImportedInterval>
-    ): Int {
-        var recordsRead = 0
-        var pageToken: String? = null
-
-        do {
-            val response = client.readRecords(
-                ReadRecordsRequest(
-                    recordType = TotalCaloriesBurnedRecord::class,
-                    timeRangeFilter = TimeRangeFilter.between(start, end),
-                    pageToken = pageToken
-                )
-            )
-
-            response.records.forEach { record ->
-                recordsRead++
-
-                calorieRecordJson(
-                    externalId = "total-calories:${record.metadata.id}",
-                    sourcePackage = record.metadata.dataOrigin.packageName,
-                    startTime = record.startTime,
-                    endTime = record.endTime,
-                    startZoneOffset = record.startZoneOffset,
-                    endZoneOffset = record.endZoneOffset,
-                    calories = record.energy.inKilocalories,
-                    importedIntervals = importedIntervals
-                )?.let {
-                    records.put(it)
-                    importedIntervals.add(ImportedInterval(record.startTime, record.endTime))
-                }
-            }
-
-            pageToken = response.pageToken
-        } while (pageToken != null)
-
-        return recordsRead
-    }
-
-    private suspend fun appendActiveCaloriesRecords(
-        client: HealthConnectClient,
-        start: Instant,
-        end: Instant,
-        records: JSONArray,
-        importedIntervals: MutableList<ImportedInterval>
-    ): Int {
-        var recordsRead = 0
-        var pageToken: String? = null
-
-        do {
-            val response = client.readRecords(
-                ReadRecordsRequest(
-                    recordType = ActiveCaloriesBurnedRecord::class,
-                    timeRangeFilter = TimeRangeFilter.between(start, end),
-                    pageToken = pageToken
-                )
-            )
-
-            response.records.forEach { record ->
-                recordsRead++
-
-                calorieRecordJson(
-                    externalId = "active-calories:${record.metadata.id}",
-                    sourcePackage = record.metadata.dataOrigin.packageName,
-                    startTime = record.startTime,
-                    endTime = record.endTime,
-                    startZoneOffset = record.startZoneOffset,
-                    endZoneOffset = record.endZoneOffset,
-                    calories = record.energy.inKilocalories,
-                    importedIntervals = importedIntervals
-                )?.let {
-                    records.put(it)
-                    importedIntervals.add(ImportedInterval(record.startTime, record.endTime))
-                }
-            }
-
-            pageToken = response.pageToken
-        } while (pageToken != null)
-
-        return recordsRead
-    }
-
-    private fun calorieRecordJson(
-        externalId: String,
-        sourcePackage: String,
-        startTime: Instant,
-        endTime: Instant,
-        startZoneOffset: java.time.ZoneOffset?,
-        endZoneOffset: java.time.ZoneOffset?,
-        calories: Double,
-        importedIntervals: List<ImportedInterval>
-    ): JSONObject? {
-        val roundedCalories = Math.round(calories).toInt()
-
-        if (roundedCalories < 1 || !startTime.isBefore(endTime) || overlapsImportedInterval(startTime, endTime, importedIntervals)) {
-            return null
-        }
-
-        val zone = startZoneOffset ?: ZoneId.systemDefault().rules.getOffset(startTime)
-        val localStart = startTime.atOffset(zone)
-
-        return JSONObject()
-            .put("external_id", externalId)
-            .put("title", if (sourcePackage.contains("samsung", ignoreCase = true)) "Samsung Health workout" else "Health Connect workout")
-            .put("calories_burned", roundedCalories)
-            .put("date", localStart.toLocalDate().toString())
-            .put("started_at", localStart.toString())
-            .put("ended_at", endTime.atOffset(endZoneOffset ?: zone).toString())
-            .put("duration_seconds", ChronoUnit.SECONDS.between(startTime, endTime))
-            .put("source_name", sourcePackage)
-            .put("source_package", sourcePackage)
-    }
-
-    private fun overlapsImportedInterval(
-        start: Instant,
-        end: Instant,
-        importedIntervals: List<ImportedInterval>
-    ): Boolean {
-        return importedIntervals.any { interval ->
-            start.isBefore(interval.end) && end.isAfter(interval.start)
-        }
     }
 
     private suspend fun caloriesForSession(

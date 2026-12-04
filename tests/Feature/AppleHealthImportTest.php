@@ -89,7 +89,7 @@ it('creates an ignore record when deleting an imported apple health workout', fu
     ]);
 
     $this->delete("/workouts/{$workout->id}")
-        ->assertRedirect('/?date=2026-05-20');
+        ->assertRedirect('/workouts?date=2026-05-20');
 
     $this->assertDatabaseHas('health_connect_ignored_workouts', [
         'source_type' => WorkoutEntry::SOURCE_APPLE_HEALTH,

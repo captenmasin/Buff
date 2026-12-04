@@ -13,6 +13,7 @@ it('opens the workouts destination with entries for the selected date', function
             'title' => 'Evening walk',
             'calories_burned' => 200,
             'logged_at' => "$date 18:00:00",
+            'duration_seconds' => 2700,
         ]);
     }
 
@@ -22,7 +23,8 @@ it('opens the workouts destination with entries for the selected date', function
             ->where('summary.date', '2026-05-19')
             ->where('summary.log.burned_calories', 200)
             ->has('summary.workouts', 1)
-            ->where('summary.workouts.0.title', 'Evening walk'));
+            ->where('summary.workouts.0.title', 'Evening walk')
+            ->where('summary.workouts.0.duration_seconds', 2700));
 });
 
 it('keeps onboarding and date validation on the workouts destination', function (): void {
@@ -76,6 +78,7 @@ it('reports daily calorie and macro remaining totals', function (): void {
             ->has('summary.workouts', 1)
             ->where('summary.workouts.0.title', 'Bike ride')
             ->where('summary.workouts.0.logged_time', '18:30')
+            ->where('summary.workouts.0.duration_seconds', null)
         );
 });
 

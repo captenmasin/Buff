@@ -54,8 +54,8 @@ const barcodeScanner = ref<InstanceType<typeof FoodEntrySheetComponent> | null>(
 const foodEditor = ref<InstanceType<typeof FoodEditorSheetComponent> | null>(null);
 const addDrawerContent = ref<HTMLElement | null>(null);
 const inlineAddPages = computed(() => addDrawerOpen.value && addDrawerContent.value !== null);
-const addDetailOpen = computed(() => Boolean(barcodeScanner.value?.opened || foodEditor.value?.opened || photoDrawerOpen.value || workoutDrawerOpen.value));
-const addPagesBusy = computed(() => Boolean(barcodeScanner.value?.busy || foodEditor.value?.busy || photoBusy.value || workoutBusy.value));
+const addDetailOpen = computed(() => Boolean(barcodeScanner.value?.opened || foodEditor.value?.opened || photoDrawerOpen.value));
+const addPagesBusy = computed(() => Boolean(barcodeScanner.value?.busy || foodEditor.value?.busy || photoBusy.value));
 const barcodeDate = computed(() => page.props.summary?.date ?? page.props.date ?? new Date().toLocaleDateString('en-CA'));
 const photoDrawerOpen = ref(false);
 const photoBusy = ref(false);
@@ -219,27 +219,20 @@ async function loadFoodEditor(): Promise<void> {
 
 function openWorkout(date: string = barcodeDate.value) {
     if (workoutDrawerOpen.value) return;
-    openAddDrawer();
+    hapticImpact();
     workoutDate.value = date;
     workoutSession.value++;
     workoutBusy.value = false;
     workoutDrawerOpen.value = true;
 }
 
-function backFromWorkout() {
-    if (!workoutBusy.value) workoutDrawerOpen.value = false;
-}
-
 function finishWorkout() {
     workoutDrawerOpen.value = false;
-    drawerHistoryActive.value = false;
-    closeAddDrawer();
 }
 
 function dismissWorkout() {
     if (workoutBusy.value) return;
     workoutDrawerOpen.value = false;
-    closeAddDrawer();
 }
 
 function closeDrawerImmediately() {
@@ -247,7 +240,6 @@ function closeDrawerImmediately() {
         barcodeScanner.value?.closeLoggingSheet();
         foodEditor.value?.close();
         photoDrawerOpen.value = false;
-        workoutDrawerOpen.value = false;
     }
     addDrawerOpen.value = false;
     drawerHistoryActive.value = false;
@@ -620,7 +612,7 @@ onUnmounted(() => {
 
         <PullToRefresh
             class="app-main flex min-w-0 flex-1 flex-col"
-            :disabled="syncInProgress || page.props.buff.needs_sign_in || addDrawerOpen"
+            :disabled="syncInProgress || page.props.buff.needs_sign_in || addDrawerOpen || workoutDrawerOpen"
             :refreshing="syncInProgress"
             :refresh="syncOnResume"
         >
@@ -736,28 +728,27 @@ onUnmounted(() => {
                     <PhotoUpgradePrompt v-else :kind="photoContext?.kind ?? 'meal'" @upgrade="closeDrawerImmediately" />
                 </div>
             </AppSheet>
-            <AppSheet
-                inline
-                :open="workoutDrawerOpen && inlineAddPages"
-                labelled-by="workout-title"
-                title="Add workout"
-                description="Enter workout details before adding it to your day."
-                viewport
-                :dismissible="!workoutBusy"
-                class="food-editor-drawer px-5 pt-2"
-                @back="backFromWorkout"
-                @close="dismissWorkout"
-            >
-                <header class="mb-3 flex shrink-0 items-center justify-between gap-3">
-                    <BackButton :disabled="workoutBusy" @click="backFromWorkout" />
-                    <h2 id="workout-title" class="min-w-0 flex-1 text-xl font-semibold outline-none" tabindex="-1">Add workout</h2>
-                    <CloseButton aria-label="Close add workout" :disabled="workoutBusy" @click="dismissWorkout" />
-                </header>
-                <div class="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-(--drawer-bottom-padding)">
-                    <WorkoutEditor v-if="workoutDrawerOpen" :key="workoutSession" :date="workoutDate" @busy="workoutBusy = $event" @saved="finishWorkout" />
-                </div>
-            </AppSheet>
         </Teleport>
+
+        <AppSheet
+            :open="workoutDrawerOpen"
+            labelled-by="workout-title"
+            title="Add workout"
+            description="Enter workout details before adding it to your day."
+            variant="drawer"
+            viewport
+            :dismissible="!workoutBusy"
+            class="h-[min(42rem,88dvh)]! px-5 pt-2"
+            @close="dismissWorkout"
+        >
+            <header class="mb-3 flex shrink-0 items-center justify-between gap-3">
+                <h2 id="workout-title" class="min-w-0 flex-1 text-xl font-semibold outline-none" tabindex="-1">Add workout</h2>
+                <CloseButton aria-label="Close add workout" :disabled="workoutBusy" @click="dismissWorkout" />
+            </header>
+            <div class="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-(--drawer-bottom-padding)">
+                <WorkoutEditor v-if="workoutDrawerOpen" :key="workoutSession" :date="workoutDate" @busy="workoutBusy = $event" @saved="finishWorkout" />
+            </div>
+        </AppSheet>
 
         <AppSheet
             :open="addDrawerOpen"

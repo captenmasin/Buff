@@ -10,6 +10,10 @@ class WorkoutEntry extends SyncedModel
 
     public const SOURCE_APPLE_HEALTH = 'apple_health';
 
+    public const TYPES = ['walking', 'running', 'cycling', 'strength', 'swimming', 'yoga', 'hiit', 'other'];
+
+    public const EFFORTS = ['easy', 'moderate', 'hard'];
+
     protected $fillable = [
         'date',
         'title',
@@ -22,6 +26,9 @@ class WorkoutEntry extends SyncedModel
         'started_at',
         'ended_at',
         'duration_seconds',
+        'workout_type',
+        'effort',
+        'notes',
         'imported_at',
     ];
 

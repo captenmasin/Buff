@@ -223,13 +223,13 @@ test('keeps the saved food summary when closing Add after a page response replac
     }
 });
 
-test('opens workouts inside Add with the selected date and no page visit', () => {
+test('opens workouts independently with the selected date and no food drawer or page visit', () => {
     const source = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
     const declarations = ['openAddMode', 'openWorkout'].map(name => stripTypeScriptTypes(source.match(new RegExp(`function ${name}\\([^]*?\\n\\}`))![0])).join('\n');
     const barcodeDate = {value: '2026-11-28'}, workoutDate = {value: ''}, workoutDrawerOpen = {value: false}, workoutBusy = {value: false}, workoutSession = {value: 0};
     let opened = 0;
-    const controls = new Function('barcodeDate', 'workoutDate', 'workoutDrawerOpen', 'workoutBusy', 'workoutSession', 'openAddDrawer', `${declarations}; return {openAddMode, openWorkout};`)(
-        barcodeDate, workoutDate, workoutDrawerOpen, workoutBusy, workoutSession, () => opened++,
+    const controls = new Function('barcodeDate', 'workoutDate', 'workoutDrawerOpen', 'workoutBusy', 'workoutSession', 'hapticImpact', 'openAddDrawer', `${declarations}; return {openAddMode, openWorkout};`)(
+        barcodeDate, workoutDate, workoutDrawerOpen, workoutBusy, workoutSession, () => opened++, () => assert.fail('Workout logging must not open Add food'),
     );
 
     controls.openAddMode('workout');

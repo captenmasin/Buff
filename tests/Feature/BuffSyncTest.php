@@ -33,6 +33,25 @@ afterEach(function (): void {
     Date::setTestNow();
 });
 
+it('applies workout details from sync without dropping them from subsequent local edits', function (): void {
+    $id = fake()->uuid();
+    $details = ['workout_type' => 'running', 'duration_seconds' => 125, 'effort' => 'easy', 'notes' => 'Warm up'];
+    Http::fake(['*/sync' => Http::response([
+        'acknowledged' => [],
+        'changes' => [[
+            'type' => 'workout_entries', 'id' => $id, 'updated_at' => '2026-12-04T07:45:00.000000Z', 'deleted' => false,
+            'data' => ['date' => '2026-12-04', 'title' => 'Run', 'calories_burned' => 20, 'logged_at' => '2026-12-04T07:45:00Z', 'source_type' => 'manual', ...$details],
+        ]],
+        'cursor' => 1, 'has_more' => false,
+    ])]);
+
+    app(BuffSyncService::class)->sync();
+    $this->assertDatabaseHas('workout_entries', ['id' => $id, ...$details]);
+    WorkoutEntry::query()->findOrFail($id)->update(['title' => 'Warm-up run']);
+
+    expect(SyncOutbox::query()->where('record_id', $id)->sole()->payload)->toMatchArray($details);
+});
+
 it('leaves changes queued without attempting sync or token rotation while offline', function (string $endpoint): void {
     Http::preventStrayRequests();
     Http::fake();

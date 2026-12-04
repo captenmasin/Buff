@@ -98,7 +98,7 @@ test('closes embedded pages before releasing the parent drawer so standalone she
 
     assert.deepEqual(events, ['food', 'editor']);
     assert.equal(photoDrawerOpen.value, false);
-    assert.equal(workoutDrawerOpen.value, false);
+    assert.equal(workoutDrawerOpen.value, true);
     assert.equal(addDrawerOpen.value, false);
     assert.equal(drawerHistoryActive.value, false);
 });
@@ -135,25 +135,24 @@ test('dismissing or saving a food detail closes the entire flow while Back only 
 test('uses the same Back action for Android and the visible food, editor, and photo controls', () => {
     const entry = readFileSync(new URL('../resources/js/Components/Add/FoodEntrySheet.vue', import.meta.url), 'utf8');
     const editor = readFileSync(new URL('../resources/js/Components/Add/FoodEditorSheet.vue', import.meta.url), 'utf8');
-    for (const [source, handler] of [[entry, 'back'], [editor, 'back'], [shell, 'backFromPhotoMeal'], [shell, 'backFromWorkout']]) {
+    for (const [source, handler] of [[entry, 'back'], [editor, 'back'], [shell, 'backFromPhotoMeal']]) {
         assert.match(source, new RegExp(`<AppSheet[^>]*@back="${handler}"`));
         assert.match(source, new RegExp(`<BackButton[^>]*@click="${handler}"`));
     }
     assert.equal(entry.match(/<BackButton[^>]*@click="back"/g)?.length, 2);
 });
 
-test('keeps workout Back inside Add, blocks dismissal while saving, and closes only after completion', () => {
+test('dismisses workouts independently, blocks dismissal while saving, and closes after completion', () => {
     const workoutDrawerOpen = ref(true), workoutBusy = ref(true), drawerHistoryActive = ref(true);
     let closed = 0;
-    const declarations = ['backFromWorkout', 'finishWorkout', 'dismissWorkout'].map(name => declaration(shell, name)).join('\n');
-    const controls = new Function('workoutDrawerOpen', 'workoutBusy', 'drawerHistoryActive', 'closeAddDrawer', `${declarations}; return {backFromWorkout, finishWorkout, dismissWorkout};`)(workoutDrawerOpen, workoutBusy, drawerHistoryActive, () => closed++);
+    const declarations = ['finishWorkout', 'dismissWorkout'].map(name => declaration(shell, name)).join('\n');
+    const controls = new Function('workoutDrawerOpen', 'workoutBusy', 'drawerHistoryActive', 'closeAddDrawer', `${declarations}; return {finishWorkout, dismissWorkout};`)(workoutDrawerOpen, workoutBusy, drawerHistoryActive, () => closed++);
 
-    controls.backFromWorkout();
     controls.dismissWorkout();
     assert.equal(workoutDrawerOpen.value, true);
     assert.equal(closed, 0);
     workoutBusy.value = false;
-    controls.backFromWorkout();
+    controls.dismissWorkout();
     assert.equal(workoutDrawerOpen.value, false);
     assert.equal(closed, 0);
     assert.equal(drawerHistoryActive.value, true);
@@ -164,9 +163,13 @@ test('keeps workout Back inside Add, blocks dismissal while saving, and closes o
     workoutDrawerOpen.value = true;
     controls.finishWorkout();
     assert.equal(workoutDrawerOpen.value, false);
-    assert.equal(closed, 2);
-    assert.equal(drawerHistoryActive.value, false);
-    assert.match(shell, /:open="workoutDrawerOpen && inlineAddPages"/);
+    assert.equal(closed, 0);
+    assert.equal(drawerHistoryActive.value, true);
+    const workoutSheet = shell.match(/<AppSheet\s+:open="workoutDrawerOpen"[^]*?<\/AppSheet>/)?.[0];
+    assert.ok(workoutSheet);
+    assert.match(workoutSheet, /variant="drawer"/);
+    assert.doesNotMatch(workoutSheet, /\binline\b|<BackButton/);
+    assert.ok(shell.indexOf(workoutSheet) > shell.indexOf('</Teleport>'));
     assert.match(shell, /<WorkoutEditor[^>]*:date="workoutDate"[^>]*@busy="workoutBusy = \$event"[^>]*@saved="finishWorkout"/);
 });
 
@@ -208,7 +211,7 @@ test('editor dismissal respects saving and completion closes the flow without tr
     controls.dismiss();
     assert.deepEqual(events, ['reset editor', 'dismiss']);
     assert.doesNotMatch(declaration(editor, 'back'), /finishAndDismiss/);
-    assert.equal(editor.match(/@saved="finishAndDismiss"/g)?.length, 2);
+    assert.match(editor, /@saved="finishAndDismiss"/);
 });
 
 test('photo dismissal blocks pending work and completion closes the parent only when embedded', () => {

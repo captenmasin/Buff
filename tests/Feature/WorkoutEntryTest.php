@@ -5,6 +5,55 @@ use App\Models\WorkoutEntry;
 use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia as Assert;
 
+it('saves optional workout details and includes them in the diary and sync payload', function (): void {
+    $details = ['workout_type' => 'strength', 'duration_seconds' => 2700, 'effort' => 'hard', 'notes' => 'Leg day'];
+
+    $this->post('/workouts', [
+        'date' => '2026-12-04', 'title' => 'Gym session', 'calories_burned' => 250, 'time' => '07:45', ...$details,
+    ])->assertRedirect('/workouts?date=2026-12-04');
+
+    $workout = WorkoutEntry::query()->sole();
+    $this->assertDatabaseHas('workout_entries', ['id' => $workout->id, ...$details]);
+    expect(SyncOutbox::query()->where('record_id', $workout->id)->sole()->payload)->toMatchArray($details);
+    $this->get('/workouts?date=2026-12-04&skip_onboarding=1')
+        ->assertInertia(fn (Assert $page) => $page->where('summary.workouts.0.workout_type', 'strength')
+            ->where('summary.workouts.0.duration_seconds', 2700)
+            ->where('summary.workouts.0.effort', 'hard')
+            ->where('summary.workouts.0.notes', 'Leg day'));
+});
+
+it('preserves omitted details on older updates and allows explicit clearing', function (): void {
+    $details = ['workout_type' => 'running', 'duration_seconds' => 125, 'effort' => 'easy', 'notes' => 'Warm up'];
+    $workout = WorkoutEntry::query()->create(['date' => '2026-12-04', 'title' => 'Run', 'calories_burned' => 20, 'logged_at' => '2026-12-04 07:45:00', 'source_type' => WorkoutEntry::SOURCE_MANUAL, ...$details]);
+    $payload = ['date' => '2026-12-04', 'title' => 'Updated run', 'calories_burned' => 25, 'time' => '07:45'];
+
+    $this->put("/workouts/{$workout->id}", $payload)->assertRedirect();
+    $this->assertDatabaseHas('workout_entries', ['id' => $workout->id, ...$details]);
+    $this->put("/workouts/{$workout->id}", [...$payload, 'workout_type' => null, 'duration_seconds' => null, 'effort' => null, 'notes' => null])->assertRedirect();
+
+    $this->assertDatabaseHas('workout_entries', ['id' => $workout->id, 'workout_type' => null, 'duration_seconds' => null, 'effort' => null, 'notes' => null]);
+});
+
+it('rejects invalid workout details without changing an existing workout', function (string $field, mixed $value): void {
+    $workout = WorkoutEntry::query()->create(['date' => '2026-12-04', 'title' => 'Run', 'calories_burned' => 20, 'logged_at' => '2026-12-04 07:45:00', 'source_type' => WorkoutEntry::SOURCE_MANUAL]);
+    $payload = ['date' => '2026-12-04', 'title' => 'Changed', 'calories_burned' => 25, 'time' => '07:45', $field => $value];
+
+    $this->post('/workouts', $payload)->assertSessionHasErrors($field);
+    $this->put("/workouts/{$workout->id}", $payload)->assertSessionHasErrors($field);
+
+    $this->assertDatabaseCount('workout_entries', 1);
+    $this->assertDatabaseHas('workout_entries', ['id' => $workout->id, 'title' => 'Run']);
+})->with([
+    'unknown type' => ['workout_type', 'climbing'],
+    'invalid type shape' => ['workout_type', ['walking']],
+    'unknown effort' => ['effort', 'extreme'],
+    'zero duration' => ['duration_seconds', 0],
+    'negative duration' => ['duration_seconds', -1],
+    'noninteger duration' => ['duration_seconds', 1.5],
+    'excessive duration' => ['duration_seconds', 604801],
+    'long notes' => ['notes', str_repeat('a', 2001)],
+]);
+
 it('creates a workout entry', function (): void {
     $this->post('/workouts', [
         'date' => '2026-05-19',

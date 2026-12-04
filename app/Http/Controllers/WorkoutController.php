@@ -7,8 +7,10 @@ use App\Models\WorkoutEntry;
 use App\Services\AnalyticsEventService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class WorkoutController extends Controller
 {
@@ -19,9 +21,14 @@ class WorkoutController extends Controller
             'title' => ['required', 'string', 'max:120'],
             'calories_burned' => ['required', 'integer', 'min:1', 'max:10000'],
             'time' => ['required', 'date_format:H:i'],
+            'workout_type' => ['nullable', 'string', Rule::in(WorkoutEntry::TYPES)],
+            'duration_seconds' => ['nullable', 'integer', 'between:1,604800'],
+            'effort' => ['nullable', 'string', Rule::in(WorkoutEntry::EFFORTS)],
+            'notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
         WorkoutEntry::query()->create([
+            ...Arr::only($validated, ['workout_type', 'duration_seconds', 'effort', 'notes']),
             'date' => $validated['date'],
             'title' => $validated['title'],
             'calories_burned' => $validated['calories_burned'],
@@ -39,12 +46,17 @@ class WorkoutController extends Controller
             'title' => ['required', 'string', 'max:120'],
             'calories_burned' => ['required', 'integer', 'min:1', 'max:10000'],
             'time' => ['required', 'date_format:H:i'],
+            'workout_type' => ['nullable', 'string', Rule::in(WorkoutEntry::TYPES)],
+            'duration_seconds' => ['nullable', 'integer', 'between:1,604800'],
+            'effort' => ['nullable', 'string', Rule::in(WorkoutEntry::EFFORTS)],
+            'notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
         DB::transaction(function () use ($validated, $workoutEntry): void {
             $this->ignoreImportedWorkout($workoutEntry);
 
             $workoutEntry->update([
+                ...Arr::only($validated, ['workout_type', 'duration_seconds', 'effort', 'notes']),
                 'date' => $validated['date'],
                 'title' => $validated['title'],
                 'calories_burned' => $validated['calories_burned'],

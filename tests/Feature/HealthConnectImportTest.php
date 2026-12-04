@@ -92,6 +92,29 @@ it('accepts payload option from native runtime', function (): void {
     unlink($resultPath);
 });
 
+it('rejects standalone calorie samples from older native workers', function (string $prefix): void {
+    $this->artisan('health-connect:import', ['payload' => healthConnectPayloadFile([
+        'records' => [
+            [
+                'external_id' => $prefix.'sample',
+                'calories_burned' => 2,
+                'started_at' => '2026-05-20T08:00:00+01:00',
+                'duration_seconds' => 20,
+            ],
+            [
+                'external_id' => 'short-exercise-session',
+                'title' => 'Health Connect workout',
+                'calories_burned' => 2,
+                'started_at' => '2026-05-20T08:01:00+01:00',
+                'duration_seconds' => 20,
+            ],
+        ],
+    ])])->assertSuccessful();
+
+    $this->assertDatabaseMissing('workout_entries', ['external_id' => $prefix.'sample']);
+    $this->assertDatabaseHas('workout_entries', ['external_id' => 'short-exercise-session', 'calories_burned' => 2]);
+})->with(['active calories' => 'active-calories:', 'total calories' => 'total-calories:']);
+
 it('does not acknowledge a failed native runtime import', function (): void {
     $resultPath = storage_path('framework/testing/health-connect-failed-'.uniqid().'.result');
 
@@ -250,7 +273,7 @@ it('creates an ignore record when deleting an imported workout', function (): vo
     ]);
 
     $this->delete("/workouts/{$workout->id}")
-        ->assertRedirect('/?date=2026-05-20');
+        ->assertRedirect('/workouts?date=2026-05-20');
 
     $this->assertDatabaseHas('health_connect_ignored_workouts', [
         'source_type' => WorkoutEntry::SOURCE_HEALTH_CONNECT,

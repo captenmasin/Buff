@@ -7,6 +7,7 @@ use App\Models\HealthConnectSyncState;
 use App\Models\WorkoutEntry;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class HealthConnectWorkoutImporter
 {
@@ -29,6 +30,10 @@ class HealthConnectWorkoutImporter
             foreach ($records as $record) {
                 $externalId = trim((string) ($record['external_id'] ?? ''));
                 $calories = (int) round((float) ($record['calories_burned'] ?? 0));
+
+                if ($sourceType === WorkoutEntry::SOURCE_HEALTH_CONNECT && Str::startsWith($externalId, ['active-calories:', 'total-calories:'])) {
+                    continue;
+                }
 
                 if ($externalId === '' || $calories < 1 || in_array($externalId, $ignoredIds, true)) {
                     continue;
