@@ -72,8 +72,9 @@ test('starts from the current presentation when an opening transition is interru
     assert.equal(properties.get('border-radius'), '4px 4px 0 0');
 });
 
-test('anchors the background scale to the bottom and rounds only its top corners', () => {
+test('scales the background only on phones, anchored to the bottom with rounded top corners', () => {
     const styles = readFileSync(new URL('../resources/css/app.css', import.meta.url), 'utf8');
+    assert.match(styles, /@media \(prefers-reduced-motion: no-preference\) and \(width < 40rem\) \{\s*html:not\(\[data-reduce-motion\]\) #app\[data-drawer-background='open'\]/);
     const frame = styles.match(/#app\[data-drawer-background\] \{([^}]+)\}/)?.[1];
     const opened = styles.match(/#app\[data-drawer-background='open'\] \{([^}]+)\}/)?.[1];
     assert.ok(frame);

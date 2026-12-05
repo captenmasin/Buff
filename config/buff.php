@@ -57,7 +57,7 @@ return [
         ],
         AppPreference::class => [
             'type' => 'app_preferences',
-            'fields' => ['weight_unit', 'height_unit', 'measurement_unit', 'meal_reminders', 'eat_back'],
+            'fields' => ['weight_unit', 'weight_display_unit', 'height_unit', 'measurement_unit', 'meal_reminders', 'reminder_options', 'eat_back'],
         ],
     ],
 ];

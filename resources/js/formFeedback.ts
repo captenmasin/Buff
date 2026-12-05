@@ -11,6 +11,7 @@ export interface FormFeedback {
 interface FeedbackState {
     model: ReturnType<typeof shallowRef<FormFeedback | undefined>>;
     summary: boolean;
+    toastOnly: boolean;
     summaryElement: HTMLElement | null;
     button: HTMLElement | null;
     armed: boolean;
@@ -103,11 +104,15 @@ function syncInlineErrors(form: HTMLFormElement, state: FeedbackState): void {
         let error = rendered ?? generated;
         if (!error) {
             error = document.createElement('span');
-            error.className = state.summary ? 'sr-only' : 'mt-1 block text-sm text-destructive';
-            if (!state.summary) error.setAttribute('role', 'alert');
+            error.className = state.summary || state.toastOnly ? 'sr-only' : 'mt-1 block text-sm text-destructive';
+            if (!state.summary && !state.toastOnly) error.setAttribute('role', 'alert');
             const wrapper = control.closest('label') ?? control.closest('[data-form-field]') ?? control;
             wrapper.insertAdjacentElement('afterend', error);
             state.generated.set(control.name, error);
+        }
+        if (state.toastOnly) {
+            error.classList.add('sr-only');
+            error.removeAttribute('role');
         }
         error.textContent = message;
         error.id ||= `form-feedback-${++errorId}`;
@@ -127,6 +132,10 @@ function syncInlineErrors(form: HTMLFormElement, state: FeedbackState): void {
         const generated = state.generated.get(field);
         const existing = [...form.querySelectorAll<HTMLElement>('.text-destructive')].find(element => element !== generated && element !== state.summaryElement && element.textContent?.trim() === message);
         if (existing) {
+            if (state.toastOnly) {
+                existing.classList.add('sr-only');
+                existing.removeAttribute('role');
+            }
             generated?.remove();
             state.generated.delete(field);
             continue;
@@ -134,8 +143,8 @@ function syncInlineErrors(form: HTMLFormElement, state: FeedbackState): void {
         let error = generated;
         if (!error) {
             error = document.createElement('span');
-            error.className = state.summary ? 'sr-only' : 'mb-3 block text-sm text-destructive';
-            if (!state.summary) error.setAttribute('role', 'alert');
+            error.className = state.summary || state.toastOnly ? 'sr-only' : 'mb-3 block text-sm text-destructive';
+            if (!state.summary && !state.toastOnly) error.setAttribute('role', 'alert');
             form.prepend(error);
             state.generated.set(field, error);
         }
@@ -177,7 +186,7 @@ function syncErrorSummary(form: HTMLFormElement, state: FeedbackState, errors: R
 export const formFeedback: ObjectDirective<HTMLFormElement, FormFeedback | undefined> = {
     mounted(form, binding) {
         const model = shallowRef(binding.value);
-        const state: FeedbackState = {model, summary: Boolean(binding.modifiers?.summary || form.closest('[data-app-sheet]')), summaryElement: null, button: null, armed: false, reported: false, attempting: false, attemptTimer: null, toastId: null, nativeErrors: {}, generated: new Map(), stop: () => {}};
+        const state: FeedbackState = {model, summary: Boolean(binding.modifiers?.summary || form.closest('[data-app-sheet]')), toastOnly: Boolean(binding.modifiers?.toast), summaryElement: null, button: null, armed: false, reported: false, attempting: false, attemptTimer: null, toastId: null, nativeErrors: {}, generated: new Map(), stop: () => {}};
         forms.set(form, state);
         const sync = () => {
             if (!form.isConnected) return;

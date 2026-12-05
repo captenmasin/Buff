@@ -18,7 +18,7 @@ const props = defineProps<{
     error: string | null;
 }>();
 
-const approvalForm = useForm({ token: props.token ?? '' });
+const approvalForm = useForm({ token: props.token ?? '', access_mode: 'read_only' });
 const denialForm = useForm({ token: props.token ?? '', decision: 'denied' as const });
 
 function formatExpiry(timestamp: string): string {
@@ -87,9 +87,18 @@ function deny() {
                         <div class="grid gap-2">
                             <h1 id="approval-title" class="text-2xl font-bold tracking-tight">Connect {{ approval.clientName }}?</h1>
                             <p class="text-sm leading-6 text-muted-foreground">
-                                This assistant will be able to read and update your Buff nutrition, workouts, goals, body profile, and progress data.
+                                Choose whether this assistant can only read your Buff data or also make changes.
                             </p>
                         </div>
+
+                        <fieldset class="grid gap-3" :disabled="approvalForm.processing || denialForm.processing">
+                            <legend class="mb-3 text-sm font-medium">Access</legend>
+                            <label v-for="mode in [{value: 'read_only', label: 'Read only'}, {value: 'read_write', label: 'Read and make changes'}]" :key="mode.value" class="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl p-3" :class="approvalForm.access_mode === mode.value ? 'bg-primary/15' : 'bg-muted'">
+                                <input v-model="approvalForm.access_mode" type="radio" name="access_mode" :value="mode.value" class="accent-primary" />
+                                <span class="text-sm font-medium">{{ mode.label }}</span>
+                            </label>
+                            <p v-if="approvalForm.errors.access_mode" class="text-sm text-destructive" role="alert">{{ approvalForm.errors.access_mode }}</p>
+                        </fieldset>
 
                         <dl class="grid gap-3 rounded-xl bg-muted p-4 text-sm">
                             <div class="grid gap-1">

@@ -3,11 +3,13 @@ import StonesPoundsInput from '../Components/StonesPoundsInput.vue';
 import { Head, useForm, usePage } from '@inertiajs/vue3';
 import axios from 'axios';
 import { computed, onMounted, ref, watch } from 'vue';
-import Card from '../Components/Card.vue';
 import DailyTargetsEditor from '../Components/DailyTargetsEditor.vue';
-import SetupFlow from '../Components/SetupFlow.vue';
-import Button from '../Components/ui/button/Button.vue';
-import Input from '../Components/ui/input/Input.vue';
+import OnboardingPlanSummary from '../Components/OnboardingPlanSummary.vue';
+import OnboardingDisclosure from '../Components/OnboardingDisclosure.vue';
+import OnboardingFlow from '../Components/OnboardingFlow.vue';
+import OnboardingNumberInput from '../Components/OnboardingNumberInput.vue';
+import OnboardingRuler from '../Components/OnboardingRuler.vue';
+import { PhArmchair, PhArrowsHorizontal, PhBarbell, PhBicycle, PhCalendarBlank, PhCheck, PhPersonSimple, PhPersonSimpleRun, PhPersonSimpleWalk, PhPercent, PhRuler, PhScales, PhSlidersHorizontal, PhTarget, PhTimer, PhTrendDown, PhTrendUp } from '@phosphor-icons/vue';
 import { activityLevelOptions, sexOptions, type ActivityLevel, type Sex } from '../bodyProfile';
 import {
     feetAndInchesFromInches,
@@ -15,7 +17,6 @@ import {
     heightToCm,
     inchesFromFeetAndInches,
     formatWeight,
-    weightUnitLabel,
     weightFromKg,
     weightToKg,
     type HeightUnit,
@@ -25,7 +26,7 @@ import {
 defineOptions({ layout: null });
 
 type Goal = 'lose' | 'maintain' | 'gain';
-type SetupStep = 'age' | 'sex' | 'height' | 'current_weight' | 'activity' | 'goal' | 'target_weight' | 'pace' | 'body_fat' | 'plan';
+type SetupStep = 'units' | 'age' | 'sex' | 'height' | 'current_weight' | 'activity' | 'goal' | 'target_weight' | 'pace' | 'body_fat' | 'plan';
 type NumericInput = number | string;
 
 interface OnboardingData {
@@ -35,7 +36,7 @@ interface OnboardingData {
     fat_g: number;
     height_cm: NumericInput;
     age: NumericInput;
-    sex: Sex | '';
+    sex: Sex | '' | null;
     activity_level: ActivityLevel | '';
     current_weight_kg: NumericInput;
     target_weight_kg: NumericInput;
@@ -49,6 +50,7 @@ interface OnboardingData {
 interface SavedDraft {
     data: Partial<OnboardingData>;
     step: SetupStep;
+    unitsConfirmed?: boolean;
     customizingPlan?: boolean;
     plan?: PlanResponse | null;
 }
@@ -84,7 +86,7 @@ const props = defineProps<{
 }>();
 
 const page = usePage<{ buff?: { account?: { id?: string } | null } }>();
-const allSteps: SetupStep[] = ['age', 'sex', 'height', 'current_weight', 'activity', 'goal', 'target_weight', 'pace', 'body_fat', 'plan'];
+const allSteps: SetupStep[] = ['units', 'age', 'sex', 'height', 'current_weight', 'activity', 'goal', 'target_weight', 'pace', 'body_fat', 'plan'];
 const draftKey = `buff:onboarding-draft:${page.props.buff?.account?.id ?? 'local'}`;
 
 function readDraft(): SavedDraft | null {
@@ -120,7 +122,8 @@ const form = useForm<OnboardingData>({
     weekly_goal_kg: '',
     ...savedDraft?.data,
 });
-const currentStep = ref<SetupStep>(savedDraft?.step ?? 'age');
+const unitsConfirmed = ref(savedDraft?.unitsConfirmed ?? false);
+const currentStep = ref<SetupStep>(unitsConfirmed.value ? (savedDraft?.step ?? 'units') : 'units');
 const targetsValid = ref(true);
 const customizingPlan = ref(savedDraft?.customizingPlan ?? false);
 const plan = ref<PlanResponse | null>(savedDraft?.plan ?? null);
@@ -136,7 +139,7 @@ let syncingDisplayUnits = false;
 
 const isTeen = computed(() => form.age !== '' && Number(form.age) >= 13 && Number(form.age) <= 18);
 const activeSteps = computed<SetupStep[]>(() => {
-    const steps: SetupStep[] = ['age', 'sex', 'height', 'current_weight', 'activity', 'goal'];
+    const steps: SetupStep[] = ['units', 'age', 'sex', 'height', 'current_weight', 'activity', 'goal'];
 
     if (!isTeen.value && (form.goal === 'lose' || form.goal === 'gain')) {
         steps.push('target_weight', 'pace');
@@ -145,15 +148,7 @@ const activeSteps = computed<SetupStep[]>(() => {
     return [...steps, 'body_fat', 'plan'];
 });
 const currentStepIndex = computed(() => Math.max(0, activeSteps.value.indexOf(currentStep.value)));
-const progress = computed(() => ((4 + currentStepIndex.value + 1) / (4 + activeSteps.value.length)) * 100);
-const phase = computed(() => {
-    if (['age', 'sex', 'height', 'current_weight', 'activity'].includes(currentStep.value)) {
-        return 'About you';
-    }
-
-    return currentStep.value === 'plan' ? 'Your plan' : 'Your goal';
-});
-const nextLabel = computed(() => currentStep.value === 'plan' ? 'Start Buff' : 'Next');
+const nextLabel = computed(() => currentStep.value === 'plan' ? (customizingPlan.value ? 'Review targets' : 'Start Buff') : 'Continue');
 const currentWeightMinimum = computed(() => weightFromKg(20, form.weight_unit) ?? 20);
 const targetWeightMinimum = computed(() => weightFromKg(20, form.weight_unit) ?? 20);
 const weightMaximum = computed(() => weightFromKg(1000, form.weight_unit) ?? 1000);
@@ -167,6 +162,13 @@ const targetWeightIsWithinBounds = computed(() => {
 
     return form.target_weight_kg !== '' && Number.isFinite(weight) && weight >= 20 && weight <= 1000;
 });
+const weightRulerValue = computed<NumericInput>({
+    get: () => currentStep.value === 'current_weight' ? currentWeightDisplay.value : targetWeightDisplay.value,
+    set: value => {
+        if (currentStep.value === 'current_weight') currentWeightDisplay.value = value;
+        else targetWeightDisplay.value = value;
+    },
+});
 const selectedTargetIsValid = computed(() => {
     if (!targetWeightIsWithinBounds.value || !currentWeightIsValid.value) {
         return false;
@@ -178,7 +180,7 @@ const selectedTargetIsValid = computed(() => {
 });
 const nextDisabled = computed(() => {
     if (currentStep.value === 'age') {
-        return form.age !== '' && (Number(form.age) < 13 || Number(form.age) > 120);
+        return form.age !== '' && (!Number.isInteger(Number(form.age)) || Number(form.age) < 13 || Number(form.age) > 120);
     }
 
     if (currentStep.value === 'height') {
@@ -230,12 +232,6 @@ const paceOptions = computed(() => {
     }));
 });
 
-function optionClasses(selected: boolean): string {
-    return selected
-        ? 'border-brand-violet bg-brand-violet/10'
-        : 'border-border bg-card hover:bg-muted';
-}
-
 function setHeightUnit(unit: HeightUnit): void {
     syncingDisplayUnits = true;
     form.height_unit = unit;
@@ -252,6 +248,9 @@ function setHeightUnit(unit: HeightUnit): void {
 
 function setWeightUnit(unit: WeightUnit): void {
     syncingDisplayUnits = true;
+    if (form.weight_unit !== unit) {
+        form.weekly_goal_kg = '';
+    }
     form.weight_unit = unit;
     currentWeightDisplay.value = form.current_weight_kg === '' ? '' : (weightFromKg(Number(form.current_weight_kg), unit) ?? '');
     targetWeightDisplay.value = form.target_weight_kg === '' ? '' : (weightFromKg(Number(form.target_weight_kg), unit) ?? '');
@@ -316,6 +315,10 @@ async function nextStep(): Promise<void> {
     form.clearErrors();
 
     if (currentStep.value === 'plan') {
+        if (customizingPlan.value) {
+            customizingPlan.value = false;
+            return;
+        }
         form.post('/onboarding', {
             onSuccess: () => {
                 window.localStorage.removeItem(draftKey);
@@ -331,6 +334,8 @@ async function nextStep(): Promise<void> {
                     currentStep.value = errors.age ? 'age' : errors.sex ? 'sex' : errors.height_cm ? 'height' : 'activity';
                 } else if (errors.target_weight_kg) {
                     currentStep.value = 'target_weight';
+                } else if (errors.weight_unit || errors.height_unit) {
+                    currentStep.value = 'units';
                 } else if (errors.target_body_fat_percent) {
                     currentStep.value = 'body_fat';
                 }
@@ -338,6 +343,10 @@ async function nextStep(): Promise<void> {
         });
 
         return;
+    }
+
+    if (currentStep.value === 'units') {
+        unitsConfirmed.value = true;
     }
 
     const next = activeSteps.value[currentStepIndex.value + 1];
@@ -352,6 +361,10 @@ async function nextStep(): Promise<void> {
 }
 
 function previousStep(): void {
+    if (currentStep.value === 'plan' && customizingPlan.value) {
+        customizingPlan.value = false;
+        return;
+    }
     if (currentStepIndex.value > 0) {
         currentStep.value = activeSteps.value[currentStepIndex.value - 1];
     }
@@ -395,15 +408,85 @@ watch(activeSteps, (steps) => {
         currentStep.value = 'goal';
     }
 });
-watch([() => form.data(), currentStep, customizingPlan, plan], ([data, step]) => {
+watch([() => form.data(), currentStep, customizingPlan, plan, unitsConfirmed], ([data, step]) => {
     if (typeof window !== 'undefined') {
         try {
-            window.localStorage.setItem(draftKey, JSON.stringify({ data, step, customizingPlan: customizingPlan.value, plan: plan.value }));
+            window.localStorage.setItem(draftKey, JSON.stringify({ data, step, unitsConfirmed: unitsConfirmed.value, customizingPlan: customizingPlan.value, plan: plan.value }));
         } catch {
             // The flow still works without resumable local state.
         }
     }
 }, { deep: true });
+
+const canSkip = computed(() => ['age', 'sex', 'height', 'activity', 'body_fat'].includes(currentStep.value));
+const stepFields: Partial<Record<SetupStep, keyof OnboardingData>> = {
+    age: 'age', sex: 'sex', height: 'height_cm', current_weight: 'current_weight_kg',
+    activity: 'activity_level', goal: 'goal', target_weight: 'target_weight_kg', pace: 'weekly_goal_kg', body_fat: 'target_body_fat_percent',
+};
+const unansweredOptional = computed(() => canSkip.value && form[stepFields[currentStep.value]!] === '');
+const stepError = computed(() => {
+    const field = stepFields[currentStep.value];
+    return field ? form.errors[field] : '';
+});
+const stepDetails = computed(() => ({
+    units: { title: 'Which units do you prefer?', note: 'We’ll use these for your measurements and progress.', icon: PhSlidersHorizontal },
+    age: { title: 'How old are you?', note: 'Your age helps estimate your daily energy needs.', icon: PhCalendarBlank },
+    sex: { title: 'Which sex should we use?', note: 'This changes the energy equation used for your estimate.', icon: PhPersonSimple },
+    height: { title: 'How tall are you?', note: 'Height helps make your energy estimate more accurate.', icon: PhRuler },
+    current_weight: { title: 'What’s your current weight?', note: 'This is the starting point for your progress.', icon: PhScales },
+    activity: { title: 'What does your week look like?', note: 'Include exercise, work, and time on your feet.', icon: PhPersonSimpleRun },
+    goal: { title: 'What would you like to do?', note: isTeen.value ? 'Buff keeps your recommendation at maintenance while you’re still growing.' : 'Choose the direction for your starting plan.', icon: PhTarget },
+    target_weight: { title: 'What’s your target weight?', note: `Choose a weight ${form.goal === 'lose' ? 'below' : 'above'} your current ${formatWeight(currentWeightDisplay.value, form.weight_unit)}.`, icon: PhTarget },
+    pace: { title: 'What pace suits you?', note: 'The calorie adjustment is capped at 20% of maintenance.', icon: PhTimer },
+    body_fat: { title: 'Have a body-fat target?', note: 'Optional. This won’t change your calorie estimate.', icon: PhPercent },
+    plan: { title: 'Your daily targets', note: '', icon: PhCheck },
+}[currentStep.value]));
+const activityIcons = {
+    sedentary: PhArmchair,
+    light: PhPersonSimpleWalk,
+    moderate: PhBicycle,
+    active: PhPersonSimpleRun,
+    very_active: PhBarbell,
+};
+const choiceOptions = computed(() => {
+    if (currentStep.value === 'sex') return [
+        ...sexOptions.map(option => ({ value: option.value, title: option.label, note: '', icon: null })),
+        { value: 'not_specified', title: 'Prefer not to say', note: '', icon: null },
+    ];
+    if (currentStep.value === 'activity') return activityLevelOptions.map(option => ({ value: option.value, title: option.label, note: option.description, icon: activityIcons[option.value] }));
+    if (currentStep.value === 'pace') return paceOptions.value.map(option => ({ value: option.value, title: option.title, note: option.label, icon: null }));
+    return [
+        { value: 'lose', title: 'Lose weight', note: 'Work toward a lower weight', icon: PhTrendDown },
+        { value: 'maintain', title: 'Maintain weight', note: 'Keep your weight steady', icon: PhArrowsHorizontal },
+        { value: 'gain', title: 'Gain weight', note: 'Work toward a higher weight', icon: PhTrendUp },
+    ];
+});
+const selectedChoice = computed(() => {
+    if (currentStep.value === 'sex') return form.sex === null ? 'not_specified' : form.sex;
+    if (currentStep.value === 'activity') return form.activity_level;
+    if (currentStep.value === 'pace') return form.weekly_goal_kg === '' ? '' : Number(form.weekly_goal_kg);
+    return form.goal;
+});
+function selectChoice(value: string | number): void {
+    form.clearErrors();
+    if (currentStep.value === 'sex') form.sex = value === 'not_specified' ? null : value as Sex;
+    else if (currentStep.value === 'activity') form.activity_level = value as ActivityLevel;
+    else if (currentStep.value === 'pace') form.weekly_goal_kg = value;
+    else selectGoal(value as Goal);
+}
+function skipStep(): void {
+    if (!canSkip.value) return;
+    const field = stepFields[currentStep.value]!;
+    if (field === 'height_cm') {
+        heightDisplay.value = '';
+        heightFeet.value = '';
+        heightInches.value = '';
+    }
+    Object.assign(form, { [field]: '' });
+    form.clearErrors();
+    void nextStep();
+}
+watch(() => form.data(), () => form.clearErrors(), { deep: true });
 
 onMounted(() => {
     window.localStorage.removeItem('buff:registration-name');
@@ -417,166 +500,65 @@ onMounted(() => {
 <template>
     <div>
         <Head title="Set up Buff" />
-        <SetupFlow
-            :phase="phase"
-            :progress="progress"
+        <OnboardingFlow
+            :step="currentStep"
+            :step-index="currentStepIndex"
+            :step-count="activeSteps.length"
             :next-label="nextLabel"
-            :next-disabled="form.processing || planLoading"
+            :next-disabled="form.processing || planLoading || unansweredOptional"
             :form-feedback="form"
-            :processing="form.processing"
-            :back-disabled="currentStepIndex === 0"
+            :processing="form.processing || planLoading"
+            :can-skip="canSkip"
             @back="previousStep"
             @next="nextStep"
+            @skip="skipStep"
         >
-            <Transition
-                mode="out-in"
-                enter-active-class="transition duration-200 ease-out motion-reduce:transition-none"
-                enter-from-class="translate-x-3 opacity-0"
-                enter-to-class="translate-x-0 opacity-100"
-                leave-active-class="transition duration-150 ease-in motion-reduce:transition-none"
-                leave-from-class="translate-x-0 opacity-100"
-                leave-to-class="-translate-x-3 opacity-0"
-            >
-                <div :key="currentStep" class="space-y-8">
-                    <template v-if="currentStep === 'age'">
-                        <header>
-                            <h1 class="page-title">How old are you?</h1>
-                            <p class="mt-2 text-lg font-medium text-muted-foreground">This helps estimate your daily energy needs. You can leave it blank.</p>
-                        </header>
-                        <label class="block">
-                            <span class="field-label">Age</span>
-                            <Input v-model="form.age" type="number" inputmode="numeric" min="13" max="120" autofocus class="mt-2 h-16 rounded-xl px-4 text-lg" :aria-invalid="Boolean(form.errors.age)" @keyup.enter="nextStep" name="age" />
-                            <span v-if="form.errors.age" class="mt-2 block text-sm text-destructive">{{ form.errors.age }}</span>
-                        </label>
-                    </template>
-
-                    <template v-else-if="currentStep === 'sex'">
-                        <header>
-                            <h1 class="page-title">Which sex should Buff use for your estimate?</h1>
-                            <p class="mt-2 text-lg font-medium text-muted-foreground">This changes the energy equation. You can leave it unanswered.</p>
-                        </header>
-                        <div class="grid gap-3" role="radiogroup" aria-label="Sex used for energy estimate">
-                            <button v-for="option in sexOptions" :key="option.value" type="button" role="radio" class="min-h-16 rounded-xl border px-4 text-left text-lg font-semibold transition-colors" :class="optionClasses(form.sex === option.value)" :aria-checked="form.sex === option.value" @click="form.sex = option.value">
-                                {{ option.label }}
-                            </button>
-                        </div>
-                    </template>
-
-                    <template v-else-if="currentStep === 'height'">
-                        <header>
-                            <h1 class="page-title">How tall are you?</h1>
-                            <p class="mt-2 text-lg font-medium text-muted-foreground">This is optional, but it improves your estimate.</p>
-                        </header>
-                        <div class="grid grid-cols-2 gap-2 rounded-2xl bg-muted p-1" role="radiogroup" aria-label="Height unit">
-                            <button type="button" role="radio" class="h-11 rounded-xl font-medium" :class="form.height_unit === 'cm' ? 'bg-card shadow-sm' : 'text-muted-foreground'" :aria-checked="form.height_unit === 'cm'" @click="setHeightUnit('cm')">Centimetres</button>
-                            <button type="button" role="radio" class="h-11 rounded-xl font-medium" :class="form.height_unit === 'in' ? 'bg-card shadow-sm' : 'text-muted-foreground'" :aria-checked="form.height_unit === 'in'" @click="setHeightUnit('in')">Feet & inches</button>
-                        </div>
-                        <div v-if="form.height_unit === 'in'" class="grid grid-cols-2 gap-3">
-                            <label>
-                                <span class="field-label">Feet</span>
-                                <Input v-model="heightFeet" type="number" inputmode="numeric" min="1" max="8" autofocus class="mt-2 h-16 rounded-xl px-4 text-lg" name="height_cm" />
-                            </label>
-                            <label>
-                                <span class="field-label">Inches</span>
-                                <Input v-model="heightInches" type="number" inputmode="decimal" min="0" max="11.9" step="0.1" class="mt-2 h-16 rounded-xl px-4 text-lg" @keyup.enter="nextStep" name="height_cm" />
+            <div v-if="currentStep !== 'plan'" class="question-symbol"><component :is="stepDetails.icon" weight="regular" :size="26" /></div>
+            <header>
+                <h1 tabindex="-1" class="question-title" :class="{ 'plan-title': currentStep === 'plan' }">{{ currentStep === 'plan' && customizingPlan ? 'Customize targets' : stepDetails.title }}</h1>
+                <p v-if="currentStep !== 'plan'" id="onboarding-help" class="question-note">{{ stepDetails.note }}</p>
+            </header>
+            <div class="answer-area" :class="{ 'plan-answer': currentStep === 'plan' }">
+                <div v-if="currentStep === 'units'" class="space-y-6">
+                    <fieldset>
+                        <legend class="mb-3 text-sm font-medium">Weight</legend>
+                        <div class="grid grid-cols-3 gap-2">
+                            <label v-for="unit in ([{ value: 'kg', symbol: 'kg', label: 'Kilograms' }, { value: 'lb', symbol: 'lb', label: 'Pounds' }, { value: 'st_lb', symbol: 'st / lb', label: 'Stones & pounds' }] as const)" :key="unit.value" class="unit-choice" :class="{ selected: form.weight_unit === unit.value }">
+                                <input type="radio" name="weight_unit" :value="unit.value" :checked="form.weight_unit === unit.value" class="sr-only" @change="setWeightUnit(unit.value)" />
+                                <strong>{{ unit.symbol }}</strong><span>{{ unit.label }}</span><PhCheck v-if="form.weight_unit === unit.value" weight="bold" :size="16" class="unit-check" aria-hidden="true" />
                             </label>
                         </div>
-                        <label v-else class="block">
-                            <span class="field-label">Height in centimetres</span>
-                            <Input v-model="heightDisplay" type="number" inputmode="decimal" min="50" max="260" step="0.1" autofocus class="mt-2 h-16 rounded-xl px-4 text-lg" :aria-invalid="Boolean(form.errors.height_cm)" @keyup.enter="nextStep" name="height_cm" />
-                        </label>
-                        <span v-if="form.errors.height_cm" class="block text-sm text-destructive">{{ form.errors.height_cm }}</span>
-                    </template>
-
-                    <template v-else-if="currentStep === 'current_weight'">
-                        <header>
-                            <h1 class="page-title">What’s your current weight?</h1>
-                            <p class="mt-2 text-lg font-medium text-muted-foreground">Buff uses this as the starting point for progress.</p>
-                        </header>
-                        <div class="grid grid-cols-3 gap-2 rounded-2xl bg-muted p-1" role="radiogroup" aria-label="Weight unit">
-                            <button type="button" role="radio" class="h-11 rounded-xl font-medium" :class="form.weight_unit === 'kg' ? 'bg-card shadow-sm' : 'text-muted-foreground'" :aria-checked="form.weight_unit === 'kg'" @click="setWeightUnit('kg')">Kilograms</button>
-                            <button type="button" role="radio" class="h-11 rounded-xl font-medium" :class="form.weight_unit === 'lb' ? 'bg-card shadow-sm' : 'text-muted-foreground'" :aria-checked="form.weight_unit === 'lb'" @click="setWeightUnit('lb')">Pounds</button>
-                            <button type="button" role="radio" class="h-11 rounded-xl font-medium" :class="form.weight_unit === 'st_lb' ? 'bg-card shadow-sm' : 'text-muted-foreground'" :aria-checked="form.weight_unit === 'st_lb'" @click="setWeightUnit('st_lb')">st / lb</button>
+                        <p v-if="form.errors.weight_unit" class="sr-only">{{ form.errors.weight_unit }}</p>
+                    </fieldset>
+                    <fieldset>
+                        <legend class="mb-3 text-sm font-medium">Height & measurements</legend>
+                        <div class="grid grid-cols-2 gap-2">
+                            <label v-for="unit in ([{ value: 'cm', symbol: 'cm', label: 'Centimetres' }, { value: 'in', symbol: 'ft / in', label: 'Feet & inches' }] as const)" :key="unit.value" class="unit-choice" :class="{ selected: form.height_unit === unit.value }">
+                                <input type="radio" name="height_unit" :value="unit.value" :checked="form.height_unit === unit.value" class="sr-only" @change="setHeightUnit(unit.value)" />
+                                <strong>{{ unit.symbol }}</strong><span>{{ unit.label }}</span><PhCheck v-if="form.height_unit === unit.value" weight="bold" :size="16" class="unit-check" aria-hidden="true" />
+                            </label>
                         </div>
-                        <div class="block">
-                            <label for="current-weight" class="field-label">Current weight ({{ weightUnitLabel(form.weight_unit) }})</label>
-                            <StonesPoundsInput v-if="form.weight_unit === 'st_lb'" id="current-weight" v-model="currentWeightDisplay" name="current_weight_kg" label="Current weight" :max="weightMaximum" :invalid="Boolean(form.errors.current_weight_kg)" class="mt-2" @keyup.enter="nextStep" />
-                            <Input v-else id="current-weight" v-model="currentWeightDisplay" type="number" inputmode="decimal" :min="currentWeightMinimum" :max="weightMaximum" step="0.1" autofocus class="mt-2 h-16 rounded-xl px-4 text-lg" :aria-invalid="Boolean(form.errors.current_weight_kg) || (currentWeightDisplay !== '' && !currentWeightIsValid)" @keyup.enter="nextStep" name="current_weight_kg" />
-                            <span v-if="currentWeightDisplay !== '' && !currentWeightIsValid" class="mt-2 block text-sm text-destructive">Current weight must be between {{ formatWeight(currentWeightMinimum, form.weight_unit) }} and {{ formatWeight(weightMaximum, form.weight_unit) }}.</span>
-                            <span v-if="form.errors.current_weight_kg" class="mt-2 block text-sm text-destructive">{{ form.errors.current_weight_kg }}</span>
-                        </div>
-                    </template>
-
-                    <template v-else-if="currentStep === 'activity'">
-                        <header>
-                            <h1 class="page-title">How active is a typical week?</h1>
-                            <p class="mt-2 text-lg font-medium text-muted-foreground">Choose the closest match, or leave it unanswered.</p>
-                        </header>
-                        <div class="grid gap-3" role="radiogroup" aria-label="Typical activity">
-                            <button v-for="option in activityLevelOptions" :key="option.value" type="button" role="radio" class="rounded-xl border px-4 py-3 text-left transition-colors" :class="optionClasses(form.activity_level === option.value)" :aria-checked="form.activity_level === option.value" @click="form.activity_level = option.value">
-                                <span class="block font-semibold">{{ option.label }}</span>
-                                <span class="mt-0.5 block text-sm text-muted-foreground">{{ option.description }}</span>
-                            </button>
-                        </div>
-                    </template>
-
-                    <template v-else-if="currentStep === 'goal'">
-                        <header>
-                            <h1 class="page-title">What would you like to do?</h1>
-                            <p class="mt-2 text-lg font-medium text-muted-foreground">{{ isTeen ? 'Buff will keep your recommendation at maintenance while you’re still growing.' : 'This sets the direction of your starting plan.' }}</p>
-                        </header>
-                        <div class="grid gap-3" role="radiogroup" aria-label="Weight goal">
-                            <button type="button" role="radio" class="min-h-16 rounded-xl border px-4 text-left text-lg font-semibold transition-colors" :class="optionClasses(form.goal === 'lose')" :aria-checked="form.goal === 'lose'" @click="selectGoal('lose')">Lose weight</button>
-                            <button type="button" role="radio" class="min-h-16 rounded-xl border px-4 text-left text-lg font-semibold transition-colors" :class="optionClasses(form.goal === 'maintain')" :aria-checked="form.goal === 'maintain'" @click="selectGoal('maintain')">Maintain weight</button>
-                            <button type="button" role="radio" class="min-h-16 rounded-xl border px-4 text-left text-lg font-semibold transition-colors" :class="optionClasses(form.goal === 'gain')" :aria-checked="form.goal === 'gain'" @click="selectGoal('gain')">Gain weight</button>
-                        </div>
-                    </template>
-
-                    <template v-else-if="currentStep === 'target_weight'">
-                        <header>
-                            <h1 class="page-title">What’s your target weight?</h1>
-                            <p class="mt-2 text-lg font-medium text-muted-foreground">Choose a {{ form.goal === 'lose' ? 'lower' : 'higher' }} weight than your current {{ formatWeight(currentWeightDisplay, form.weight_unit) }}.</p>
-                        </header>
-                        <div class="block">
-                            <label for="target-weight" class="field-label">Target weight ({{ weightUnitLabel(form.weight_unit) }})</label>
-                            <StonesPoundsInput v-if="form.weight_unit === 'st_lb'" id="target-weight" v-model="targetWeightDisplay" name="target_weight_kg" label="Target weight" :max="weightMaximum" :invalid="Boolean(form.errors.target_weight_kg)" class="mt-2" @keyup.enter="nextStep" />
-                            <Input v-else id="target-weight" v-model="targetWeightDisplay" type="number" inputmode="decimal" :min="targetWeightMinimum" :max="weightMaximum" step="0.1" autofocus class="mt-2 h-16 rounded-xl px-4 text-lg" :aria-invalid="Boolean(form.errors.target_weight_kg) || (targetWeightDisplay !== '' && !selectedTargetIsValid)" @keyup.enter="nextStep" name="target_weight_kg" />
-                            <span v-if="targetWeightDisplay !== '' && !targetWeightIsWithinBounds" class="mt-2 block text-sm text-destructive">Target weight must be between {{ formatWeight(targetWeightMinimum, form.weight_unit) }} and {{ formatWeight(weightMaximum, form.weight_unit) }}.</span>
-                            <span v-else-if="targetWeightDisplay !== '' && !selectedTargetIsValid" class="mt-2 block text-sm text-destructive">Target weight must be {{ form.goal === 'lose' ? 'below' : 'above' }} your current weight.</span>
-                            <span v-if="form.errors.target_weight_kg" class="mt-2 block text-sm text-destructive">{{ form.errors.target_weight_kg }}</span>
-                        </div>
-                    </template>
-
-                    <template v-else-if="currentStep === 'pace'">
-                        <header>
-                            <h1 class="page-title">How quickly would you like to move?</h1>
-                            <p class="mt-2 text-lg font-medium text-muted-foreground">Buff caps the calorie adjustment at 20% of estimated maintenance.</p>
-                        </header>
-                        <div class="grid gap-3" role="radiogroup" aria-label="Weekly goal pace">
-                            <button v-for="option in paceOptions" :key="option.value" type="button" role="radio" class="rounded-xl border px-4 py-3 text-left transition-colors" :class="optionClasses(Number(form.weekly_goal_kg) === option.value)" :aria-checked="Number(form.weekly_goal_kg) === option.value" @click="form.weekly_goal_kg = option.value">
-                                <span class="block font-semibold">{{ option.title }}</span>
-                                <span class="mt-0.5 block text-sm text-muted-foreground">{{ option.label }}</span>
-                            </button>
-                        </div>
-                    </template>
-
-                    <template v-else-if="currentStep === 'body_fat'">
-                        <header>
-                            <h1 class="page-title">Do you have a body-fat target?</h1>
-                            <p class="mt-2 text-lg font-medium text-muted-foreground">This is optional and does not change the calorie estimate.</p>
-                        </header>
-                        <label class="block">
-                            <span class="field-label">Target body fat %</span>
-                            <Input v-model="form.target_body_fat_percent" type="number" inputmode="decimal" min="1" max="80" step="0.1" autofocus class="mt-2 h-16 rounded-xl px-4 text-lg" :aria-invalid="Boolean(form.errors.target_body_fat_percent)" @keyup.enter="nextStep" name="target_body_fat_percent" />
-                            <span v-if="form.errors.target_body_fat_percent" class="mt-2 block text-sm text-destructive">{{ form.errors.target_body_fat_percent }}</span>
-                        </label>
-                    </template>
-
-                    <template v-else>
-                        <header>
-                            <h1 class="page-title">{{ plan?.personalized ? 'Here’s your starting plan' : 'Start with a simple plan' }}</h1>
-                            <p class="mt-2 text-lg font-medium text-muted-foreground">You can change this at any time in Goals.</p>
-                        </header>
+                        <p v-if="form.errors.height_unit" class="sr-only">{{ form.errors.height_unit }}</p>
+                    </fieldset>
+                </div>
+                <OnboardingNumberInput v-else-if="currentStep === 'age'" id="age" v-model="form.age" label="Age" unit="years" :min="13" :max="120" :starting-value="28" :invalid="Boolean(stepError)" described-by="onboarding-help onboarding-error" />
+                <template v-else-if="currentStep === 'height'">
+                    <div v-if="form.height_unit === 'in'" class="grid grid-cols-2 gap-4">
+                        <OnboardingNumberInput id="height-feet" v-model="heightFeet" label="Height in feet" unit="ft" :min="1" :max="8" :starting-value="5" compact :invalid="Boolean(stepError)" described-by="onboarding-help onboarding-error" />
+                        <OnboardingNumberInput id="height-inches" v-model="heightInches" label="Height in inches" unit="in" :min="0" :max="11.9" :step="0.1" :starting-value="9" compact :invalid="Boolean(stepError)" described-by="onboarding-help onboarding-error" />
+                    </div>
+                    <OnboardingNumberInput v-else id="height_cm" v-model="heightDisplay" label="Height in centimetres" unit="cm" :min="50" :max="260" :step="0.1" :starting-value="175" :invalid="Boolean(stepError)" described-by="onboarding-help onboarding-error" />
+                </template>
+                <template v-else-if="currentStep === 'current_weight'">
+                    <StonesPoundsInput v-if="form.weight_unit === 'st_lb'" id="current-weight" v-model="currentWeightDisplay" name="current_weight_kg" label="Current weight" :max="weightMaximum" :starting-value="weightFromKg(75, form.weight_unit)" :invalid="Boolean(stepError)" described-by="onboarding-help onboarding-error" class="stones-input" />
+                    <OnboardingNumberInput v-else id="current_weight_kg" v-model="currentWeightDisplay" label="Current weight" :unit="form.weight_unit" :min="currentWeightMinimum" :max="weightMaximum" :step="0.1" :starting-value="weightFromKg(75, form.weight_unit) ?? 75" :invalid="Boolean(stepError)" described-by="onboarding-help onboarding-error" />
+                </template>
+                <template v-else-if="currentStep === 'target_weight'">
+                    <StonesPoundsInput v-if="form.weight_unit === 'st_lb'" id="target-weight" v-model="targetWeightDisplay" name="target_weight_kg" label="Target weight" :max="weightMaximum" :invalid="Boolean(stepError)" described-by="onboarding-help onboarding-error" class="stones-input" />
+                    <OnboardingNumberInput v-else id="target_weight_kg" v-model="targetWeightDisplay" label="Target weight" :unit="form.weight_unit" :min="targetWeightMinimum" :max="weightMaximum" :step="0.1" :starting-value="weightFromKg(Number(form.current_weight_kg) + (form.goal === 'lose' ? -5 : 5), form.weight_unit) ?? 70" :invalid="Boolean(stepError)" described-by="onboarding-help onboarding-error" />
+                </template>
+                <OnboardingNumberInput v-else-if="currentStep === 'body_fat'" id="target_body_fat_percent" v-model="form.target_body_fat_percent" label="Target body fat" unit="%" :min="1" :max="80" :step="0.1" :starting-value="20" :invalid="Boolean(stepError)" described-by="onboarding-help onboarding-error" />
+                <template v-else-if="currentStep === 'plan'">
                         <Transition
                             mode="out-in"
                             enter-active-class="transition-[opacity,transform] duration-200 ease-out motion-reduce:duration-150 motion-reduce:transition-opacity"
@@ -590,27 +572,62 @@ onMounted(() => {
                                 <div class="h-32 rounded-xl bg-muted" />
                                 <div class="h-20 rounded-xl bg-muted" />
                             </div>
-                            <div v-else-if="customizingPlan" key="customizing" data-motion-transform>
+                            <div v-else-if="customizingPlan" key="customizing" data-motion-transform class="pt-6">
                                 <DailyTargetsEditor v-model:calories="form.calories" v-model:protein_g="form.protein_g" v-model:carbs_g="form.carbs_g" v-model:fat_g="form.fat_g" :errors="form.errors" @valid="targetsValid = $event" />
                             </div>
-                            <div v-else key="summary" data-motion-transform class="space-y-8">
-                                <Card class="text-center">
-                                    <p class="field-label">Daily target</p>
-                                    <p class="mt-2 text-5xl font-bold tracking-tight tabular-nums">{{ form.calories.toLocaleString() }}</p>
-                                    <p class="mt-1 text-sm text-muted-foreground">kcal per day</p>
-                                    <div class="mt-5 grid grid-cols-3 gap-2">
-                                        <div class="rounded-xl bg-muted p-3"><p class="field-label">Protein</p><p class="mt-1 font-semibold tabular-nums">{{ Math.round(form.protein_g) }}g</p></div>
-                                        <div class="rounded-xl bg-muted p-3"><p class="field-label">Carbs</p><p class="mt-1 font-semibold tabular-nums">{{ Math.round(form.carbs_g) }}g</p></div>
-                                        <div class="rounded-xl bg-muted p-3"><p class="field-label">Fat</p><p class="mt-1 font-semibold tabular-nums">{{ Math.round(form.fat_g) }}g</p></div>
-                                    </div>
-                                </Card>
-                                <p class="rounded-xl bg-secondary px-4 py-3 text-sm" role="status">{{ plan?.notice || planError }}</p>
-                                <Button type="button" variant="surface" class="w-full" @click="customizingPlan = true">Customize calories and macros</Button>
+                            <div v-else key="summary" data-motion-transform>
+                                <OnboardingPlanSummary :calories="form.calories" :protein-g="form.protein_g" :carbs-g="form.carbs_g" :fat-g="form.fat_g" :notice="plan?.notice || planError" :expand-notice="Boolean(planError) || !plan?.personalized || Boolean(plan?.teen_maintenance_only)" @customize="customizingPlan = true" />
                             </div>
                         </Transition>
-                    </template>
-                </div>
-            </Transition>
-        </SetupFlow>
+                    <OnboardingDisclosure v-if="!planLoading && !customizingPlan" title="Your measurements" class="plan-profile">
+                        <dl class="space-y-3 text-sm">
+                        <div class="flex justify-between gap-3"><dt class="text-muted-foreground">Current weight</dt><dd>{{ formatWeight(currentWeightDisplay, form.weight_unit) }}</dd></div>
+                        <div v-if="form.target_weight_kg !== ''" class="flex justify-between gap-3"><dt class="text-muted-foreground">Target weight</dt><dd>{{ formatWeight(targetWeightDisplay, form.weight_unit) }}</dd></div>
+                        <div v-if="form.height_cm !== ''" class="flex justify-between gap-3"><dt class="text-muted-foreground">Height</dt><dd>{{ form.height_unit === 'cm' ? `${heightDisplay} cm` : `${heightFeet} ft ${heightInches} in` }}</dd></div>
+                        </dl>
+                    </OnboardingDisclosure>
+                </template>
+                <fieldset v-else class="space-y-2.5">
+                    <legend class="sr-only">{{ stepDetails.title }}</legend>
+                    <label v-for="option in choiceOptions" :key="option.value" class="answer-choice" :class="{ selected: selectedChoice === option.value }">
+                        <input type="radio" :name="currentStep" :value="option.value" :checked="selectedChoice === option.value" class="sr-only" @change="selectChoice(option.value)" />
+                        <span v-if="option.icon" class="choice-symbol" aria-hidden="true"><component :is="option.icon" weight="regular" :size="24" /></span>
+                        <span class="flex-1"><strong class="block text-base font-medium">{{ option.title }}</strong><span v-if="option.note" class="mt-1 block text-xs text-muted-foreground">{{ option.note }}</span></span>
+                        <span class="choice-check" aria-hidden="true"><PhCheck weight="bold" :size="14" /></span>
+                    </label>
+                </fieldset>
+                <OnboardingRuler v-if="form.weight_unit === 'st_lb' && ['current_weight', 'target_weight'].includes(currentStep)" v-model="weightRulerValue" :label="currentStep === 'current_weight' ? 'Current weight' : 'Target weight'" unit="lb" :min="currentWeightMinimum" :max="weightMaximum" :step="0.1" :starting-value="weightFromKg(75, form.weight_unit) ?? 165.3" :format-value="value => formatWeight(value, 'st_lb')" class="mt-7" />
+                <p id="onboarding-error" class="sr-only">{{ stepError }}</p>
+            </div>
+        </OnboardingFlow>
     </div>
 </template>
+
+<style scoped>
+.question-symbol { color: var(--brand-violet); width: 42px; height: 42px; display: grid; place-items: center; border-radius: 17px; background: color-mix(in srgb, var(--brand-violet) 10%, transparent); margin-bottom: 18px; transform: rotate(-6deg); }
+.question-symbol > * { transform: rotate(6deg); }
+.question-title { font-size: clamp(28px, 7.5vw, 36px); letter-spacing: -1.2px; line-height: 1.12; font-weight: 600; text-wrap: balance; outline: none; }
+.question-note { font-size: 15px; line-height: 1.5; color: var(--muted-foreground); margin-top: 12px; max-width: 340px; }
+.answer-area { margin-top: 24px; }
+.plan-title { font-size: 28px; letter-spacing: -.9px; line-height: 1.15; }
+.plan-answer { margin-top: 0; }
+.plan-profile dd { color: var(--foreground); }
+.unit-choice { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 5px; min-height: 94px; padding: 15px 12px; border: 1px solid var(--input); border-radius: 18px; cursor: pointer; }
+.unit-choice strong { font-size: 24px; font-weight: 500; letter-spacing: -.7px; }
+.unit-choice > span { font-size: 11px; color: var(--muted-foreground); }
+.unit-check { position: absolute; top: 10px; right: 9px; color: var(--brand-violet); }
+.answer-choice { display: flex; align-items: center; gap: 14px; padding: 17px 16px; min-height: 66px; border-radius: 18px; background: var(--card); border: 1px solid var(--input); cursor: pointer; }
+.selected { border-color: var(--brand-violet); background: color-mix(in srgb, var(--brand-violet) 8%, var(--card)); }
+.choice-check { width: 22px; height: 22px; border: 1px solid var(--input); border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; }
+.choice-check > * { opacity: 0; }
+.selected .choice-check { background: var(--brand-violet); border-color: var(--brand-violet); color: white; }
+.selected .choice-check > * { opacity: 1; }
+.choice-symbol { display: grid; place-items: center; flex-shrink: 0; border-radius: 12px; width: 40px; height: 40px; background: var(--muted); color: var(--brand-violet); }
+.stones-input { padding-top: 24px; }
+.stones-input :deep([data-slot='input']) { height: 88px; font-size: 36px; letter-spacing: -1px; }
+@media (prefers-reduced-motion: no-preference) {
+    html:not([data-reduce-motion]) :is(.answer-choice, .unit-choice) { transition: transform 160ms var(--ease-out), background-color 160ms ease, border-color 160ms ease; }
+    html:not([data-reduce-motion]) :is(.answer-choice, .unit-choice):active { transform: scale(.97); }
+}
+@media (hover: hover) and (pointer: fine) { :is(.answer-choice, .unit-choice):not(.selected):hover { background: var(--muted); } }
+</style>

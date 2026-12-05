@@ -16,7 +16,7 @@ function reminderSettingsPayload(): array
     ];
 }
 
-it('saves repeat days and supplements without changing the legacy sync shape', function (): void {
+it('syncs repeat days and supplements while preserving the legacy meal-reminder fields', function (): void {
     $calls = [];
     app()->instance(MealReminderBridge::class, new MealReminderBridge(nativeCaller: function (string $method, string $json) use (&$calls): string {
         $calls[] = [$method, json_decode($json, true)];
@@ -31,7 +31,8 @@ it('saves repeat days and supplements without changing the legacy sync shape', f
         ->and($calls[0][0])->toBe('BackgroundTasks.ConfigureReminders')
         ->and($calls[0][1]['reminders'])->toEqual($payload);
     $synced = SyncOutbox::query()->where('record_id', AppPreference::ID)->sole()->payload;
-    expect($synced)->not->toHaveKey('reminder_options')
+    expect($synced['reminder_options']['supplements'])->toEqual($payload['supplements'])
+        ->and($synced['reminder_options']['breakfast']['days'])->toBe([1, 2, 3, 4, 5])
         ->and(array_keys($synced['meal_reminders']))->toBe(['breakfast', 'lunch', 'dinner'])
         ->and($synced['meal_reminders']['breakfast'])->toBe(['enabled' => true, 'time' => '08:30']);
     $this->get('/settings/reminders')->assertOk()->assertInertia(fn (Assert $page) => $page

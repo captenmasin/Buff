@@ -168,7 +168,7 @@ it('rejects invalid measurement units', function (): void {
     ])->assertSessionHasErrors('measurement_unit');
 });
 
-it('keeps stones display local and syncs compatible pound preferences', function (): void {
+it('syncs stones display as an optional setting while keeping the legacy pounds weight unit', function (): void {
     $this->put('/settings/units', [
         'weight_unit' => 'st_lb',
         'height_unit' => 'cm',
@@ -182,7 +182,7 @@ it('keeps stones display local and syncs compatible pound preferences', function
 
     $payload = SyncOutbox::query()->where('record_id', AppPreference::ID)->sole()->payload;
     expect($payload['weight_unit'])->toBe('lb')
-        ->and($payload)->not->toHaveKey('weight_display_unit');
+        ->and($payload['weight_display_unit'])->toBe('st_lb');
 
     foreach (['/settings', '/settings/units', '/settings/goals', '/progress'] as $path) {
         $this->get($path)->assertOk()->assertInertia(fn (Assert $page) => $page

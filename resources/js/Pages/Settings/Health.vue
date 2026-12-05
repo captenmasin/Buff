@@ -2,12 +2,11 @@
 import {Head} from '@inertiajs/vue3';
 import axios from 'axios';
 import {computed, onBeforeUnmount, onMounted, ref} from 'vue';
-import {PhLink as Link2} from '@phosphor-icons/vue';
-import Card from '../../Components/Card.vue';
 import SettingsPageHeader from '../../Components/SettingsPageHeader.vue';
 import Button from '../../Components/ui/button/Button.vue';
 
 interface HealthConnectState {
+    code?: string;
     is_android: boolean;
     available: boolean | null;
     supported: boolean;
@@ -24,6 +23,7 @@ interface HealthConnectState {
 }
 
 interface AppleHealthState {
+    code?: string;
     is_ios: boolean;
     available: boolean | null;
     supported: boolean;
@@ -50,6 +50,7 @@ const healthConnectLoading = ref(false);
 const healthConnectDisconnecting = ref(false);
 const healthConnectManaging = ref(false);
 const healthConnectRefreshTimer = ref<number | null>(null);
+let healthConnectDisposed = false;
 
 const healthImport = computed(() => {
     if (appleHealthState.value.is_ios === true) {
@@ -68,41 +69,46 @@ const canDisconnectHealthConnect = computed(() => (
         healthImport.value.state.foreground_granted === true || healthImport.value.state.background_granted === true
     )
 ));
+const healthConnectUnavailable = computed(() => !healthImport.value || healthImport.value.state.available === false || healthImport.value.state.supported === false || healthImport.value.state.code === 'NO_DEVICE');
+const healthConnectError = computed(() => healthConnectUnavailable.value ? null : healthImport.value?.state.last_error || (healthImport.value?.state.status === 'error' ? healthImport.value.state.message ?? 'Could not connect. Try again.' : null));
+const healthConnectBusy = computed(() => healthConnectLoading.value || healthConnectDisconnecting.value || healthConnectManaging.value);
+const healthConnectAwaitingStatus = computed(() => ['permission_requested', 'sync_queued'].includes(healthImport.value?.state.status ?? ''));
+const healthConnectPending = computed(() => healthConnectAwaitingStatus.value && healthConnectRefreshTimer.value !== null && !healthConnectError.value);
+const lastHealthSync = computed(() => healthImport.value?.state.last_successful_sync_at);
+const lastHealthSyncLabel = computed(() => lastHealthSync.value ? new Date(lastHealthSync.value).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'}) : null);
 const healthConnectLabel = computed(() => {
     const state = healthImport.value?.state;
 
-    if (state?.available === false) return 'Unavailable';
-    if (state?.status === 'connected') return 'Connected';
-    if (state?.status === 'background_permission_required') return 'Background access needed';
-    if (state?.status === 'sync_queued') return 'Sync queued';
-    return 'Permission needed';
+    if (healthConnectUnavailable.value) return 'Unavailable';
+    if (state?.status === 'connected' || state?.status === 'sync_queued') return 'Connected';
+    if (state?.status === 'background_permission_required') return 'Limited access';
+    if (state?.status === 'permission_requested') return 'Awaiting permission';
+    return 'Not connected';
 });
 const healthConnectDetail = computed(() => {
     const state = healthImport.value?.state;
 
-    if (state?.message) {
-        return state.message;
+    if (state?.code === 'NO_DEVICE') {
+        return `Open Buff on your ${healthImport.value?.prefix === '/apple-health' ? 'iPhone' : 'Android phone'} to connect ${healthImport.value?.name}.`;
     }
-
-    if (state?.last_error) {
-        return state.last_error;
+    if (healthConnectUnavailable.value) {
+        return `${healthImport.value?.name ?? 'Health data'} is not available on this device.`;
     }
-
-    if (state?.last_successful_sync_at) {
-        return `Last synced ${new Date(state.last_successful_sync_at).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'})}`;
+    if (state?.status === 'background_permission_required') {
+        return 'Allow background access to import workouts when Buff is closed.';
     }
-
-    return `Connect ${healthImport.value?.name ?? 'health data'} to import workout calories automatically.`;
+    if (state?.status === 'permission_requested') return 'Choose what Buff can read in the permission prompt.';
+    return null;
 });
 const healthConnectButtonLabel = computed(() => {
-    if (healthConnectLoading.value) return canSyncHealthConnect.value ? 'Syncing...' : 'Opening...';
-    if (healthImport.value?.state.status === 'sync_queued') return 'Sync queued';
+    if (healthConnectAwaitingStatus.value) return 'Check status';
+    if (healthImport.value?.state.status === 'background_permission_required') return 'Allow background access';
     if (canSyncHealthConnect.value) return 'Sync now';
     return `Connect ${healthImport.value?.name ?? 'health data'}`;
 });
 
 function applyHealthImportState(data: {native?: Record<string, unknown>} & Record<string, unknown>) {
-    const nextState = {message: null, last_error: null, ...data, ...(data.native || {})};
+    const nextState = {code: undefined, message: null, last_error: null, ...data, ...(data.native || {})};
 
     if (healthImport.value?.prefix === '/apple-health') {
         appleHealthState.value = {...appleHealthState.value, ...nextState};
@@ -130,7 +136,7 @@ async function refreshHealthConnectStatus() {
 async function connectHealthConnect() {
     const prefix = healthImport.value?.prefix;
 
-    if (!prefix) {
+    if (!prefix || healthConnectBusy.value || healthConnectUnavailable.value || healthConnectPending.value) {
         return;
     }
 
@@ -139,6 +145,10 @@ async function connectHealthConnect() {
     const isSync = canSyncHealthConnect.value;
 
     try {
+        if (healthConnectAwaitingStatus.value) {
+            await refreshHealthConnectStatusAndPoll();
+            return;
+        }
         const endpoint = isSync ? `${prefix}/sync` : `${prefix}/connect`;
         const {data} = await axios.post(endpoint);
         applyHealthImportState(data);
@@ -154,7 +164,7 @@ async function connectHealthConnect() {
 }
 
 async function disconnectHealthConnect() {
-    if (!canDisconnectHealthConnect.value) {
+    if (!canDisconnectHealthConnect.value || healthConnectBusy.value || healthConnectPending.value) {
         return;
     }
 
@@ -171,6 +181,7 @@ async function disconnectHealthConnect() {
 }
 
 async function manageHealthConnectAccess() {
+    if (healthImport.value?.prefix !== '/health-connect' || healthConnectUnavailable.value || healthConnectBusy.value || healthConnectPending.value) return;
     healthConnectManaging.value = true;
 
     try {
@@ -184,7 +195,7 @@ async function manageHealthConnectAccess() {
 }
 
 function healthConnectStatusNeedsRefresh() {
-    return ['permission_requested', 'sync_queued'].includes(healthImport.value?.state.status ?? '');
+    return healthConnectAwaitingStatus.value && !healthConnectError.value;
 }
 
 function clearHealthConnectStatusRefresh() {
@@ -199,7 +210,7 @@ function clearHealthConnectStatusRefresh() {
 function scheduleHealthConnectStatusRefresh(attemptsRemaining = 20) {
     clearHealthConnectStatusRefresh();
 
-    if (attemptsRemaining < 1) {
+    if (attemptsRemaining < 1 || healthConnectDisposed) {
         return;
     }
 
@@ -208,6 +219,8 @@ function scheduleHealthConnectStatusRefresh(attemptsRemaining = 20) {
 
         if (healthConnectStatusNeedsRefresh()) {
             scheduleHealthConnectStatusRefresh(attemptsRemaining - 1);
+        } else {
+            clearHealthConnectStatusRefresh();
         }
     }, 1000);
 }
@@ -237,6 +250,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+    healthConnectDisposed = true;
     clearHealthConnectStatusRefresh();
     window.removeEventListener('focus', handleHealthConnectResume);
     document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -246,59 +260,54 @@ onBeforeUnmount(() => {
 <template>
     <Head :title="healthImport?.name ?? 'Health'"/>
 
-    <section class="space-y-5">
+    <section class="settings-editor flex flex-1 flex-col gap-6">
         <SettingsPageHeader>{{ healthImport?.name ?? 'Health' }}</SettingsPageHeader>
 
-        <Card>
-            <div class="flex items-start gap-3">
-                <div class="grid h-10 w-10 flex-none place-items-center rounded-xl bg-primary-container text-primary-container-foreground">
-                    <Link2 :size="18"/>
-                </div>
-                <div class="min-w-0 flex-1">
-                    <p class="text-sm text-muted-foreground">{{ healthConnectLabel }}</p>
-                    <p
-                        class="mt-1 text-sm"
-                        :class="healthImport?.state.last_error ? 'text-destructive' : 'text-muted-foreground'"
-                        :role="healthImport?.state.last_error ? 'alert' : undefined"
-                    >
-                        {{ healthConnectDetail }}
-                    </p>
+        <div class="flex w-full max-w-xl flex-1 flex-col gap-8">
+            <div class="grid gap-6">
+                <p class="text-sm leading-relaxed text-muted-foreground">Import workouts and calories burned automatically.</p>
+
+                <dl class="-mx-4 divide-y divide-border/60 border-y border-border/60">
+                    <div class="flex items-center justify-between gap-4 px-4 py-5">
+                        <dt class="text-base font-medium">Connection</dt>
+                        <dd class="text-right text-sm" :class="healthConnectLabel === 'Connected' ? 'text-success' : 'text-muted-foreground'" role="status">{{ healthConnectLabel }}</dd>
+                    </div>
+                    <div v-if="lastHealthSync" class="flex items-center justify-between gap-4 px-4 py-5">
+                        <dt class="shrink-0 text-base font-medium">Last synced</dt>
+                        <dd class="text-right text-sm text-muted-foreground"><time :datetime="lastHealthSync">{{ lastHealthSyncLabel }}</time></dd>
+                    </div>
+                </dl>
+
+                <p v-if="healthConnectDetail && !healthConnectError" id="health-permission-help" class="text-sm leading-relaxed text-muted-foreground">{{ healthConnectDetail }}</p>
+                <p v-if="healthConnectError" id="health-error" class="text-sm leading-relaxed text-destructive" role="alert">{{ healthConnectError }}</p>
+
+                <div v-if="healthImport?.prefix === '/health-connect' && !healthConnectUnavailable" class="grid gap-3">
+                    <Button type="button" variant="surface" class="w-full" :disabled="healthConnectBusy || healthConnectPending" :loading="healthConnectManaging" loading-label="Opening settings…" @click="manageHealthConnectAccess">Manage access</Button>
+                    <p v-if="!healthImport.state.has_permissions" class="text-sm leading-relaxed text-muted-foreground">If the permission prompt doesn’t open, allow access in Health Connect settings.</p>
                 </div>
             </div>
-            <Button
-                type="button"
-                class="mt-4 w-full"
-                :disabled="healthConnectLoading || healthConnectDisconnecting || healthImport?.state.available === false"
-                @click="connectHealthConnect"
-            >
-                {{ healthConnectButtonLabel }}
-            </Button>
-            <Button
-                v-if="canDisconnectHealthConnect"
-                type="button"
-                variant="destructive"
-                class="mt-2 w-full"
-                :disabled="healthConnectLoading || healthConnectDisconnecting"
-                @click="disconnectHealthConnect"
-            >
-                {{ healthConnectDisconnecting ? 'Disconnecting...' : 'Disconnect Health Connect' }}
-            </Button>
-            <Button
-                v-if="healthImport?.prefix === '/health-connect' && healthImport.state.available !== false"
-                type="button"
-                variant="outline"
-                class="mt-2 w-full"
-                :disabled="healthConnectLoading || healthConnectDisconnecting || healthConnectManaging"
-                @click="manageHealthConnectAccess"
-            >
-                {{ healthConnectManaging ? 'Opening...' : 'Manage Health Connect access' }}
-            </Button>
-            <p
-                v-if="healthImport?.prefix === '/health-connect' && healthImport.state.available !== false && !healthImport.state.has_permissions"
-                class="mt-2 text-sm text-muted-foreground"
-            >
-                If Connect no longer shows a permission prompt, use Manage Health Connect access to allow access in Android settings.
-            </p>
-        </Card>
+
+            <div class="settings-form-actions mt-auto grid gap-3">
+                <Button
+                    type="button"
+                    class="w-full"
+                    :disabled="healthConnectBusy || healthConnectUnavailable"
+                    :loading="healthConnectLoading || healthConnectPending"
+                    :loading-label="healthImport?.state.status === 'permission_requested' ? 'Waiting for permission…' : canSyncHealthConnect ? 'Syncing workouts…' : 'Opening permissions…'"
+                    :aria-describedby="healthConnectError ? 'health-error' : healthConnectDetail ? 'health-permission-help' : undefined"
+                    @click="connectHealthConnect"
+                >{{ healthConnectButtonLabel }}</Button>
+                <Button
+                    v-if="canDisconnectHealthConnect"
+                    type="button"
+                    variant="destructive"
+                    class="w-full"
+                    :disabled="healthConnectBusy || healthConnectPending"
+                    :loading="healthConnectDisconnecting"
+                    loading-label="Disconnecting…"
+                    @click="disconnectHealthConnect"
+                >Disconnect Health Connect</Button>
+            </div>
+        </div>
     </section>
 </template>

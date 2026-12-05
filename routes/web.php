@@ -93,6 +93,8 @@ Route::middleware(EnsureBuffAccount::class)->group(function (): void {
     Route::get('/settings/connected-assistants', [SettingsController::class, 'connectedAssistants']);
     Route::delete('/settings/connected-assistants/{connection}', [SettingsController::class, 'revokeConnectedAssistant'])
         ->whereUuid('connection');
+    Route::put('/settings/connected-assistants/{connection}', [SettingsController::class, 'updateAssistantAccess'])
+        ->whereUuid('connection');
     Route::put('/settings/units', [SettingsController::class, 'updateUnits']);
     Route::put('/settings/goals', [GoalController::class, 'update']);
     Route::put('/settings/eat-back', [SettingsController::class, 'updateEatBack']);

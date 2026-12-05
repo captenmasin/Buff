@@ -48,6 +48,7 @@ class McpApprovalController extends Controller
         $validated = $request->validate([
             'token' => ['required', 'string', 'size:64', 'alpha_num'],
             'decision' => ['sometimes', 'string', 'in:denied'],
+            'access_mode' => ['sometimes', 'string', 'in:read_only,read_write'],
         ]);
         $result = $this->api->post('mcp/browser-approvals', $validated);
 

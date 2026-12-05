@@ -1,7 +1,9 @@
 <?php
 
 use App\BuffApiStatus;
+use App\Models\AppPreference;
 use App\Models\BodyMetric;
+use App\Models\BodyProfile;
 use App\Models\DailyLog;
 use App\Models\HealthConnectIgnoredWorkout;
 use App\Models\MealEntry;
@@ -10,6 +12,7 @@ use App\Models\SyncState;
 use App\Models\WorkoutEntry;
 use App\Services\BuffCredentialStore;
 use App\Services\BuffSyncService;
+use App\Services\MealReminderBridge;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Support\Facades\Date;
@@ -95,6 +98,7 @@ it('still records server errors when a network connection is available', functio
 });
 
 it('shares pending and failed sync state with the app shell', function (): void {
+    AppPreference::withoutEvents(fn () => AppPreference::current());
     SyncState::current()->update([
         'last_succeeded_at' => '2026-09-02T12:00:00Z',
         'last_error' => 'Network unavailable.',
@@ -230,6 +234,7 @@ it('queues a large local history in batches while preserving snapshots and tombs
 });
 
 it('pushes local changes, applies remote changes, and advances the cursor atomically', function (): void {
+    AppPreference::withoutEvents(fn () => AppPreference::current());
     $meal = MealEntry::query()->create([
         'date' => '2026-08-15',
         'meal_type' => 'lunch',
@@ -772,3 +777,38 @@ it('applies sync safely when another connection tries to write during apply', fu
         }
     }
 })->with(['configured locking' => false, 'retry after a stale read snapshot' => true]);
+
+it('applies assistant preferences and preserves reminder options in the next local sync snapshot', function (): void {
+    $id = AppPreference::ID;
+    $options = ['breakfast' => ['days' => [1, 3, 5]], 'supplements' => ['enabled' => true, 'name' => 'Creatine', 'time' => '09:00', 'days' => [1, 2, 3, 4, 5, 6, 7]]];
+    $bridge = new MealReminderBridge(fn (string $method, string $payload): string => json_encode(['status' => 'configured']));
+    app()->instance(MealReminderBridge::class, $bridge);
+    Http::fake(['*/sync' => Http::response([
+        'acknowledged' => [], 'changes' => [[
+            'type' => 'app_preferences', 'id' => $id, 'updated_at' => '2026-12-05T12:00:00Z', 'deleted' => false,
+            'data' => ['weight_unit' => 'lb', 'weight_display_unit' => 'st_lb', 'height_unit' => 'cm', 'reminder_options' => $options],
+        ]], 'cursor' => 1, 'has_more' => false,
+    ])]);
+
+    expect(app(BuffSyncService::class)->sync()->successful())->toBeTrue();
+    $preferences = AppPreference::current();
+    expect($preferences->displayWeightUnit())->toBe('st_lb')
+        ->and($preferences->reminders()['supplements']['name'])->toBe('Creatine');
+    $preferences->update(['eat_back' => 'half']);
+    expect(SyncOutbox::query()->where('record_id', $id)->sole()->payload)
+        ->toMatchArray(['weight_display_unit' => 'st_lb', 'reminder_options' => $options]);
+});
+
+it('applies an assistant body profile to the app singleton used by settings', function (): void {
+    Http::fake(['*/sync' => Http::response([
+        'acknowledged' => [], 'changes' => [[
+            'type' => 'body_profiles', 'id' => BodyProfile::ID, 'updated_at' => '2026-12-05T12:00:00Z', 'deleted' => false,
+            'data' => ['height_cm' => 180, 'age' => 30, 'sex' => 'male', 'activity_level' => 'active'],
+        ]], 'cursor' => 1, 'has_more' => false,
+    ])]);
+
+    expect(app(BuffSyncService::class)->sync()->successful())->toBeTrue();
+
+    expect(BodyProfile::current()->age)->toBe(30)
+        ->and(BodyProfile::query()->count())->toBe(1);
+});

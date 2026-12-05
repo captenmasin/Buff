@@ -28,12 +28,12 @@ function dragHarness(options = {allowed: true}) {
         setPointerCapture() {}
     }
     const controls = new Function('ref', 'backgroundGesture', 'HTMLElement', 'Element', 'window', 'canDrag', 'emit', `
-        const dragging = ref(false), dragY = ref(0);
+        const dragging = ref(false), dragY = ref(0), dismissedByDrag = ref(false);
         let pointerStartY = 0, lastY = 0, lastT = 0, velocity = 0, activePointerId = null, drawerHeight = 1;
         let dragSamples = [];
         let contentTouch = null, suppressContentClick = false;
         ${stripTypeScriptTypes(declarations)}
-        return {${names.join(',')}, dragging, dragY};
+        return {${names.join(',')}, dragging, dragY, dismissedByDrag};
     `)(ref, {startDrag: () => events.push('start'), moveDrag: (progress: number) => events.push(progress), endDrag: (closing: boolean) => events.push({closing})}, Handle, Handle, {innerHeight: 800}, () => options.allowed, (name: string) => events.push(name));
     const pointer = (clientY: number, timeStamp: number, pointerId = 1) => ({button: 0, clientY, timeStamp, pointerId, currentTarget: new Handle(), preventDefault() {}});
     const touch = (clientY: number, timeStamp: number) => ({touches: {length: 1, item: () => ({clientY})}, changedTouches: {item: () => ({clientY})}, timeStamp, currentTarget: new Handle(), preventDefault() {}});
@@ -56,6 +56,7 @@ test('links pointer progress to drawer height and settles back after an incomple
     controls.onHandlePointerUp(pointer(125, 2000));
     assert.deepEqual(events, ['start', 0.125, 0.0625, {closing: false}]);
     assert.equal(controls.dragY.value, 0);
+    assert.equal(controls.dismissedByDrag.value, false);
 });
 
 test('finishes the background alongside a distance dismissal or a short flick', () => {
@@ -65,6 +66,7 @@ test('finishes the background alongside a distance dismissal or a short flick', 
         controls.onHandlePointerMove(pointer(100 + distance, elapsed));
         controls.onHandlePointerUp(pointer(100 + distance, elapsed));
         assert.deepEqual(events, ['start', distance / 400, {closing: true}, 'close']);
+        assert.equal(controls.dismissedByDrag.value, true);
     }
 });
 
@@ -157,12 +159,11 @@ test('does not dismiss if saving locks the drawer during a gesture', () => {
     assert.deepEqual(events.at(-1), {closing: false});
 });
 
-test('keeps pull-to-close available with reduced motion while respecting drawer state', () => {
+test('keeps pull-to-close available at every viewport size while respecting drawer state', () => {
     const declaration = source.match(/function canDrag\([^]*?\n}/)?.[0];
     assert.ok(declaration);
     const props = {variant: 'drawer', dismissible: true, open: true};
-    let desktop = false;
-    const canDrag = new Function('props', 'isDesktopDrawer', `${stripTypeScriptTypes(declaration)}; return canDrag;`)(props, () => desktop);
+    const canDrag = new Function('props', `${stripTypeScriptTypes(declaration)}; return canDrag;`)(props);
 
     assert.equal(canDrag(), true);
     props.dismissible = false;
@@ -171,7 +172,8 @@ test('keeps pull-to-close available with reduced motion while respecting drawer 
     props.open = false;
     assert.equal(canDrag(), false);
     props.open = true;
-    desktop = true;
+    assert.equal(canDrag(), true);
+    props.variant = 'modal';
     assert.equal(canDrag(), false);
 });
 

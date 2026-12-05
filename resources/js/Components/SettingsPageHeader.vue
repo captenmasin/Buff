@@ -19,7 +19,7 @@ function goBack() {
     <header class="flex min-h-11 items-center gap-1">
         <button
             type="button"
-            class="-ml-2 grid size-11 flex-none place-items-center rounded-full text-foreground"
+            class="settings-back -ml-2 grid size-11 flex-none place-items-center rounded-full text-foreground"
             :aria-label="backLabel"
             @click="goBack"
         >

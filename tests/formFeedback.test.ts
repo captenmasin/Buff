@@ -335,6 +335,48 @@ test('leaves validation presentation to a form summary without adding visible fi
     assert.ok(form.errors.filter(error => error !== summary).every(error => error.className === 'sr-only' || error.classes.has('sr-only')));
 });
 
+test('toast-only forms retain field descriptions without visible errors or duplicate alerts', async context => {
+    const {form, field, model, messages} = mount(context, {}, {toast: true});
+    field.validity.valueMissing = true;
+    emit(form, 'click', form.button);
+    emit(form, 'invalid', field);
+    await nextTick();
+
+    assert.deepEqual(messages, ['Email is required.']);
+    assert.equal(field.getAttribute('aria-invalid'), 'true');
+    const description = form.errors.find(error => error.id === field.getAttribute('aria-describedby'));
+    assert.equal(description?.textContent, 'Email is required.');
+    assert.equal(description?.className, 'sr-only');
+    assert.equal(description?.getAttribute('role'), null);
+    assert.equal(form.errors.some(error => error.getAttribute('data-form-error-summary') !== null), false);
+
+    emit(form, 'input', field);
+    await nextTick();
+    assert.deepEqual(model.errors, {});
+    assert.equal(field.getAttribute('aria-invalid'), 'false');
+    assert.equal(form.errors.length, 0);
+});
+
+test('toast-only forms hide rendered server errors and form-level rejections', async context => {
+    const {form, field, model, messages} = mount(context, {}, {toast: true});
+    const rendered = new Element();
+    rendered.textContent = 'Enter an email address.';
+    rendered.setAttribute('role', 'alert');
+    form.prepend(rendered);
+    emit(form, 'submit');
+    model.setError('email', 'Enter an email address.');
+    model.setError('account', 'Your session expired. Sign in again.');
+    await nextTick();
+
+    assert.deepEqual(messages, ['Enter an email address.']);
+    assert.equal(field.getAttribute('aria-describedby'), rendered.id);
+    assert.ok(rendered.classes.has('sr-only'));
+    assert.equal(rendered.getAttribute('role'), null);
+    const rejection = form.errors.find(error => error.textContent === 'Your session expired. Sign in again.');
+    assert.equal(rejection?.className, 'sr-only');
+    assert.equal(rejection?.getAttribute('role'), null);
+});
+
 test('automatically summarizes drawer errors above their action group and retains field descriptions', async context => {
     const {form, field, model, messages} = mount(context, {}, {}, true);
     const actions = new Element();

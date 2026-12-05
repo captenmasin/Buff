@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Link, router, usePage } from '@inertiajs/vue3';
+import {useMediaQuery} from '@vueuse/core';
 import axios from 'axios';
 import { toast } from '@yusufceng1z/ding-vue';
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, ref, shallowRef, watch } from 'vue';
@@ -29,6 +30,7 @@ import {isNavigatorOnline, subscribeToNetworkStatus} from '../networkStatus';
 const FoodEntrySheet = shallowRef<typeof FoodEntrySheetComponent>();
 const FoodEditorSheet = shallowRef<typeof FoodEditorSheetComponent>();
 const AddChooser = defineAsyncComponent(() => import('../Components/Add/AddChooser.vue'));
+const SettingsMenu = defineAsyncComponent(() => import('../Pages/Settings.vue'));
 const MealEditor = defineAsyncComponent(() => import('../Components/Add/MealEditor.vue'));
 const WorkoutEditor = defineAsyncComponent(() => import('../Components/Add/WorkoutEditor.vue'));
 
@@ -108,6 +110,7 @@ const navItems = [
 const path = computed(() => new URL(page.url, window.location.origin).pathname);
 
 const isSettingsSubpage = computed(() => path.value.startsWith('/settings/'));
+const wideSettings = useMediaQuery('(min-width: 64rem)');
 const hideBottomNavigation = computed(() => path.value === '/settings' || isSettingsSubpage.value || path.value === '/account/forgot-password' || path.value === '/weekly' || path.value.startsWith('/macros/'));
 const isNativeAndroid = document.documentElement.dataset.nativePlatform === 'android';
 const usesNativeTabs = computed(() => page.props.buff.native_navigation && !isNativeAndroid);
@@ -606,39 +609,58 @@ onUnmounted(() => {
 
 <template>
     <div
-        class="app-shell flex bg-brand-acid sm:pl-64"
-        :class="{'settings-subpage': isSettingsSubpage, 'without-bottom-nav': hideBottomNavigation, 'native-navigation': page.props.buff.native_navigation, 'native-tabs': usesNativeTabs, 'custom-native-navigation': isNativeAndroid}"
+        class="app-shell flex bg-brand-acid"
+        :class="{'settings-subpage': isSettingsSubpage, 'settings-split': path === '/settings' || isSettingsSubpage, 'without-bottom-nav': hideBottomNavigation, 'native-navigation': page.props.buff.native_navigation, 'native-tabs': usesNativeTabs, 'custom-native-navigation': isNativeAndroid}"
         :style="{'--ad-banner-height': `${adBannerHeight}px`}"
     >
-        <aside v-if="!page.props.buff.native_navigation" class="app-sidebar fixed inset-y-0 left-0 z-20 hidden w-64 border-r border-border/70 bg-card/75 px-4 py-5 backdrop-blur-xl sm:flex sm:flex-col">
-            <Link href="/" class="mb-8 px-2" :aria-label="subscriptionActive ? 'Buff Plus home' : 'Buff home'">
-                <BuffLogo :subscription-active="subscriptionActive" large />
+        <aside v-if="!page.props.buff.native_navigation" class="app-sidebar fixed inset-y-0 left-0 z-20 hidden w-26 flex-col items-center bg-brand-acid px-3 text-brand-night sm:flex">
+            <Link href="/" class="mb-9 flex min-h-14 items-center" :aria-label="subscriptionActive ? 'Buff Plus home' : 'Buff home'">
+                <BuffLogo :subscription-active="subscriptionActive" on-accent class="flex-col [&>span:first-child]:w-[4.625rem] [&>[aria-hidden]]:bg-brand-night [&>[aria-hidden]]:text-brand-acid" />
             </Link>
 
-            <nav class="grid gap-1" aria-label="Primary">
+            <nav class="grid w-full gap-3" aria-label="Primary">
                 <Button
                     v-for="item in navItems"
                     :key="item.href"
                     :as="Link"
                     :href="item.href"
-                    :variant="isActive(item.match) ? 'secondary' : 'ghost'"
+                    variant="ghost"
                     :aria-current="isActive(item.match) ? 'page' : undefined"
-                    class="h-11 justify-start rounded-xl px-3 text-sm"
+                    class="app-rail-link h-[4.625rem] flex-col gap-1.5 rounded-2xl px-1 py-2 text-xs"
                 >
-                    <component :is="item.icon" :size="19" />
+                    <component :is="item.icon" :size="24" :weight="isActive(item.match) ? 'fill' : 'regular'" />
                     <span>{{ item.label }}</span>
                 </Button>
-
-                <Button
-                    variant="default"
-                    class="mt-4 h-11 justify-start px-3 text-sm"
-                    aria-label="Add"
-                    @click="openAddDrawer()"
-                >
-                    <Plus weight="regular" :size="19" />
-                    <span>Add</span>
-                </Button>
             </nav>
+
+            <Button
+                variant="ghost"
+                class="mt-7 size-14 rounded-full border border-brand-night/30 p-0 text-brand-night hover:bg-brand-night/10 hover:text-brand-night dark:hover:bg-brand-night/10"
+                aria-label="Add"
+                @click="openAddDrawer()"
+            >
+                <Plus weight="regular" :size="28" />
+            </Button>
+
+            <div class="mt-auto flex w-full flex-col items-center gap-2 pt-8">
+                <OfflineStatus />
+                <Link
+                    v-if="page.props.buff.dev_url"
+                    :href="page.props.buff.dev_url"
+                    aria-label="Developer tools"
+                    class="grid size-11 place-items-center rounded-xl hover:bg-brand-night/10"
+                >
+                    <Flask :size="20" aria-hidden="true" />
+                </Link>
+                <Link
+                    href="/settings"
+                    :aria-current="path === '/settings' || isSettingsSubpage ? 'page' : undefined"
+                    class="app-rail-link flex min-h-[4.625rem] w-full flex-col items-center justify-center gap-1.5 rounded-2xl text-xs"
+                >
+                    <Settings :size="24" :weight="path === '/settings' || isSettingsSubpage ? 'fill' : 'regular'" aria-hidden="true" />
+                    <span>Settings</span>
+                </Link>
+            </div>
         </aside>
 
         <PullToRefresh
@@ -648,7 +670,7 @@ onUnmounted(() => {
             :refresh="syncOnResume"
         >
             <template #header>
-                <div class="app-header-frame sticky top-0 z-0 bg-brand-acid">
+                <div class="app-header-frame sticky top-0 z-0 bg-brand-acid" :class="{'sm:hidden': !page.props.buff.native_navigation}">
                     <header class="app-header mx-auto flex w-full max-w-md items-center gap-3 px-4 pt-[calc(var(--app-inset-top)+0.75rem)] pb-3 text-brand-night sm:max-w-3xl sm:px-6 lg:max-w-5xl lg:px-8">
                         <Link href="/" class="inline-flex min-h-11 items-center rounded-lg" :aria-label="subscriptionActive ? 'Buff Plus home' : 'Buff home'">
                             <BuffLogo :subscription-active="subscriptionActive" on-accent class="sm:[&>span:first-child]:w-24" />
@@ -695,9 +717,14 @@ onUnmounted(() => {
                             Retry sync
                         </Button>
                     </div>
-                    <PageTransition :path="path">
-                        <slot />
-                    </PageTransition>
+                    <div class="app-page-layout">
+                        <aside v-if="wideSettings && (path === '/settings' || isSettingsSubpage)" class="settings-sidebar hidden" aria-label="Settings">
+                            <SettingsMenu embedded />
+                        </aside>
+                        <PageTransition :path="path">
+                            <slot />
+                        </PageTransition>
+                    </div>
                 </div>
             </main>
         </PullToRefresh>
@@ -769,7 +796,7 @@ onUnmounted(() => {
             variant="drawer"
             viewport
             :dismissible="!workoutBusy"
-            class="h-[min(42rem,88dvh)]! px-5 pt-2"
+            class="tablet-centered-drawer h-[min(42rem,88dvh)]! px-5 pt-2"
             @close="dismissWorkout"
         >
             <header class="mb-3 flex shrink-0 items-center justify-between gap-3">
@@ -789,11 +816,11 @@ onUnmounted(() => {
             variant="drawer"
             viewport
             :dismissible="!addPagesBusy"
-            class="add-navigation-drawer h-[min(40rem,88dvh)]! px-0 pb-0"
+            class="add-navigation-drawer tablet-centered-drawer h-[min(40rem,88dvh)]! px-0 pb-0"
             @close="closeAddDrawer"
         >
             <div ref="addDrawerContent" class="relative min-h-0 flex-1 overflow-hidden">
-                <div data-add-chooser :inert="addDetailOpen || undefined" :aria-hidden="addDetailOpen || undefined" class="h-full overflow-y-auto overscroll-contain px-5 pt-2 pb-(--drawer-bottom-padding)">
+                <div data-add-chooser :inert="addDetailOpen || undefined" :aria-hidden="addDetailOpen || undefined" class="h-full overflow-y-auto overscroll-contain px-5 pb-(--drawer-bottom-padding)">
                     <div class="mb-4 flex items-center justify-between gap-3">
                         <h2 id="add-drawer-title" class="text-xl font-semibold tracking-tight outline-none" tabindex="-1">Add food</h2>
                         <CloseButton aria-label="Close add food" @click="closeAddDrawer" />

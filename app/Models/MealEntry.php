@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class MealEntry extends SyncedModel
@@ -28,6 +29,15 @@ class MealEntry extends SyncedModel
         'carbs_g',
         'fat_g',
     ];
+
+    protected function name(): Attribute
+    {
+        return Attribute::make(
+            get: fn (string $value, array $attributes): string => ($attributes['source_type'] ?? null) === self::SOURCE_BARCODE
+                ? html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8')
+                : $value,
+        );
+    }
 
     protected function casts(): array
     {

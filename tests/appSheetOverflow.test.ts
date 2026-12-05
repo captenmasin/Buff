@@ -77,7 +77,8 @@ test('keeps drawers and modals scrollable on short viewports', () => {
 });
 
 test('centers drawers as dialogs on desktop', () => {
-    assert.match(appStyles, /@media \(width >= 40rem\)[\s\S]*?\.bottom-drawer \{[\s\S]*?inset: 1rem 0 1rem 16rem;[\s\S]*?height: fit-content;[\s\S]*?margin: auto;[\s\S]*?border-radius: 24px;/);
+    assert.doesNotMatch(appSheetSource, /sm:left-64|:overlay-class=/);
+    assert.match(appStyles, /@media \(width >= 40rem\)[\s\S]*?\.bottom-drawer \{[\s\S]*?inset: 1rem 0 1rem var\(--app-navigation-width, 0rem\);[\s\S]*?height: fit-content;[\s\S]*?margin: auto;[\s\S]*?border-radius: 24px;/);
 });
 
 test('hides scrollbars without disabling scrolling', () => {
@@ -86,9 +87,9 @@ test('hides scrollbars without disabling scrolling', () => {
     assert.doesNotMatch(appStyles, /@media \(hover: none\), \(pointer: coarse\) \{[\s\S]*?scrollbar-width: none;/);
 });
 
-test('hides the drawer grabber on desktop', () => {
-    assert.match(appSheetSource, /active:cursor-grabbing sm:hidden/);
-    assert.match(appSheetSource, /isDesktopDrawer\(\)/);
+test('keeps the drawer grabber available on tablets and phones', () => {
+    assert.doesNotMatch(appSheetSource, /active:cursor-grabbing sm:hidden|isDesktopDrawer/);
+    assert.match(appSheetSource, /data-drawer-handle/);
 });
 
 test('drags drawers with pointer and touch using the CSS translate property', () => {

@@ -363,7 +363,7 @@ html[data-native-platform='ios'] body::before {
     inset: 0 0 auto;
     z-index: 30;
     height: var(--app-inset-top);
-    background: var(--background);
+    background: var(--brand-acid);
     pointer-events: none;
 }
 
@@ -371,12 +371,10 @@ html[data-native-platform='ios'] #app::before {
     content: none;
 }
 
-html[data-native-platform='ios'] body::before {
-    background: var(--brand-acid);
-}
-
 .app-shell {
+    --app-navigation-width: 0rem;
     min-height: 100dvh;
+    padding-left: var(--app-navigation-width);
 }
 
 body:has(#app[data-drawer-background]) {
@@ -398,7 +396,7 @@ body:has(#app[data-drawer-background]) {
     margin-top: var(--drawer-scroll-offset);
 }
 
-@media (prefers-reduced-motion: no-preference) {
+@media (prefers-reduced-motion: no-preference) and (width < 40rem) {
     html:not([data-reduce-motion]) #app[data-drawer-background='open'] {
         transform: scale(var(--drawer-background-scale), var(--drawer-background-scale-y));
         border-radius: 24px 24px 0 0;
@@ -412,6 +410,114 @@ body:has(#app[data-drawer-background]) {
 
 .app-route-frame {
     position: relative;
+}
+
+.settings-editor {
+    width: 100%;
+    max-width: 36rem;
+    margin-inline: auto;
+}
+
+.app-page-layout:has(.settings-editor) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+}
+
+@media (min-width: 64rem) {
+    .app-shell.settings-split.without-bottom-nav .app-page-content {
+        padding-block: 0;
+    }
+
+    .settings-split .app-page-content > div {
+        max-width: 80rem;
+    }
+
+    .settings-split .app-page-layout {
+        position: relative;
+        display: grid;
+        flex: 1;
+        grid-template-columns: 15rem minmax(0, 1fr);
+        gap: clamp(2rem, 4vw, 4rem);
+        align-items: start;
+    }
+
+    .settings-split .app-page-layout::before {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-start: 15rem;
+        border-inline-start: 1px solid var(--border);
+        content: '';
+        pointer-events: none;
+    }
+
+    .settings-sidebar {
+        display: block;
+        position: sticky;
+        inset-block-start: 0;
+        block-size: calc(100dvh - 0.75rem);
+        padding-inline: 0.5rem;
+        padding-inline-end: 1rem;
+        padding-block-start: 1.5rem;
+    }
+
+    .settings-menu {
+        display: flex;
+        flex-direction: column;
+        block-size: 100%;
+        gap: 1.5rem;
+    }
+
+    .settings-menu > h2 {
+        flex-shrink: 0;
+    }
+
+    .settings-menu-items {
+        min-block-size: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding-inline: 0.5rem;
+        margin-inline: -0.5rem;
+    }
+
+    .settings-menu a[aria-current="page"] {
+        background: var(--brand-acid);
+        color: var(--brand-night);
+        font-weight: 600;
+    }
+
+    .settings-menu a[aria-current="page"] > svg {
+        color: inherit;
+    }
+
+    .settings-menu .settings-rows > *::after {
+        display: none;
+    }
+
+    .settings-menu .border-t {
+        border-top: 0;
+        padding-top: 0;
+    }
+
+    .settings-menu .settings-row-detail,
+    .settings-menu .settings-row-supporting,
+    .settings-menu a > svg:last-child,
+    .settings-editor > header .settings-back {
+        display: none;
+    }
+
+    .settings-split .app-route-frame {
+        min-inline-size: 0;
+        align-self: stretch;
+    }
+
+    .settings-split .app-route-content {
+        padding-block-start: 1.5rem;
+    }
+
+    .settings-split .settings-editor {
+        min-block-size: calc(100dvh - 4rem);
+    }
 }
 
 .app-page-content:has(.settings-editor),
@@ -520,10 +626,6 @@ html[data-reduce-motion] .tst-viewport :is(.tst-ghost, .tst-timer) {
     flex-shrink: 0;
     padding-block: 1rem calc(1rem + var(--app-inset-bottom));
     background: var(--background);
-}
-
-#app:has(.app-shell)::before {
-    background: var(--brand-acid);
 }
 
 @keyframes app-header-parallax {
@@ -828,7 +930,39 @@ html[data-reduce-motion] .drawer-page-leave-to {
     min-height: 100dvh;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding-top: calc(var(--app-inset-top) + 1.25rem);
+    padding-top: calc(var(--app-inset-top) + 1.625rem);
+    padding-bottom: calc(var(--app-inset-bottom) + 1.25rem);
+}
+
+.app-rail-link {
+    position: relative;
+    color: var(--brand-night);
+    background: transparent;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .app-rail-link:hover {
+        color: var(--brand-night);
+        background: rgb(15 17 37 / 0.06);
+    }
+}
+
+.app-rail-link[aria-current="page"] {
+    color: var(--brand-night);
+    background: transparent;
+    font-weight: 600;
+}
+
+.app-rail-link[aria-current="page"]::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: -0.5rem;
+    top: 50%;
+    width: 3px;
+    height: 1.75rem;
+    border-radius: 999px;
+    background: currentColor;
+    transform: translateY(-50%);
 }
 
 .page-kicker {
@@ -904,21 +1038,40 @@ html[data-reduce-motion] .drawer-page-leave-to {
     padding-bottom: 0;
 }
 
-@supports (padding-top: max(0px)) {
-    .app-sidebar {
-        padding-top: calc(max(var(--app-inset-top), 1rem) + 1rem);
-    }
-}
-
 @media (width >= 40rem) {
+    :root:has(.app-shell:not(.native-navigation)) {
+        --app-navigation-width: 6.5rem;
+    }
+
+    .app-shell:not(.native-navigation) {
+        --app-navigation-width: 6.5rem;
+    }
+
+    .app-shell:not(.native-navigation) .app-main {
+        padding-top: calc(var(--app-inset-top) + 0.75rem);
+    }
+
+    .app-shell:not(.native-navigation) .app-page-content {
+        border-top-left-radius: 2.25rem;
+        border-top-right-radius: 2.25rem;
+    }
+
     .app-page-content {
         padding-top: 1.5rem;
         padding-bottom: calc(var(--app-inset-bottom) + 2rem + var(--ad-banner-height, 0px));
     }
 
+    .tablet-centered-drawer {
+        inset: 1rem 0 1rem var(--app-navigation-width, 0rem);
+        width: calc(100% - var(--app-navigation-width, 0rem) - 2rem);
+        margin: auto;
+        border-radius: 24px;
+        clip-path: inset(0 round 24px);
+    }
+
     :where(html:not([data-native-platform='android'])) .bottom-drawer {
-        inset: 1rem 0 1rem 16rem;
-        width: calc(100% - 18rem);
+        inset: 1rem 0 1rem var(--app-navigation-width, 0rem);
+        width: calc(100% - var(--app-navigation-width, 0rem) - 2rem);
         height: fit-content;
         max-height: calc(100dvh - 2rem);
         margin: auto;
@@ -935,13 +1088,18 @@ html[data-reduce-motion] .drawer-page-leave-to {
         transform: scale(0.97);
     }
 
+    :where(html:not([data-native-platform='android'])) .bottom-drawer[data-dismissed-by-drag][data-state='closed'] {
+        translate: 0 calc(50dvh + 50%);
+        transform: none;
+    }
+
     .sheet-scrim {
         align-items: center;
         padding-block: 1rem;
     }
 
     :where(html:not([data-native-platform='android'])) .sheet-scrim-drawer {
-        left: 16rem;
+        left: var(--app-navigation-width, 0rem);
         align-items: end;
         padding-block: 0;
     }
@@ -954,13 +1112,6 @@ html[data-reduce-motion] .drawer-page-leave-to {
 
     .app-shell.custom-native-navigation:not(.without-bottom-nav) .app-page-content {
         padding-bottom: calc(var(--app-inset-bottom) + var(--bottom-nav-space) + 1rem + var(--ad-banner-height, 0px));
-    }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-    .app-sidebar {
-        background: var(--card);
-        backdrop-filter: none;
     }
 }
 
@@ -1070,11 +1221,6 @@ html[data-reduce-motion] .app-shell [role='status'] {
     .dark {
         --border: var(--brand-white);
         --input: var(--brand-white);
-    }
-
-    .app-sidebar {
-        background: var(--card);
-        backdrop-filter: none;
     }
 }
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {Link} from '@inertiajs/vue3';
+import {Link, usePage} from '@inertiajs/vue3';
 import {PhCaretRight as ChevronRight} from '@phosphor-icons/vue';
 import {computed, type Component} from 'vue';
 
@@ -21,6 +21,8 @@ const props = withDefaults(defineProps<{
 });
 
 const showChevron = computed(() => props.disclose ?? (props.href !== '' && props.method === 'get'));
+const page = usePage();
+const isCurrent = computed(() => props.method === 'get' && props.href !== '' && new URL(page.url, 'http://localhost').pathname === props.href);
 const rowClass = computed(() => [
     '-mx-2 flex min-h-14 w-[calc(100%+1rem)] items-center gap-3 rounded-xl bg-transparent px-2 py-3 text-left text-sm leading-snug no-underline active:bg-muted/40',
     props.destructive ? 'text-destructive' : 'text-foreground',
@@ -31,15 +33,16 @@ const rowClass = computed(() => [
     <Link
         v-if="href && method === 'get'"
         :href="href"
+        :aria-current="isCurrent ? 'page' : undefined"
         prefetch
         :class="rowClass"
     >
         <component :is="icon" v-if="icon" :size="20" class="shrink-0 text-muted-foreground" aria-hidden="true" />
         <span class="min-w-0 flex-1">
             <span class="block font-medium"><slot /></span>
-            <span v-if="supporting" class="mt-0.5 block break-words text-xs text-muted-foreground">{{ supporting }}</span>
+            <span v-if="supporting" class="settings-row-supporting mt-0.5 block break-words text-xs text-muted-foreground">{{ supporting }}</span>
         </span>
-        <span v-if="detail" class="max-w-[45%] text-right text-xs text-muted-foreground">{{ detail }}</span>
+        <span v-if="detail" class="settings-row-detail max-w-[45%] text-right text-xs text-muted-foreground">{{ detail }}</span>
         <ChevronRight weight="regular" v-if="showChevron" class="shrink-0 text-muted-foreground" :size="18" />
     </Link>
     <Link

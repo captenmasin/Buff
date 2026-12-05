@@ -155,6 +155,24 @@ class SettingsController extends Controller
         return back()->with('message', 'Assistant access revoked.');
     }
 
+    public function updateAssistantAccess(Request $request, BuffApiClient $api, BuffCredentialStore $credentials, string $connection): RedirectResponse
+    {
+        $validated = $request->validate(['access_mode' => ['required', 'in:read_only,read_write']]);
+        $result = $api->put("mcp/connections/{$connection}", $validated);
+
+        if ($result->status === BuffApiStatus::Unauthenticated) {
+            $credentials->clearToken();
+            $request->session()->put('url.intended', url('/settings/connected-assistants'));
+
+            return redirect()->route('account.login');
+        }
+        if (! $result->successful()) {
+            throw ValidationException::withMessages(['connection' => [$this->connectionError($result)]]);
+        }
+
+        return back()->with('message', 'Assistant access updated.');
+    }
+
     public function updateUnits(Request $request): RedirectResponse
     {
         $validated = $request->validate([
@@ -261,6 +279,12 @@ class SettingsController extends Controller
                     'linkedAt' => is_string($connection['linked_at'] ?? null) ? $connection['linked_at'] : null,
                     'lastUsedAt' => is_string($connection['last_used_at'] ?? null) ? $connection['last_used_at'] : null,
                     'revokedAt' => is_string($connection['revoked_at'] ?? null) ? $connection['revoked_at'] : null,
+                    'accessMode' => ($connection['access_mode'] ?? null) === 'read_only' ? 'read_only' : 'read_write',
+                    'activity' => collect(is_array($connection['activity'] ?? null) ? $connection['activity'] : [])
+                        ->filter(fn (mixed $event): bool => is_array($event) && is_string($event['tool'] ?? null) && is_string($event['outcome'] ?? null) && is_string($event['created_at'] ?? null))
+                        ->take(10)->map(fn (array $event): array => [
+                            'tool' => $event['tool'], 'outcome' => $event['outcome'], 'createdAt' => $event['created_at'],
+                        ])->values()->all(),
                 ];
             })
             ->filter()

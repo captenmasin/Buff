@@ -167,6 +167,62 @@ it('does not reuse unselected search results when the remote search is unavailab
         ->assertJsonCount(0, 'products');
 });
 
+it('returns decoded catalogue names in food search', function (string $name, string $expected): void {
+    Http::preventStrayRequests();
+    Http::fake(['*/foods/search*' => Http::response(['products' => [productPayload(['name' => $name])]])]);
+
+    $this->getJson('/food-products/search?q=pizza')
+        ->assertOk()
+        ->assertJsonPath('products.0.name', $expected);
+})->with([
+    'named quotes' => ['Pizza &quot;pepperoni&quot;', 'Pizza "pepperoni"'],
+    'numeric quotes' => ['Pizza &#34;pepperoni&#x22;', 'Pizza "pepperoni"'],
+    'apostrophes and ampersands' => ['Chef&apos;s Pizza &amp; Cheese', "Chef's Pizza & Cheese"],
+    'plain unicode' => ['Pizza “pepperoni” & チーズ', 'Pizza “pepperoni” & チーズ'],
+]);
+
+it('decodes an already cached catalogue name when offline and logging it', function (): void {
+    Http::preventStrayRequests();
+    Http::fake(['*/foods/barcodes/*' => Http::failedConnection()]);
+    $product = FoodProduct::query()->create(productPayload(['name' => 'Pizza &quot;pepperoni&quot;']));
+
+    $this->postJson('/barcode/lookup', ['barcode' => $product->barcode])
+        ->assertOk()
+        ->assertJsonPath('product.name', 'Pizza "pepperoni"');
+
+    $this->post('/meals/barcode', [
+        'date' => '2026-12-03',
+        'meal_type' => 'lunch',
+        'food_product_id' => $product->id,
+        'portion_quantity' => 100,
+        'portion_unit' => 'g',
+    ])->assertRedirect('/?date=2026-12-03');
+
+    $this->assertDatabaseHas('meal_entries', ['food_product_id' => $product->id, 'name' => 'Pizza "pepperoni"']);
+});
+
+it('decodes saved catalogue meal names while preserving custom names', function (string $source, string $expected): void {
+    Http::preventStrayRequests();
+    Http::fake(['*/foods/search*' => Http::response(['products' => []])]);
+    MealEntry::query()->create([
+        'date' => '2026-12-03',
+        'meal_type' => 'lunch',
+        'source_type' => $source,
+        'name' => 'Pizza &quot;pepperoni&quot;',
+        'calories' => 260,
+        'protein_g' => 12.7,
+        'carbs_g' => 24.9,
+        'fat_g' => 11.8,
+    ]);
+
+    $this->getJson('/food-products/search?q=pizza')
+        ->assertOk()
+        ->assertJsonPath('products.0.name', $expected);
+})->with([
+    'catalogue meal' => [MealEntry::SOURCE_BARCODE, 'Pizza "pepperoni"'],
+    'custom meal' => [MealEntry::SOURCE_CUSTOM, 'Pizza &quot;pepperoni&quot;'],
+]);
+
 /** @param array<string, mixed> $overrides */
 function productPayload(array $overrides = []): array
 {

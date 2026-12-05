@@ -7,6 +7,8 @@ const approvalSource = readFileSync(new URL('../resources/js/Pages/McpApproval.v
 const scannerSource = readFileSync(new URL('../resources/js/Components/Add/FoodEntrySheet.vue', import.meta.url), 'utf8');
 const addSource = readFileSync(new URL('../resources/js/Components/Add/MealEditor.vue', import.meta.url), 'utf8');
 const sheetContentSource = readFileSync(new URL('../resources/js/Components/ui/sheet/SheetContent.vue', import.meta.url), 'utf8');
+const photoSessionSource = readFileSync(new URL('../resources/js/Components/ProgressPhotoSession.vue', import.meta.url), 'utf8');
+const appSheetSource = readFileSync(new URL('../resources/js/Components/AppSheet.vue', import.meta.url), 'utf8');
 const progressSource = readFileSync(new URL('../resources/js/Pages/Progress.vue', import.meta.url), 'utf8');
 const recipeSource = readFileSync(new URL('../resources/js/Components/RecipeMode.vue', import.meta.url), 'utf8');
 const assistantsSource = readFileSync(new URL('../resources/js/Pages/Settings/ConnectedAssistants.vue', import.meta.url), 'utf8');
@@ -38,7 +40,9 @@ test('bridges assistant approval into its keyed success state', () => {
 test('slides the barcode drawer and progress camera in from the bottom', () => {
     assert.match(scannerSource, /<AppSheet\s+:open="webScannerOpen \|\| foodAddSheetOpen"[\s\S]*?variant="drawer"/);
     assert.match(sheetContentSource, /duration-sheet ease-drawer[^"]*data-\[side=bottom\]:starting:translate-y-full/);
-    assert.match(progressSource, /<Teleport to="body">[\s\S]*?<Transition[\s\S]*?leave-to-class="translate-y-full opacity-0 motion-reduce:translate-y-0"[\s\S]*?<div v-if="cameraOpen"/);
+    assert.match(progressSource, /<ProgressPhotoSession\s+v-if="cameraOpen"/);
+    assert.match(photoSessionSource, /<AppSheet\s[^>]*variant="drawer"/);
+    assert.match(appSheetSource, /<Sheet v-else-if="variant === 'drawer'"[^>]*>[\s\S]*?<SheetContent\s+side="bottom"/);
 });
 
 test('uses directional motion when entering and leaving recipe modes', () => {
@@ -48,7 +52,7 @@ test('uses directional motion when entering and leaving recipe modes', () => {
 });
 
 test('animates assistant changes and captured photos without list staggering', () => {
-    assert.match(assistantsSource, /<TransitionGroup[\s\S]*?<Card v-if="authorizedConnections\.length === 0" key="empty"[\s\S]*?<Card v-for="connection in authorizedConnections"/);
+    assert.match(assistantsSource, /<TransitionGroup[\s\S]*?<li v-for="connection in authorizedConnections" :key="connection\.id" data-motion-transform/);
     assert.match(addSource, /await animateCapturedPhoto\(selectedPhotos\.value\.length\)/);
     assert.match(addSource, /v-for="slot in photoLimit" :key="slot" :data-photo-slot="slot"/);
     assert.doesNotMatch(addSource, /delay-(?:30|50|75|100)/);
@@ -57,5 +61,7 @@ test('animates assistant changes and captured photos without list staggering', (
 test('reduces in-app motion to a short opacity transition', () => {
     assert.match(appStyles, /html\[data-reduce-motion\] \[data-motion-transform\] \{[\s\S]*?transform: none !important;[\s\S]*?transition-duration: 150ms !important;[\s\S]*?transition-property: opacity !important;/);
     assert.match(onboardingSource, /key="summary" data-motion-transform/);
-    assert.match(progressSource, /v-if="cameraOpen" data-motion-transform/);
+    const systemReducedMotion = appStyles.match(/@media \(prefers-reduced-motion: reduce\) \{\s+html \{[\s\S]*?\n\}/)?.[0] ?? '';
+    assert.match(systemReducedMotion, /\[data-slot='sheet-content'\]:not\(\[data-dragging\]\),[^{]*\{\s*transform: none !important;\s*translate: none !important;\s*scale: none !important;/);
+    assert.match(appStyles, /html\[data-reduce-motion\] \[data-slot='sheet-content'\]:not\(\[data-dragging\]\),[^{]*\{\s*transform: none !important;\s*translate: none !important;\s*scale: none !important;/);
 });

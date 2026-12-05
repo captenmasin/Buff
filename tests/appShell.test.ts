@@ -34,7 +34,7 @@ test('skips the sync reload while a navigation is pending or has changed the pag
         const run = new Function('page', 'syncInProgress', 'navigationPending', 'resumeSync', 'router', `
             const applyReducedMotion = () => {}, reconcileAds = () => {};
             const navigator = {onLine: true};
-            const document = {documentElement: {hasAttribute: () => false}};
+            const document = {documentElement: {dataset: {}, hasAttribute: () => false}};
             ${sync}; return syncOnResume;
         `)(page, progress, outcome === 'navigating', async () => { if (outcome === 'changed') page.url = '/progress'; }, {reload: ({onFinish}) => { reloads++; onFinish(); }});
         await run();
@@ -499,7 +499,7 @@ test('compiles the app shell template', () => {
     assert.deepEqual(compileTemplate({ source: descriptor.template!.content, filename: 'AppShell.vue', id: 'app-shell' }).errors, []);
 });
 
-test('keeps a themed non-interactive top safe-area backing outside every page scroll', () => {
+test('keeps an acid green non-interactive top safe-area backing on every page including authentication', () => {
     const styles = readFileSync(new URL('../resources/css/app.css', import.meta.url), 'utf8');
     const backing = styles.match(/#app::before,\s*html\[data-native-platform='ios'\] body::before\s*\{([^}]+)\}/)?.[1];
 
@@ -508,10 +508,9 @@ test('keeps a themed non-interactive top safe-area backing outside every page sc
     assert.match(backing, /position:\s*fixed;/);
     assert.match(backing, /inset:\s*0 0 auto;/);
     assert.match(backing, /height:\s*var\(--app-inset-top\);/);
-    assert.match(backing, /background:\s*var\(--background\);/);
+    assert.match(backing, /background:\s*var\(--brand-acid\);/);
     assert.match(backing, /pointer-events:\s*none;/);
     assert.doesNotMatch(backing, /(?:padding|margin|transform|opacity):/);
-    assert.match(styles, /html\[data-native-platform='ios'\] body::before\s*\{\s*background: var\(--brand-acid\);/);
 });
 
 test('keeps top safe-area backing below modal layers', () => {
@@ -667,12 +666,13 @@ test('names settings selection and inventory controls for assistive technology',
     assert.doesNotMatch(assistants, /aria-labelledby="authorized-assistants-heading"/);
 });
 
-test('keeps connected assistants MCP setup phone-first without desktop Codex instructions', () => {
+test('keeps assistant setup available beside the address copy action without terminal instructions', () => {
     const assistants = readFileSync(new URL('../resources/js/Pages/Settings/ConnectedAssistants.vue', import.meta.url), 'utf8');
 
-    assert.match(assistants, /Connect from your phone/);
-    assert.match(assistants, /shareMcpEndpoint/);
+    assert.match(assistants, /Connect an assistant/);
+    assert.match(assistants, /aria-label="Copy MCP server address"/);
     assert.match(assistants, /openAssistantSetup/);
+    assert.doesNotMatch(assistants, /settings-form-actions|shareMcpEndpoint/);
     assert.doesNotMatch(assistants, /Desktop setup/);
     assert.doesNotMatch(assistants, /codex mcp/);
 });

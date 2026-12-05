@@ -2,8 +2,9 @@
 import CloseButton from '../Components/CloseButton.vue';
 import axios from 'axios';
 import {PhDownloadSimple as Download} from '@phosphor-icons/vue';
-import {Head, Link, useForm, usePage} from '@inertiajs/vue3';
+import {Head, Link, router, useForm, usePage} from '@inertiajs/vue3';
 import {computed, onMounted, ref, watch} from 'vue';
+import {useMediaQuery} from '@vueuse/core';
 import {PhBell as Bell, PhRobot as Bot, PhCrown as Crown, PhBarbell as Dumbbell, PhHeartbeat as HeartPulse, PhKey as KeyRound, PhSignIn as LogIn, PhSignOut as LogOut, PhPalette as Palette, PhRuler as Ruler, PhShieldCheck as ShieldCheck, PhSlidersHorizontal as SlidersHorizontal, PhTarget as Target, PhTrash as Trash2, PhUser as UserRound} from '@phosphor-icons/vue';
 import {adPrivacyOptionsRequired, showAdPrivacyOptions, type AdAudience} from '../ads';
 import {storedAppearance, type Appearance} from '../appearance';
@@ -25,18 +26,19 @@ type MealReminders = Record<MealType, {
 }>;
 
 const props = defineProps<{
-    preferences: {
+    embedded?: boolean;
+    preferences?: {
         weight_unit: WeightUnit;
         height_unit: HeightUnit;
         eat_back: EatBack;
     };
-    mealReminders: MealReminders;
+    mealReminders?: MealReminders;
     reminders?: Record<string, {enabled: boolean}>;
-    healthConnect: {
+    healthConnect?: {
         is_android: boolean;
         status?: string | null;
     };
-    appleHealth: {
+    appleHealth?: {
         is_ios: boolean;
         status?: string | null;
     };
@@ -70,6 +72,13 @@ const adPrivacyChoicesRequired = ref(false);
 const adPrivacyChoicesOpening = ref(false);
 const offlineFoodsOpening = ref(false);
 const offlineFoodsError = ref('');
+const wideScreen = useMediaQuery('(min-width: 64rem)');
+
+watch(wideScreen, (wide) => {
+    if (wide && !props.embedded) {
+        router.visit('/settings/goals', {replace: true});
+    }
+});
 
 async function openOfflineFoods() {
     if (offlineFoodsOpening.value) return;
@@ -102,24 +111,26 @@ const passwordResetUrl = computed(() => {
         : '/account/forgot-password';
 });
 const healthName = computed(() => {
-    if (props.appleHealth.is_ios === true) {
+    if (props.appleHealth?.is_ios === true || document.documentElement.dataset.nativePlatform === 'ios') {
         return 'Apple Health';
     }
 
-    if (props.healthConnect.is_android === true) {
+    if (props.healthConnect?.is_android === true || document.documentElement.dataset.nativePlatform === 'android') {
         return 'Health Connect';
     }
 
     return null;
 });
 const unitsDetail = computed(() => {
+    if (!props.preferences) return undefined;
     const weight = props.preferences.weight_unit === 'st_lb' ? 'st/lb' : props.preferences.weight_unit;
     const height = props.preferences.height_unit === 'in' ? 'ft/in' : 'cm';
 
     return `${weight}, ${height}`;
 });
 const reminderDetail = computed(() => {
-    const enabled = Object.values(props.reminders ?? props.mealReminders).filter(reminder => reminder.enabled);
+    if (!props.reminders && !props.mealReminders) return undefined;
+    const enabled = Object.values(props.reminders ?? props.mealReminders ?? {}).filter(reminder => reminder.enabled);
 
     return enabled.length === 0 ? 'Off' : `${enabled.length} on`;
 });
@@ -173,6 +184,9 @@ watch(() => deleteAccountForm.errors.password, (error) => {
 });
 
 onMounted(() => {
+    if (!props.embedded && window.matchMedia('(min-width: 64rem)').matches) {
+        router.visit('/settings/goals', {replace: true});
+    }
     if (deleteAccountForm.errors.password) {
         deleteAccountOpen.value = true;
     }
@@ -182,11 +196,15 @@ onMounted(() => {
 </script>
 
 <template>
-    <Head title="Settings"/>
+    <Head v-if="!embedded" title="Settings"/>
 
-    <section class="space-y-6">
-        <SettingsPageHeader back-href="/" back-label="Back to previous screen">Settings</SettingsPageHeader>
+    <section class="mx-auto w-full max-w-xl" :class="embedded ? 'settings-menu' : 'space-y-6 lg:hidden'">
+        <h2 v-if="embedded" class="page-title page-title-compact flex min-h-11 items-center">Settings</h2>
+        <template v-else>
+            <SettingsPageHeader back-href="/" back-label="Back to previous screen">Settings</SettingsPageHeader>
+        </template>
 
+        <div class="settings-menu-items space-y-6">
         <SettingsGroup title="Account">
             <template v-if="page.props.buff.account">
                 <SettingsRow href="/settings/account" :icon="UserRound" :supporting="page.props.buff.account.email">
@@ -203,7 +221,7 @@ onMounted(() => {
         <SettingsGroup title="Health & nutrition">
             <SettingsRow href="/settings/goals" :icon="Target">Goals</SettingsRow>
             <SettingsRow href="/settings/body-profile" :icon="SlidersHorizontal">Body profile</SettingsRow>
-            <SettingsRow href="/settings/exercise" :icon="Dumbbell" :detail="eatBackLabels[preferences.eat_back]">Exercise calories</SettingsRow>
+            <SettingsRow href="/settings/exercise" :icon="Dumbbell" :detail="preferences ? eatBackLabels[preferences.eat_back] : undefined">Exercise calories</SettingsRow>
         </SettingsGroup>
 
         <SettingsGroup title="Preferences">
@@ -284,5 +302,6 @@ onMounted(() => {
                 </div>
             </form>
         </AppSheet>
+        </div>
     </section>
 </template>

@@ -19,6 +19,16 @@ beforeEach(function (): void {
     ]);
 });
 
+it('includes the selected read-only permission in app-first approval', function (): void {
+    $token = str_repeat('A', 64);
+    Http::fake(['*/mcp/browser-approvals' => Http::response(['status' => 'approved'])]);
+
+    $this->post('/mcp-approve', ['token' => $token, 'access_mode' => 'read_only'])->assertRedirect(route('mcp.approval.complete'));
+
+    Http::assertSent(fn (ClientRequest $request): bool => str_ends_with($request->url(), '/mcp/browser-approvals')
+        && $request['access_mode'] === 'read_only' && $request['token'] === $token);
+});
+
 it('resolves a deep-link token without approving it', function (): void {
     $token = str_repeat('A', 64);
     Http::fake([

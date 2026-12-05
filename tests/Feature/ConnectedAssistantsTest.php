@@ -31,6 +31,8 @@ it('lists connected assistants from the account API', function (): void {
             'linked_at' => '2026-08-24T10:00:00+00:00',
             'last_used_at' => '2026-08-24T11:00:00+00:00',
             'revoked_at' => null,
+            'access_mode' => 'read_only',
+            'activity' => [['tool' => 'get-daily-summary', 'outcome' => 'success', 'created_at' => '2026-12-05T12:00:00Z']],
         ], [
             'id' => $claudeId,
             'client_name' => 'Claude',
@@ -48,6 +50,8 @@ it('lists connected assistants from the account API', function (): void {
             ->where('connections.0.id', $chatGptId)
             ->where('connections.0.clientName', 'ChatGPT')
             ->where('connections.0.revokedAt', null)
+            ->where('connections.0.accessMode', 'read_only')
+            ->where('connections.0.activity.0.tool', 'get-daily-summary')
             ->where('connections.1.clientName', 'Claude')
             ->where('connections.1.revokedAt', '2026-08-21T10:00:00+00:00')
             ->where('error', null)
@@ -56,6 +60,25 @@ it('lists connected assistants from the account API', function (): void {
     Http::assertSent(fn (ClientRequest $request): bool => $request->method() === 'GET'
         && $request->url() === 'https://api.usebuff.app/api/v1/mcp/connections'
         && $request->hasHeader('Authorization', 'Bearer mobile-token'));
+});
+
+it('saves an assistants access mode through the account API', function (): void {
+    $id = '10000000-0000-4000-8000-000000000042';
+    Http::fake(['*/mcp/connections/'.$id => Http::response(status: 204)]);
+
+    $this->from('/settings/connected-assistants')->put('/settings/connected-assistants/'.$id, ['access_mode' => 'read_only'])
+        ->assertRedirect('/settings/connected-assistants')->assertSessionHas('message', 'Assistant access updated.');
+
+    Http::assertSent(fn (ClientRequest $request): bool => $request->method() === 'PUT'
+        && str_ends_with($request->url(), '/mcp/connections/'.$id) && $request['access_mode'] === 'read_only');
+});
+
+it('retains errors when access updates fail instead of claiming success', function (): void {
+    $id = '10000000-0000-4000-8000-000000000042';
+    Http::fake(['*/mcp/connections/'.$id => Http::response(['message' => 'Access could not be updated.'], 503)]);
+
+    $this->from('/settings/connected-assistants')->put('/settings/connected-assistants/'.$id, ['access_mode' => 'read_only'])
+        ->assertSessionHasErrors('connection')->assertSessionMissing('message');
 });
 
 it('hides MCP installation when no endpoint is configured', function (): void {

@@ -33,6 +33,7 @@ const emit = defineEmits<{
 
 const dragY = ref(0)
 const dragging = ref(false)
+const dismissedByDrag = ref(false)
 const backgroundGesture = inject<DrawerBackgroundGesture>('drawerBackgroundGesture')
 let drawerHeight = 1
 let pointerStartY = 0
@@ -85,15 +86,10 @@ const drawerStyle = computed(() => {
     return Object.keys(style).length > 0 ? style : undefined
 })
 
-function isDesktopDrawer(): boolean {
-    return window.matchMedia('(width >= 40rem)').matches
-}
-
 function canDrag(): boolean {
     return props.variant === 'drawer'
         && props.dismissible
         && props.open
-        && !isDesktopDrawer()
 }
 
 function onOpenChange(open: boolean) {
@@ -185,6 +181,7 @@ function endDrag(timeStamp = lastT) {
 
     const shouldClose = canDrag() && (dragY.value > 96
         || (dragY.value >= 12 && timeStamp - lastT <= 100 && velocity > 0.45))
+    dismissedByDrag.value = shouldClose
     resetDrag(shouldClose)
 
     if (shouldClose) {
@@ -355,6 +352,7 @@ function onHandleTouchCancel() {
 }
 
 watch(() => props.open, open => {
+    if (open) dismissedByDrag.value = false
     if (!open) resetDrag(true)
     if (open && props.inline) {
         inlineTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -390,9 +388,9 @@ onBeforeUnmount(() => {
             aria-modal="true"
             :aria-labelledby="labelledBy"
             :data-app-sheet="labelledBy"
-            :overlay-class="viewport ? '' : 'sm:left-64'"
             :data-dragging="dragging || undefined"
-            :class="cn('max-h-[88dvh] gap-0 overflow-y-auto overscroll-contain border-0 px-6 pb-(--drawer-bottom-padding) pt-2 max-[360px]:px-5 sm:max-w-lg', viewport ? 'mx-auto overflow-hidden pb-0' : 'bottom-drawer sm:left-64', dragging && 'select-none', props.class)"
+            :data-dismissed-by-drag="dismissedByDrag || undefined"
+            :class="cn('max-h-[88dvh] gap-0 overflow-y-auto overscroll-contain border-0 px-6 pb-(--drawer-bottom-padding) pt-2 max-[360px]:px-5 sm:max-w-lg', viewport ? 'mx-auto overflow-hidden pb-0' : 'bottom-drawer', dragging && 'select-none', props.class)"
             :style="drawerStyle"
             @open-auto-focus="focusViewportHeading"
             @close-auto-focus="emit('closeAutoFocus', $event)"
@@ -408,7 +406,7 @@ onBeforeUnmount(() => {
             <DialogTitle class="sr-only">{{ title }}</DialogTitle>
             <DialogDescription class="sr-only">{{ description }}</DialogDescription>
             <div
-                class="relative z-20 flex shrink-0 cursor-grab touch-none justify-center pb-2 pt-1 before:absolute before:-top-2 before:left-1/2 before:h-11 before:w-24 before:-translate-x-1/2 before:content-[''] active:cursor-grabbing sm:hidden"
+                class="relative z-20 flex shrink-0 cursor-grab touch-none justify-center pb-2 pt-1 before:absolute before:-top-2 before:left-1/2 before:h-11 before:w-24 before:-translate-x-1/2 before:content-[''] active:cursor-grabbing"
                 data-drawer-handle
                 @pointerdown="onHandlePointerDown"
                 @pointermove="onHandlePointerMove"

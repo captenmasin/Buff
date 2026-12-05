@@ -37,6 +37,7 @@ function render(template: string, values: Record<string, unknown>) {
             FoodThumbnail: {template: '<span class="size-10" />'},
             CalendarIcon: {template: '<svg />'},
             Settings: {template: '<svg />'},
+            OfflineStatus: {template: '<span />'},
             PageHeader: {template: '<header><h1><slot /></h1><slot name="actions" /></header>'},
             BuffLogo: {
                 props: {subscriptionActive: Boolean, large: Boolean, onAccent: Boolean},
@@ -90,6 +91,23 @@ test('replaces Settings with an active Workouts destination in the primary navig
     assert.match(html, /href="\/" aria-label="Home"/);
     assert.match(html, /href="\/progress" aria-label="Progress"/);
     assert.doesNotMatch(html, /href="\/settings"/);
+});
+
+test('keeps Settings and Add accessible from the tablet rail without a second header', async () => {
+    const shell = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
+    const rail = shell.match(/<aside\b[^]*?<\/aside>/)?.[0];
+    assert.ok(rail);
+
+    for (const path of ['/', '/settings', '/settings/goals']) for (const subscriptionActive of [false, true]) {
+        const html = await render(rail, {navItems: [], path, isSettingsSubpage: path.startsWith('/settings/'), subscriptionActive});
+
+        assert.match(html, /href="\/"[^>]*aria-label="Buff(?: Plus)? home"/);
+        assert.match(html, /src="\/logo-ink.svg"/);
+        assert.match(html, /aria-label="Add"/);
+        assert.match(html, /href="\/settings"/);
+        assert.equal(/href="\/settings" aria-current="page"/.test(html), path.startsWith('/settings'));
+        assert.equal(html.includes('aria-hidden="true"> Plus'), subscriptionActive);
+    }
 });
 
 test('keeps the working date picker in Home content below the global header', async () => {
