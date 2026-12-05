@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StonesPoundsInput from '../Components/StonesPoundsInput.vue';
 import { Head, useForm, usePage } from '@inertiajs/vue3';
 import axios from 'axios';
 import { computed, onMounted, ref, watch } from 'vue';
@@ -13,6 +14,8 @@ import {
     heightFromCm,
     heightToCm,
     inchesFromFeetAndInches,
+    formatWeight,
+    weightUnitLabel,
     weightFromKg,
     weightToKg,
     type HeightUnit,
@@ -208,7 +211,7 @@ const nextDisabled = computed(() => {
 const paceOptions = computed(() => {
     const isLoss = form.goal === 'lose';
 
-    if (form.weight_unit === 'lb') {
+    if (form.weight_unit !== 'kg') {
         const pounds = isLoss ? [0.5, 1, 1.5] : [0.25, 0.5, 1];
 
         return pounds.map((value, index) => ({
@@ -490,16 +493,18 @@ onMounted(() => {
                             <h1 class="page-title">What’s your current weight?</h1>
                             <p class="mt-2 text-lg font-medium text-muted-foreground">Buff uses this as the starting point for progress.</p>
                         </header>
-                        <div class="grid grid-cols-2 gap-2 rounded-2xl bg-muted p-1" role="radiogroup" aria-label="Weight unit">
+                        <div class="grid grid-cols-3 gap-2 rounded-2xl bg-muted p-1" role="radiogroup" aria-label="Weight unit">
                             <button type="button" role="radio" class="h-11 rounded-xl font-medium" :class="form.weight_unit === 'kg' ? 'bg-card shadow-sm' : 'text-muted-foreground'" :aria-checked="form.weight_unit === 'kg'" @click="setWeightUnit('kg')">Kilograms</button>
                             <button type="button" role="radio" class="h-11 rounded-xl font-medium" :class="form.weight_unit === 'lb' ? 'bg-card shadow-sm' : 'text-muted-foreground'" :aria-checked="form.weight_unit === 'lb'" @click="setWeightUnit('lb')">Pounds</button>
+                            <button type="button" role="radio" class="h-11 rounded-xl font-medium" :class="form.weight_unit === 'st_lb' ? 'bg-card shadow-sm' : 'text-muted-foreground'" :aria-checked="form.weight_unit === 'st_lb'" @click="setWeightUnit('st_lb')">st / lb</button>
                         </div>
-                        <label class="block">
-                            <span class="field-label">Current {{ form.weight_unit }}</span>
-                            <Input v-model="currentWeightDisplay" type="number" inputmode="decimal" :min="currentWeightMinimum" :max="weightMaximum" step="0.1" autofocus class="mt-2 h-16 rounded-xl px-4 text-lg" :aria-invalid="Boolean(form.errors.current_weight_kg) || (currentWeightDisplay !== '' && !currentWeightIsValid)" @keyup.enter="nextStep" name="current_weight_kg" />
-                            <span v-if="currentWeightDisplay !== '' && !currentWeightIsValid" class="mt-2 block text-sm text-destructive">Current weight must be between {{ currentWeightMinimum }} and {{ weightMaximum }} {{ form.weight_unit }}.</span>
+                        <div class="block">
+                            <label for="current-weight" class="field-label">Current weight ({{ weightUnitLabel(form.weight_unit) }})</label>
+                            <StonesPoundsInput v-if="form.weight_unit === 'st_lb'" id="current-weight" v-model="currentWeightDisplay" name="current_weight_kg" label="Current weight" :max="weightMaximum" :invalid="Boolean(form.errors.current_weight_kg)" class="mt-2" @keyup.enter="nextStep" />
+                            <Input v-else id="current-weight" v-model="currentWeightDisplay" type="number" inputmode="decimal" :min="currentWeightMinimum" :max="weightMaximum" step="0.1" autofocus class="mt-2 h-16 rounded-xl px-4 text-lg" :aria-invalid="Boolean(form.errors.current_weight_kg) || (currentWeightDisplay !== '' && !currentWeightIsValid)" @keyup.enter="nextStep" name="current_weight_kg" />
+                            <span v-if="currentWeightDisplay !== '' && !currentWeightIsValid" class="mt-2 block text-sm text-destructive">Current weight must be between {{ formatWeight(currentWeightMinimum, form.weight_unit) }} and {{ formatWeight(weightMaximum, form.weight_unit) }}.</span>
                             <span v-if="form.errors.current_weight_kg" class="mt-2 block text-sm text-destructive">{{ form.errors.current_weight_kg }}</span>
-                        </label>
+                        </div>
                     </template>
 
                     <template v-else-if="currentStep === 'activity'">
@@ -530,15 +535,16 @@ onMounted(() => {
                     <template v-else-if="currentStep === 'target_weight'">
                         <header>
                             <h1 class="page-title">What’s your target weight?</h1>
-                            <p class="mt-2 text-lg font-medium text-muted-foreground">Choose a {{ form.goal === 'lose' ? 'lower' : 'higher' }} weight than your current {{ currentWeightDisplay }} {{ form.weight_unit }}.</p>
+                            <p class="mt-2 text-lg font-medium text-muted-foreground">Choose a {{ form.goal === 'lose' ? 'lower' : 'higher' }} weight than your current {{ formatWeight(currentWeightDisplay, form.weight_unit) }}.</p>
                         </header>
-                        <label class="block">
-                            <span class="field-label">Target {{ form.weight_unit }}</span>
-                            <Input v-model="targetWeightDisplay" type="number" inputmode="decimal" :min="targetWeightMinimum" :max="weightMaximum" step="0.1" autofocus class="mt-2 h-16 rounded-xl px-4 text-lg" :aria-invalid="Boolean(form.errors.target_weight_kg) || (targetWeightDisplay !== '' && !selectedTargetIsValid)" @keyup.enter="nextStep" name="target_weight_kg" />
-                            <span v-if="targetWeightDisplay !== '' && !targetWeightIsWithinBounds" class="mt-2 block text-sm text-destructive">Target weight must be between {{ targetWeightMinimum }} and {{ weightMaximum }} {{ form.weight_unit }}.</span>
+                        <div class="block">
+                            <label for="target-weight" class="field-label">Target weight ({{ weightUnitLabel(form.weight_unit) }})</label>
+                            <StonesPoundsInput v-if="form.weight_unit === 'st_lb'" id="target-weight" v-model="targetWeightDisplay" name="target_weight_kg" label="Target weight" :max="weightMaximum" :invalid="Boolean(form.errors.target_weight_kg)" class="mt-2" @keyup.enter="nextStep" />
+                            <Input v-else id="target-weight" v-model="targetWeightDisplay" type="number" inputmode="decimal" :min="targetWeightMinimum" :max="weightMaximum" step="0.1" autofocus class="mt-2 h-16 rounded-xl px-4 text-lg" :aria-invalid="Boolean(form.errors.target_weight_kg) || (targetWeightDisplay !== '' && !selectedTargetIsValid)" @keyup.enter="nextStep" name="target_weight_kg" />
+                            <span v-if="targetWeightDisplay !== '' && !targetWeightIsWithinBounds" class="mt-2 block text-sm text-destructive">Target weight must be between {{ formatWeight(targetWeightMinimum, form.weight_unit) }} and {{ formatWeight(weightMaximum, form.weight_unit) }}.</span>
                             <span v-else-if="targetWeightDisplay !== '' && !selectedTargetIsValid" class="mt-2 block text-sm text-destructive">Target weight must be {{ form.goal === 'lose' ? 'below' : 'above' }} your current weight.</span>
                             <span v-if="form.errors.target_weight_kg" class="mt-2 block text-sm text-destructive">{{ form.errors.target_weight_kg }}</span>
-                        </label>
+                        </div>
                     </template>
 
                     <template v-else-if="currentStep === 'pace'">

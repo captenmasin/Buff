@@ -29,7 +29,7 @@ class LocalAccountData
 
     public function wipe(): void
     {
-        $this->mealReminders->sync((new AppPreference)->mealReminders());
+        $this->mealReminders->sync((new AppPreference)->reminders());
         $this->bodyMetricPhotos->discardAll();
         $this->progressPhotos->discardAll();
 

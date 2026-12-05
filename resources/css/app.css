@@ -70,7 +70,7 @@
     --workout: #3d6b32;
     --protein: #008cda;
     --carbs: #dc6509;
-    --fat: #ed4162;
+    --fat: #8854d0;
     --danger-soft: #fbeceb;
     --danger-soft-foreground: #8a1f16;
     --warning-soft: #fbf3dc;
@@ -138,7 +138,7 @@
     --workout: #8fbe76;
     --protein: #42bfff;
     --carbs: #ffa23b;
-    --fat: #ff708d;
+    --fat: #b794f4;
     --card-shadow: 0 1px 2px rgb(0 0 0 / 0.24), 0 10px 28px rgb(0 0 0 / 0.18);
     --dialog-shadow: 0 0 0 1px rgb(255 255 255 / 0.1), 0 30px 80px rgb(0 0 0 / 0.3);
     --chart-1: var(--brand-violet);
@@ -414,6 +414,15 @@ body:has(#app[data-drawer-background]) {
     position: relative;
 }
 
+.app-page-content:has(.settings-editor),
+.app-page-content:has(.settings-editor) > div,
+.app-route-frame:has(.settings-editor),
+.app-route-content:has(.settings-editor) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+}
+
 .page-slide-enter-active,
 .page-slide-leave-active {
     transition:
@@ -456,7 +465,7 @@ html[data-reduce-motion] .app-route-content {
 }
 
 :root .tst-viewport[data-position^=bottom] .tst-slot {
-    bottom: calc(var(--app-inset-bottom) + var(--toast-bottom-offset, 0px) + 1rem);
+    bottom: calc(max(calc(var(--app-inset-bottom) + var(--toast-bottom-offset, 0px)), var(--toast-actions-offset, 0px)) + 1rem);
 }
 
 html[data-reduce-motion] .tst-viewport .tst {
@@ -498,6 +507,19 @@ html[data-reduce-motion] .tst-viewport :is(.tst-ghost, .tst-timer) {
 
 .app-shell.without-bottom-nav .app-page-content {
     padding-bottom: calc(var(--app-inset-bottom) + 2rem + var(--ad-banner-height, 0px));
+}
+
+.app-shell.without-bottom-nav .app-page-content:has(.settings-form-actions) {
+    padding-bottom: var(--ad-banner-height, 0px);
+}
+
+.settings-form-actions {
+    position: sticky;
+    inset-block-end: var(--ad-banner-height, 0px);
+    z-index: 10;
+    flex-shrink: 0;
+    padding-block: 1rem calc(1rem + var(--app-inset-bottom));
+    background: var(--background);
 }
 
 #app:has(.app-shell)::before {

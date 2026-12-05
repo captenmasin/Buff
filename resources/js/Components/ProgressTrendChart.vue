@@ -20,6 +20,7 @@ const props = withDefaults(defineProps<{
     lines: string[];
     dashed?: string[];
     valueSuffix?: string;
+    valueFormatter?: (value: number) => string;
 }>(), {
     dashed: () => [],
     valueSuffix: '',
@@ -79,6 +80,7 @@ const tooltipRoot = typeof document === 'undefined' ? undefined : document.body;
 const tooltipTemplate = computed(() => componentToString(tooltipConfig.value, ChartTooltipContent, {
     labelFormatter: formatChartTooltipDate,
     valueSuffix: props.valueSuffix,
+    valueFormatter: props.valueFormatter,
 }));
 
 function colorFor(key: string): string {
@@ -86,7 +88,7 @@ function colorFor(key: string): string {
 }
 
 function formatYTick(value: number | Date): string {
-    return Number(value).toLocaleString(undefined, { maximumFractionDigits: 1 });
+    return props.valueFormatter?.(Number(value)) ?? Number(value).toLocaleString(undefined, { maximumFractionDigits: 1 });
 }
 </script>
 

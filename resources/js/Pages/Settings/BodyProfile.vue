@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {Head, useForm} from '@inertiajs/vue3';
+import {ref} from 'vue';
 import BodyProfileEditor from '../../Components/BodyProfileEditor.vue';
-import Card from '../../Components/Card.vue';
 import SettingsPageHeader from '../../Components/SettingsPageHeader.vue';
 import Button from '../../Components/ui/button/Button.vue';
 import {type ActivityLevel, type Sex} from '../../bodyProfile';
@@ -26,38 +26,44 @@ const profileForm = useForm({
     sex: props.bodyProfile.sex ?? '',
     activity_level: props.bodyProfile.activity_level ?? '',
 });
+const profileEditorKey = ref(0);
+
+function resetBodyProfile(): void {
+    profileForm.resetAndClearErrors();
+    profileEditorKey.value += 1;
+}
 
 function saveBodyProfile() {
     profileForm.transform((data) => ({
         ...data,
         height_cm: heightToCm(data.height_cm, props.preferences.height_unit),
-    })).put('/settings/body-profile', {preserveScroll: true});
+    })).put('/settings/body-profile', {
+        preserveScroll: true,
+        onSuccess: () => profileForm.defaults(),
+    });
 }
 </script>
 
 <template>
     <Head title="Body profile"/>
 
-    <section class="space-y-5">
+    <section class="settings-editor flex flex-1 flex-col gap-6">
         <SettingsPageHeader>Body profile</SettingsPageHeader>
 
-        <Card>
-            <div class="space-y-3">
-                <div>
-                    <p class="text-sm text-muted-foreground">Used for BMI and calorie estimates. Weight and body-fat goals live under Goals.</p>
-                </div>
-                <form class="space-y-3" @submit.prevent="saveBodyProfile" v-form-feedback="profileForm">
-                    <BodyProfileEditor
-                        v-model:age="profileForm.age"
-                        v-model:sex="profileForm.sex"
-                        v-model:height="profileForm.height_cm"
-                        v-model:activity_level="profileForm.activity_level"
-                        :height-unit="preferences.height_unit"
-                        :errors="profileForm.errors"
-                    />
-                    <Button class="w-full" :loading="profileForm.processing" loading-label="Saving profile…">Save profile</Button>
-                </form>
+        <form class="flex w-full max-w-xl flex-1 flex-col gap-8" @submit.prevent="saveBodyProfile" v-form-feedback="profileForm">
+            <BodyProfileEditor
+                :key="profileEditorKey"
+                v-model:age="profileForm.age"
+                v-model:sex="profileForm.sex"
+                v-model:height="profileForm.height_cm"
+                v-model:activity_level="profileForm.activity_level"
+                :height-unit="preferences.height_unit"
+                :errors="profileForm.errors"
+            />
+            <div data-form-actions class="settings-form-actions mt-auto grid grid-cols-2 gap-3">
+                <Button type="button" variant="surface" :disabled="profileForm.processing || !profileForm.isDirty" @click="resetBodyProfile">Reset</Button>
+                <Button type="submit" :disabled="!profileForm.isDirty" :loading="profileForm.processing" loading-label="Saving profile…">Save profile</Button>
             </div>
-        </Card>
+        </form>
     </section>
 </template>

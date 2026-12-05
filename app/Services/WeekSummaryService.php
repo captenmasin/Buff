@@ -177,10 +177,18 @@ class WeekSummaryService
         }
 
         $deltaKg = round((float) $metrics->last()->weight_kg - (float) $metrics->first()->weight_kg, 1);
-        $unit = AppPreference::current()->weight_unit === 'lb' ? 'lb' : 'kg';
-        $display = $unit === 'lb'
+        $unit = AppPreference::current()->displayWeightUnit();
+        $display = $unit !== 'kg'
             ? round(abs($deltaKg) * 2.2046226218, 1)
             : abs($deltaKg);
+
+        if ($unit === 'st_lb') {
+            $tenths = (int) round($display * 10);
+            $stones = intdiv($tenths, 140);
+            $pounds = ($tenths % 140) / 10;
+            $display = "{$stones} st {$pounds}";
+            $unit = 'lb';
+        }
 
         $direction = match (true) {
             $deltaKg > 0 => 'up',

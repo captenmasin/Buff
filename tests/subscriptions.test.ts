@@ -308,8 +308,7 @@ test('keeps unlock server-authoritative and renders the required store controls'
     assert.match(page, /axios\.post\('\/subscription\/refresh'\)/);
     assert.match(page, /isSubscriptionActive\(account\.value\?\.subscription\)/);
     assert.match(page, /platformResolved && platform === 'unsupported'/);
-    assert.match(page, /<SettingsPageHeader>Subscription<\/SettingsPageHeader>/);
-    assert.match(page, /<h2 class="card-title">Buff\+<\/h2>/);
+    assert.match(page, /<SettingsPageHeader>Buff\+<\/SettingsPageHeader>/);
     assert.match(page, /AI meal analysis and follow-ups/);
     assert.match(page, /No ads/);
     assert.doesNotMatch(page, /Buff\+ inactive/);
@@ -320,6 +319,49 @@ test('keeps unlock server-authoritative and renders the required store controls'
     assert.match(page, /https:\/\/usebuff\.app\/support\//);
     assert.match(add, /subscription_required/);
     assert.match(add, /View Buff\+/);
+});
+
+test('shows plan pricing and renewal terms only before subscribing, with store actions still available', async () => {
+    const source = readFileSync(new URL('../resources/js/Pages/Settings/Subscription.vue', import.meta.url), 'utf8');
+    const template = parse(source).descriptor.template!.content;
+    const annual = {
+        kind: 'annual', packageIdentifier: 'annual', productIdentifier: 'annual-product',
+        localizedPrice: '£24.99', localizedPeriod: '1 year',
+        introductoryOffer: {isFreeTrial: true, localizedPeriod: '1 week'},
+    };
+
+    for (const active of [false, true]) {
+        const html = await renderToString(createSSRApp({
+            template,
+            components: {
+                Head: {template: '<span />'},
+                SettingsPageHeader: {template: '<h1><slot /></h1>'},
+                Button: {template: '<button><slot /></button>'},
+                Check: {template: '<svg />'},
+                ExternalLink: {template: '<svg />'},
+                Link: {template: '<a><slot /></a>'},
+            },
+            setup: () => ({
+                active, account: {subscription: {product_id: 'annual-product'}}, packages: [annual],
+                platform: 'ios', platformResolved: true, expiryLabel: null, busy: null,
+                refreshing: false, statusMessage: '', errorMessage: '',
+                manageUrl: 'https://apps.apple.com/account/subscriptions', subscriptionPackageButtonLabel,
+                purchase() {}, restorePurchases() {}, openManagement() {}, refreshServer() {},
+            }),
+        }));
+
+        assert.match(html, /Manage subscription/);
+        assert.match(html, /Restore purchases/);
+        if (active) {
+            assert.match(html, /Buff\+ active/);
+            assert.doesNotMatch(html, /Choose annual|Auto-renews|Subscribe in the mobile app/);
+        } else {
+            assert.match(html, /£24\.99/);
+            assert.match(html, /1 week free/);
+            assert.match(html, /Auto-renews for 1 year at £24\.99/);
+            assert.match(html, /Choose annual/);
+        }
+    }
 });
 
 test('keeps native store setup errors actionable across entitlement refreshes', () => {

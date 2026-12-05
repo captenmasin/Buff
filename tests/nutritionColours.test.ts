@@ -7,8 +7,8 @@ const light = css.match(/:root \{([^]*?)\n\}/)![1];
 const dark = css.match(/\.dark \{([^]*?)\n\}/)![1];
 
 for (const [name, source, expected] of [
-    ['light', light, {protein: '#008cda', carbs: '#dc6509', fat: '#ed4162', success: '#00a16b', 'success-soft': '#e0f8ed'}],
-    ['dark', dark, {protein: '#42bfff', carbs: '#ffa23b', fat: '#ff708d', success: '#35e59c', 'success-soft': '#153c2a'}],
+    ['light', light, {protein: '#008cda', carbs: '#dc6509', fat: '#8854d0', success: '#00a16b', 'success-soft': '#e0f8ed'}],
+    ['dark', dark, {protein: '#42bfff', carbs: '#ffa23b', fat: '#b794f4', success: '#35e59c', 'success-soft': '#153c2a'}],
 ] as const) {
     test(`uses the selected bright palette and tinted calorie track in ${name} mode`, () => {
         const tokens = Object.fromEntries([...source.matchAll(/--([a-z-]+):\s*(#[a-f0-9]+);/g)].map(match => [match[1], match[2]]));

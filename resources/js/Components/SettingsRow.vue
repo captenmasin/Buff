@@ -22,7 +22,7 @@ const props = withDefaults(defineProps<{
 
 const showChevron = computed(() => props.disclose ?? (props.href !== '' && props.method === 'get'));
 const rowClass = computed(() => [
-    'flex min-h-14 w-full items-center gap-3 bg-transparent py-3 text-left text-sm leading-snug no-underline active:bg-muted/80 ',
+    '-mx-2 flex min-h-14 w-[calc(100%+1rem)] items-center gap-3 rounded-xl bg-transparent px-2 py-3 text-left text-sm leading-snug no-underline active:bg-muted/40',
     props.destructive ? 'text-destructive' : 'text-foreground',
 ]);
 </script>

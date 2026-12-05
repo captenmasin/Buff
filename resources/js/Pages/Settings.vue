@@ -31,6 +31,7 @@ const props = defineProps<{
         eat_back: EatBack;
     };
     mealReminders: MealReminders;
+    reminders?: Record<string, {enabled: boolean}>;
     healthConnect: {
         is_android: boolean;
         status?: string | null;
@@ -77,7 +78,7 @@ async function openOfflineFoods() {
     try {
         await axios.post('/native/offline-foods/open');
     } catch {
-        offlineFoodsError.value = 'Could not open offline foods. Try again.';
+        offlineFoodsError.value = 'Could not open offline barcodes. Try again.';
     } finally {
         offlineFoodsOpening.value = false;
     }
@@ -112,14 +113,13 @@ const healthName = computed(() => {
     return null;
 });
 const unitsDetail = computed(() => {
-    const weight = props.preferences.weight_unit === 'lb' ? 'lb' : 'kg';
+    const weight = props.preferences.weight_unit === 'st_lb' ? 'st/lb' : props.preferences.weight_unit;
     const height = props.preferences.height_unit === 'in' ? 'ft/in' : 'cm';
 
     return `${weight}, ${height}`;
 });
 const reminderDetail = computed(() => {
-    const enabled = (['breakfast', 'lunch', 'dinner'] as const)
-        .filter((meal) => props.mealReminders[meal].enabled);
+    const enabled = Object.values(props.reminders ?? props.mealReminders).filter(reminder => reminder.enabled);
 
     return enabled.length === 0 ? 'Off' : `${enabled.length} on`;
 });
@@ -187,7 +187,7 @@ onMounted(() => {
     <section class="space-y-6">
         <SettingsPageHeader back-href="/" back-label="Back to previous screen">Settings</SettingsPageHeader>
 
-        <SettingsGroup title="My Account">
+        <SettingsGroup title="Account">
             <template v-if="page.props.buff.account">
                 <SettingsRow href="/settings/account" :icon="UserRound" :supporting="page.props.buff.account.email">
                     Edit profile
@@ -197,20 +197,26 @@ onMounted(() => {
             <template v-else>
                 <SettingsRow href="/account/login" :icon="LogIn">Sign in</SettingsRow>
             </template>
-        </SettingsGroup>
-
-        <SettingsGroup>
             <SettingsRow href="/settings/subscription" :icon="Crown" :detail="subscriptionDetail">Buff+</SettingsRow>
         </SettingsGroup>
 
-        <SettingsGroup title="Preferences">
-            <SettingsRow v-if="page.props.buff.native_navigation" :icon="Download" :disclose="true" :disabled="offlineFoodsOpening" :supporting="offlineFoodsError" @click="openOfflineFoods">Offline foods</SettingsRow>
+        <SettingsGroup title="Health & nutrition">
             <SettingsRow href="/settings/goals" :icon="Target">Goals</SettingsRow>
-            <SettingsRow href="/settings/appearance" :icon="Palette" :detail="appearanceLabels[appearance]">Appearance</SettingsRow>
-            <SettingsRow href="/settings/reminders" :icon="Bell" :detail="reminderDetail">Meal reminders</SettingsRow>
             <SettingsRow href="/settings/body-profile" :icon="SlidersHorizontal">Body profile</SettingsRow>
-            <SettingsRow href="/settings/units" :icon="Ruler" :detail="unitsDetail">Units</SettingsRow>
             <SettingsRow href="/settings/exercise" :icon="Dumbbell" :detail="eatBackLabels[preferences.eat_back]">Exercise calories</SettingsRow>
+        </SettingsGroup>
+
+        <SettingsGroup title="Preferences">
+            <SettingsRow href="/settings/appearance" :icon="Palette" :detail="appearanceLabels[appearance]">Appearance</SettingsRow>
+            <SettingsRow href="/settings/units" :icon="Ruler" :detail="unitsDetail">Units</SettingsRow>
+            <SettingsRow href="/settings/reminders" :icon="Bell" :detail="reminderDetail">Reminders</SettingsRow>
+            <SettingsRow v-if="page.props.buff.native_navigation" :icon="Download" :disclose="true" :disabled="offlineFoodsOpening" :supporting="offlineFoodsError" @click="openOfflineFoods">Offline barcodes</SettingsRow>
+            <SettingsRow v-else href="/settings/offline-barcodes" :icon="Download">Offline barcodes</SettingsRow>
+        </SettingsGroup>
+
+        <SettingsGroup v-if="healthName || page.props.buff.account" title="Apps & devices">
+            <SettingsRow v-if="healthName" href="/settings/health" :icon="HeartPulse">{{ healthName }}</SettingsRow>
+            <SettingsRow v-if="page.props.buff.account" href="/settings/connected-assistants" :icon="Bot">Connected AI assistants</SettingsRow>
         </SettingsGroup>
 
         <SettingsGroup v-if="adPrivacyChoicesRequired" title="Privacy">
@@ -219,12 +225,7 @@ onMounted(() => {
             </SettingsRow>
         </SettingsGroup>
 
-        <SettingsGroup v-if="healthName || page.props.buff.account" title="Apps & devices">
-            <SettingsRow v-if="healthName" href="/settings/health" :icon="HeartPulse">{{ healthName }}</SettingsRow>
-            <SettingsRow v-if="page.props.buff.account" href="/settings/connected-assistants" :icon="Bot">Connected AI assistants</SettingsRow>
-        </SettingsGroup>
-
-        <SettingsGroup v-if="page.props.buff.account || page.props.buff.has_local_account">
+        <SettingsGroup v-if="page.props.buff.account || page.props.buff.has_local_account" class="border-t border-border/60 pt-2">
             <template v-if="page.props.buff.account">
                 <SettingsRow href="/account/logout" method="post" :icon="LogOut">Log out</SettingsRow>
                 <SettingsRow destructive :icon="Trash2" @click="openDeleteAccountModal">Delete account</SettingsRow>
@@ -273,7 +274,7 @@ onMounted(() => {
                     :disabled="deleteAccountForm.processing"
                 name="password" />
                 <p v-if="deleteAccountForm.errors.password" class="text-sm text-destructive" role="alert">{{ deleteAccountForm.errors.password }}</p>
-                <div class="grid grid-cols-2 gap-2">
+                <div data-form-actions class="grid grid-cols-2 gap-2">
                     <Button type="button" variant="surface" :disabled="deleteAccountForm.processing" @click="closeDeleteAccountModal">
                         Cancel
                     </Button>

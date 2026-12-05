@@ -6,17 +6,21 @@ use App\Models\FoodProduct;
 use App\Models\MealEntry;
 use App\NativeComponents\NavigationShell;
 use App\NativeComponents\OfflineFoods;
+use App\Services\BuffApiClient;
 use App\Services\BuffCredentialStore;
 use App\Services\OfflineFoodCatalogue;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request as ClientRequest;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Inertia\Testing\AssertableInertia;
 use Native\Mobile\AsyncTask;
 use Native\Mobile\Facades\Device;
 use Native\Mobile\Testing\Native;
+use Symfony\Component\Process\Process;
 
 beforeEach(function (): void {
     Storage::fake('local');
@@ -127,7 +131,7 @@ it('preserves the working database after an invalid or interrupted update', func
     expect($catalogue->lookup('0012345678905')['name'])->toBe('Almond Milk');
 })->with(['invalid nutrition', 'wrong row count', 'checksum', 'connection']);
 
-it('uses a full snapshot when switching countries or the update base is too old', function (string $country): void {
+it('uses a full snapshot for another country or an old update base while retaining other countries', function (string $country, ?string $originalName): void {
     $catalogue = app(OfflineFoodCatalogue::class);
     $first = '30000000-0000-4000-8000-000000000003';
     $second = '40000000-0000-4000-8000-000000000004';
@@ -139,10 +143,10 @@ it('uses a full snapshot when switching countries or the update base is too old'
     $catalogue->download($country);
 
     expect($catalogue->installed()['country'])->toBe($country);
-    expect($catalogue->lookup('0012345678905'))->toBeNull();
+    expect($catalogue->lookup('0012345678905')['name'] ?? null)->toBe($originalName);
     expect($catalogue->lookup('0012345678906'))->not->toBeNull();
     Http::assertSent(fn (ClientRequest $request): bool => str_ends_with($request->url(), '/'.$second.'/snapshot'));
-})->with(['FR', 'GB']);
+})->with([['FR', 'Almond Milk'], ['GB', null]]);
 
 it('checks automatically once a day only for an opted-in installed country', function (): void {
     $this->travelTo('2026-12-03 12:00:00');
@@ -172,7 +176,7 @@ it('renders an opt-in native download screen for the device region and permits c
     ]);
 
     Native::test(OfflineFoods::class)
-        ->assertSee('Offline foods')->assertSee('Preparing this country’s food download…')
+        ->assertSee('Offline barcodes')->assertSee('Preparing this country’s food download…')
         ->assertSet('country', 'GB')
         ->set('selectedCountry', 'France')->assertSet('country', 'FR')
         ->set('automaticUpdates', false);
@@ -255,11 +259,253 @@ it('downloads and removes foods through native controls without importing the fu
     fakeOfflineFoodDownload('30000000-0000-4000-8000-000000000003', [['op' => 'upsert', 'product' => downloadableOfflineFood()]]);
 
     Native::test(OfflineFoods::class)
-        ->assertSee('Download foods')
+        ->assertSee('Download items')
         ->press('download')->assertSet('busy', false)
-        ->assertSee('Your food download is up to date.')
+        ->assertSee('United Kingdom · 1 items saved')
         ->press('remove')->assertSet('installed', null);
 
     $this->assertDatabaseCount('food_products', 0);
     $this->assertDatabaseCount('meal_entries', 0);
+});
+
+it('checks installs and removes browser test downloads using the barcode catalogue', function (): void {
+    $manifest = fakeOfflineFoodDownload('30000000-0000-4000-8000-000000000003', [['op' => 'upsert', 'product' => downloadableOfflineFood()]]);
+
+    $this->postJson('/settings/offline-barcodes/check', ['country' => 'GB'])
+        ->assertOk()->assertJsonPath('manifest.version', $manifest['version'])->assertJsonPath('installed', null);
+    expect(app(OfflineFoodCatalogue::class)->installed())->toBeNull();
+
+    $this->postJson('/settings/offline-barcodes/download', ['country' => 'GB'])
+        ->assertOk()->assertJsonPath('installed.products', 1);
+    $this->get('/settings/offline-barcodes')->assertInertia(fn (AssertableInertia $page) => $page
+        ->where('browserDownloadsAvailable', true)->where('downloadCountry', 'GB')->where('installedCatalogue.version', $manifest['version']));
+    $this->postJson('/barcode/lookup', ['barcode' => '0012345678905'])->assertOk()->assertJsonPath('product.name', 'Almond Milk');
+    Http::assertNotSent(fn (ClientRequest $request): bool => str_contains($request->url(), '/foods/barcodes/'));
+
+    $this->deleteJson('/settings/offline-barcodes/download')->assertOk()->assertJsonPath('installed', null);
+    expect(app(OfflineFoodCatalogue::class)->installed())->toBeNull();
+    $this->assertDatabaseHas('food_products', ['barcode' => '0012345678905']);
+});
+
+it('returns preparing status without claiming a browser download is installed', function (): void {
+    Http::fake(['*/foods/offline/GB' => Http::response(['status' => 'preparing', 'country' => 'GB'], 202)]);
+
+    $this->postJson('/settings/offline-barcodes/download', ['country' => 'GB'])
+        ->assertOk()->assertJsonPath('manifest.status', 'preparing')->assertJsonPath('installed', null);
+    expect(app(OfflineFoodCatalogue::class)->installed())->toBeNull();
+    Http::assertSentCount(1);
+});
+
+it('rejects invalid browser download countries before contacting the API', function (string $action): void {
+    $this->postJson('/settings/offline-barcodes/'.$action, ['country' => '../GB'])->assertUnprocessable()->assertJsonValidationErrors('country');
+    Http::assertNothingSent();
+})->with(['check', 'download']);
+
+it('keeps an installed browser catalogue when an update fails validation', function (): void {
+    $first = '30000000-0000-4000-8000-000000000003';
+    fakeOfflineFoodDownload($first, [['op' => 'upsert', 'product' => downloadableOfflineFood()]]);
+    $this->postJson('/settings/offline-barcodes/download', ['country' => 'GB'])->assertOk();
+    fakeOfflineFoodDownload('40000000-0000-4000-8000-000000000004', [['op' => 'upsert', 'product' => downloadableOfflineFood()]], from: $first, failure: 'checksum');
+
+    $this->postJson('/settings/offline-barcodes/download', ['country' => 'GB'])
+        ->assertUnprocessable()->assertJsonValidationErrors('catalogue');
+    expect(app(OfflineFoodCatalogue::class)->installed()['version'])->toBe($first);
+});
+
+it('does not expose browser catalogue mutations outside local testing', function (): void {
+    $this->withSession(['_token' => 'offline-foods-test-token'])->withHeaders(['X-CSRF-TOKEN' => 'offline-foods-test-token']);
+    app()->instance('env', 'production');
+    $this->postJson('/settings/offline-barcodes/check', ['country' => 'GB'])->assertNotFound();
+    $this->postJson('/settings/offline-barcodes/download', ['country' => 'GB'])->assertNotFound();
+    $this->deleteJson('/settings/offline-barcodes/download')->assertNotFound();
+    $this->getJson('/settings/offline-barcodes/progress/60000000-0000-4000-8000-000000000006')->assertNotFound();
+    $this->get('/settings/offline-barcodes')->assertInertia(fn (AssertableInertia $page) => $page
+        ->where('browserDownloadsAvailable', false)->where('installedCatalogue', null)->where('downloadCountry', null));
+    Http::assertNothingSent();
+});
+
+it('requires a signed-in account for browser catalogue requests', function (): void {
+    $this->withMiddleware(EnsureBuffAccount::class);
+    app(BuffCredentialStore::class)->clear();
+    $this->postJson('/settings/offline-barcodes/check', ['country' => 'GB'])->assertRedirect('/account/login');
+    $this->postJson('/settings/offline-barcodes/download', ['country' => 'GB'])->assertRedirect('/account/login');
+    $this->deleteJson('/settings/offline-barcodes/download')->assertRedirect('/account/login');
+    $this->getJson('/settings/offline-barcodes/progress/60000000-0000-4000-8000-000000000006')->assertRedirect('/account/login');
+    Http::assertNothingSent();
+});
+
+it('reports transferred bytes against the expected download size', function (): void {
+    $progress = [];
+    Http::fake(['*/download-progress' => function (ClientRequest $request, array $options) {
+        $options['progress'](100, 25);
+        $options['progress'](100, 100);
+
+        return Http::response('test');
+    }]);
+    $result = app(BuffApiClient::class)->download('download-progress', Storage::disk('local')->path('test-download'), 100,
+        function (int $downloaded, int $total) use (&$progress): void {
+            $progress[] = [$downloaded, $total];
+        });
+    expect($result->successful())->toBeTrue();
+    expect($progress)->toBe([[25, 100], [100, 100]]);
+    Http::assertSentCount(1);
+});
+
+it('rejects invalid download progress identifiers before contacting the API', function (): void {
+    $this->postJson('/settings/offline-barcodes/download', ['country' => 'GB', 'download_id' => '../other-session'])
+        ->assertUnprocessable()->assertJsonValidationErrors('download_id');
+    Http::assertNothingSent();
+});
+
+it('reports saving separately and completes progress only after the catalogue is installed', function (): void {
+    fakeOfflineFoodDownload('30000000-0000-4000-8000-000000000003', [['op' => 'upsert', 'product' => downloadableOfflineFood()]]);
+    $events = [];
+    $catalogue = app(OfflineFoodCatalogue::class);
+    $catalogue->download('GB', function (string $stage, int $percent) use (&$events, $catalogue): void {
+        $events[] = [$stage, $percent, $catalogue->installed() !== null];
+    });
+
+    expect($events)->toBe([['downloading', 0, false], ['saving', 100, false], ['complete', 100, true]]);
+});
+
+it('exposes download progress only in the session that started it', function (): void {
+    $this->withCredentials()->withCookie(config('session.cookie'), str_repeat('a', 40));
+    fakeOfflineFoodDownload('30000000-0000-4000-8000-000000000003', [['op' => 'upsert', 'product' => downloadableOfflineFood()]]);
+    $id = '60000000-0000-4000-8000-000000000006';
+    $this->postJson('/settings/offline-barcodes/download', ['country' => 'GB', 'download_id' => $id])->assertOk();
+    $this->getJson('/settings/offline-barcodes/progress/'.$id)->assertOk()->assertExactJson(['stage' => 'complete', 'percent' => 100]);
+
+    session()->invalidate();
+    $this->withCookie(config('session.cookie'), session()->getId());
+
+    $this->getJson('/settings/offline-barcodes/progress/'.$id)->assertOk()->assertExactJson(['stage' => 'downloading', 'percent' => 0]);
+});
+
+it('makes intermediate download progress visible to a separate request before completion', function (): void {
+    $cacheDirectory = Storage::disk('local')->path('progress-cache');
+    config(['cache.default' => 'file', 'cache.stores.file.path' => $cacheDirectory]);
+    Cache::forgetDriver('file');
+    $id = '60000000-0000-4000-8000-000000000006';
+    $records = [['op' => 'upsert', 'product' => downloadableOfflineFood()]];
+    $compressed = gzencode(json_encode($records[0], JSON_THROW_ON_ERROR)."\n");
+    $manifest = fakeOfflineFoodDownload('30000000-0000-4000-8000-000000000003', $records);
+    Http::swap(new Factory);
+    Http::preventStrayRequests();
+    Http::fake([
+        '*/foods/offline/GB' => Http::response($manifest),
+        '*/foods/offline/GB/'.$manifest['version'].'/snapshot' => function (ClientRequest $request, array $options) use ($compressed, $cacheDirectory, $id) {
+            $options['progress'](strlen($compressed), intdiv(strlen($compressed), 2));
+            $reader = new Process([PHP_BINARY, '-r', <<<'PHP'
+                require getcwd().'/vendor/autoload.php';
+                $app = require getcwd().'/bootstrap/app.php';
+                $app->make(\Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+                config(['cache.default' => 'file', 'cache.stores.file.path' => $argv[1]]);
+                $session = new \Illuminate\Session\Store('progress-test', new \Illuminate\Session\ArraySessionHandler(120));
+                $session->setId($argv[2]);
+                $request = \Illuminate\Http\Request::create('/');
+                $request->setLaravelSession($session);
+                echo app(\App\Http\Controllers\BrowserOfflineFoodController::class)->progress($request, $argv[3])->getContent();
+                PHP,
+                $cacheDirectory, session()->getId(), $id,
+            ], base_path(), ['APP_ENV' => 'testing', 'DB_CONNECTION' => 'sqlite', 'DB_DATABASE' => ':memory:']);
+            $reader->mustRun();
+            $progress = json_decode($reader->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+            expect($progress['stage'])->toBe('downloading');
+            expect($progress['percent'])->toBeGreaterThan(0)->toBeLessThan(100);
+
+            return Http::response($compressed, 200, ['Content-Type' => 'application/gzip']);
+        },
+    ]);
+
+    $this->postJson('/settings/offline-barcodes/download', ['country' => 'GB', 'download_id' => $id])->assertOk();
+    Http::assertSentCount(2);
+});
+
+it('keeps legacy downloads readable when adding and removing another country in the browser', function (): void {
+    $catalogue = app(OfflineFoodCatalogue::class);
+    fakeOfflineFoodDownload('30000000-0000-4000-8000-000000000003', [['op' => 'upsert', 'product' => downloadableOfflineFood()]]);
+    $catalogue->download('GB');
+    rename($catalogue->directory().'/GB.sqlite', $catalogue->directory().'/catalogue.sqlite');
+    $frenchProduct = downloadableOfflineFood(['barcode' => '0012345678906', 'name' => 'French Milk']);
+    fakeOfflineFoodDownload('40000000-0000-4000-8000-000000000004', [['op' => 'upsert', 'product' => $frenchProduct]], country: 'FR');
+
+    $this->postJson('/settings/offline-barcodes/download', ['country' => 'FR'])
+        ->assertOk()->assertJsonCount(2, 'catalogues');
+    expect($catalogue->lookup('0012345678905')['name'])->toBe('Almond Milk');
+    expect($catalogue->lookup('0012345678906')['name'])->toBe('French Milk');
+    expect($catalogue->installed('GB')['country'])->toBe('GB');
+    $this->get('/settings/offline-barcodes')->assertInertia(fn (AssertableInertia $page) => $page->has('installedCatalogues', 2));
+
+    $this->deleteJson('/settings/offline-barcodes/download', ['country' => 'FR'])
+        ->assertOk()->assertJsonCount(1, 'catalogues')->assertJsonPath('catalogues.0.country', 'GB');
+    expect($catalogue->lookup('0012345678906'))->toBeNull();
+    expect($catalogue->lookup('0012345678905')['name'])->toBe('Almond Milk');
+    expect(is_file($catalogue->directory().'/catalogue.sqlite'))->toBeTrue();
+});
+
+it('updates a legacy country in place without deleting another country or its shared barcodes', function (): void {
+    $catalogue = app(OfflineFoodCatalogue::class);
+    $first = '30000000-0000-4000-8000-000000000003';
+    $second = '40000000-0000-4000-8000-000000000004';
+    $third = '50000000-0000-4000-8000-000000000005';
+    fakeOfflineFoodDownload($first, [
+        ['op' => 'upsert', 'product' => downloadableOfflineFood()],
+        ['op' => 'upsert', 'product' => downloadableOfflineFood(['barcode' => '0012345678906'])],
+    ], count: 2);
+    $catalogue->download('GB');
+    rename($catalogue->directory().'/GB.sqlite', $catalogue->directory().'/catalogue.sqlite');
+    fakeOfflineFoodDownload($second, [['op' => 'upsert', 'product' => downloadableOfflineFood(['name' => 'French Milk'])]], country: 'FR');
+    $catalogue->download('FR');
+    fakeOfflineFoodDownload($third, [['op' => 'delete', 'barcode' => '0012345678905']], from: $first);
+
+    $catalogue->download('GB');
+
+    expect($catalogue->installed('GB')['version'])->toBe($third);
+    expect($catalogue->installed('FR')['version'])->toBe($second);
+    expect($catalogue->lookup('0012345678905')['name'])->toBe('French Milk');
+    expect(is_file($catalogue->directory().'/catalogue.sqlite'))->toBeFalse();
+    Http::assertSent(fn (ClientRequest $request): bool => str_ends_with($request->url(), '/'.$third.'/delta'));
+
+    $catalogue->remove('GB');
+    expect($catalogue->lookup('0012345678905')['name'])->toBe('French Milk');
+    expect($catalogue->lookup('0012345678906'))->toBeNull();
+});
+
+it('checks every downloaded country for automatic updates without changing the selected country', function (): void {
+    $this->travelTo('2026-12-05 12:00:00');
+    $catalogue = app(OfflineFoodCatalogue::class);
+    $gb = fakeOfflineFoodDownload('30000000-0000-4000-8000-000000000003', [['op' => 'upsert', 'product' => downloadableOfflineFood()]]);
+    $catalogue->download('GB');
+    $fr = fakeOfflineFoodDownload('40000000-0000-4000-8000-000000000004', [['op' => 'upsert', 'product' => downloadableOfflineFood()]], country: 'FR');
+    $catalogue->download('FR');
+    $catalogue->saveSettings(['country' => 'GB', 'last_checked_at' => now()->subDays(2)->toIso8601String()]);
+    Http::swap(new Factory);
+    Http::preventStrayRequests();
+    Http::fake(['*/foods/offline/GB' => Http::response($gb), '*/foods/offline/FR' => Http::response($fr)]);
+
+    $catalogue->refreshIfDue();
+    $catalogue->refreshIfDue();
+
+    Http::assertSentCount(2);
+    Http::assertSent(fn (ClientRequest $request): bool => str_ends_with($request->url(), '/GB'));
+    Http::assertSent(fn (ClientRequest $request): bool => str_ends_with($request->url(), '/FR'));
+    expect($catalogue->settings()['country'])->toBe('GB');
+});
+
+it('shows native downloads for every country and removes only the requested one', function (): void {
+    AsyncTask::fake();
+    $catalogue = app(OfflineFoodCatalogue::class);
+    $gb = fakeOfflineFoodDownload('30000000-0000-4000-8000-000000000003', [['op' => 'upsert', 'product' => downloadableOfflineFood()]]);
+    $catalogue->download('GB');
+    fakeOfflineFoodDownload('40000000-0000-4000-8000-000000000004', [['op' => 'upsert', 'product' => downloadableOfflineFood(['barcode' => '0012345678906'])]], country: 'FR');
+    $catalogue->download('FR');
+    $catalogue->saveSettings(['country' => 'GB']);
+    Http::fake(['*/foods/offline/GB' => Http::response($gb)]);
+
+    Native::test(OfflineFoods::class)
+        ->assertSee('United Kingdom · 1 items saved')->assertSee('France · 1 items saved')
+        ->call('remove', 'FR')->assertSee('United Kingdom · 1 items saved')->assertDontSee('France · 1 items saved');
+
+    expect($catalogue->installed('FR'))->toBeNull();
+    expect($catalogue->installed('GB')['country'])->toBe('GB');
 });

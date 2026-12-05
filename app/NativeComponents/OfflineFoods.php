@@ -32,6 +32,9 @@ class OfflineFoods extends NativeComponent
     /** @var array<string, mixed>|null */
     public ?array $installed = null;
 
+    /** @var array<string, array<string, mixed>> */
+    public array $installedCountries = [];
+
     public function mount(): void
     {
         $catalogue = app(OfflineFoodCatalogue::class);
@@ -39,7 +42,8 @@ class OfflineFoods extends NativeComponent
         $this->country = $settings['country'] ?? $catalogue->deviceCountry();
         $this->selectedCountry = config('offline-food-countries')[$this->country] ?? '';
         $this->automaticUpdates = (bool) $settings['automatic_updates'];
-        $this->installed = $catalogue->installed();
+        $this->installedCountries = $catalogue->installedCountries();
+        $this->installed = $this->installedCountries[$this->country] ?? null;
         if ($this->country !== '') {
             $this->check();
         }
@@ -48,6 +52,7 @@ class OfflineFoods extends NativeComponent
     public function updatedCountry(): void
     {
         $this->manifest = null;
+        $this->installed = $this->installedCountries[$this->country] ?? null;
         $this->preparing = false;
         $this->check();
     }
@@ -104,7 +109,7 @@ class OfflineFoods extends NativeComponent
         }
         $country = $this->country;
         $this->busy = true;
-        $this->activity = 'Downloading foods…';
+        $this->activity = 'Downloading items…';
         $this->error = '';
         $this->async(static fn (): array => app(OfflineFoodCatalogue::class)->download($country))
             ->timeout(1200)
@@ -112,7 +117,8 @@ class OfflineFoods extends NativeComponent
                 $this->busy = false;
                 $this->preparing = ($manifest['status'] ?? '') === 'preparing';
                 $this->manifest = $manifest;
-                $this->installed = app(OfflineFoodCatalogue::class)->installed();
+                $this->installedCountries = app(OfflineFoodCatalogue::class)->installedCountries();
+                $this->installed = $this->installedCountries[$this->country] ?? null;
             })
             ->failed(function (Throwable $exception): void {
                 $this->busy = false;
@@ -120,14 +126,15 @@ class OfflineFoods extends NativeComponent
             });
     }
 
-    public function remove(): void
+    public function remove(?string $country = null): void
     {
         if ($this->busy) {
             return;
         }
         try {
-            app(OfflineFoodCatalogue::class)->remove();
-            $this->installed = null;
+            app(OfflineFoodCatalogue::class)->remove($country ?? $this->country);
+            $this->installedCountries = app(OfflineFoodCatalogue::class)->installedCountries();
+            $this->installed = $this->installedCountries[$this->country] ?? null;
             $this->error = '';
         } catch (Throwable $exception) {
             $this->error = $this->errorMessage($exception, 'Could not remove this download. Try again.');
@@ -153,7 +160,7 @@ class OfflineFoods extends NativeComponent
             'countries' => config('offline-food-countries'), 'current' => $current,
             'size' => $this->fileSize($size),
             'installedSize' => $this->fileSize($this->manifest['installed_bytes'] ?? 0),
-            'downloadLabel' => $sameCountry ? 'Download update' : 'Download foods',
+            'downloadLabel' => $sameCountry ? 'Download update' : 'Download items',
         ]);
     }
 

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\BuffApiStatus;
+use Closure;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
@@ -20,7 +21,8 @@ class BuffApiClient
         return $this->send('get', $path, $data);
     }
 
-    public function download(string $path, string $destination, int $maxBytes): BuffApiResult
+    /** @param Closure(int, int): void|null $progress */
+    public function download(string $path, string $destination, int $maxBytes, ?Closure $progress = null): BuffApiResult
     {
         $request = $this->request(600);
         if ($request instanceof BuffApiResult) {
@@ -30,10 +32,11 @@ class BuffApiClient
         try {
             $response = $request->withOptions([
                 'sink' => $destination, 'allow_redirects' => false, 'decode_content' => false,
-                'progress' => static function (int $total, int $downloaded) use ($maxBytes): void {
+                'progress' => static function (int $total, int $downloaded) use ($maxBytes, $progress): void {
                     if ($total > $maxBytes || $downloaded > $maxBytes) {
                         throw ValidationException::withMessages(['catalogue' => 'The food download is larger than expected. Try again.']);
                     }
+                    $progress?->__invoke($downloaded, $maxBytes);
                 },
             ])->get($path);
 

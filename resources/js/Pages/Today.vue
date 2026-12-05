@@ -6,10 +6,12 @@ import {backgroundGet} from '../backgroundGet';
 import {computed, defineAsyncComponent, inject, onBeforeUnmount, onMounted, ref, shallowReactive, useTemplateRef, watch} from 'vue';
 import type {DateValue} from '@internationalized/date';
 import {parseDate} from '@internationalized/date';
-import {PhOrangeSlice as Apple, PhBarbell as Barbell, PhCalendarBlank as CalendarIcon, PhCheck as Check, PhCaretRight as ChevronRight, PhCoffee as Coffee, PhCrown as Crown, PhDrop as Droplet, PhEgg as Drumstick, PhDotsThreeVertical as EllipsisVertical, PhPlus as Plus, PhPencilSimple as Pencil, PhArrowsClockwise as RefreshCw, PhHamburger as Sandwich, PhTrash as Trash2, PhBread as Wheat} from '@phosphor-icons/vue';
+import {PhOrangeSlice as Apple, PhBarbell as Barbell, PhCalendarBlank as CalendarIcon, PhCheck as Check, PhCaretRight as ChevronRight, PhCoffee as Coffee, PhCrown as Crown, PhDrop as Droplet, PhEgg as Drumstick, PhPlus as Plus, PhPencilSimple as Pencil, PhArrowsClockwise as RefreshCw, PhHamburger as Sandwich, PhTrash as Trash2, PhBread as Wheat} from '@phosphor-icons/vue';
 import {formatChartTooltipDate, formatDisplayDate, parseLocalDate} from '../dateFormat';
 import {type DayStatus} from '../dayStatus';
-import {workoutTypes, workoutEfforts, type WorkoutEntry} from '../workoutLogging';
+import {workoutTypes, workoutTypeIcons, workoutEfforts, totalWorkoutMinutes, type WorkoutEntry} from '../workoutLogging';
+import WorkoutEffortIcon from '../Components/WorkoutEffortIcon.vue';
+import WorkoutDetailsSheet from '../Components/WorkoutDetailsSheet.vue';
 import {responseErrorMessage} from '../foodRequests';
 import {portionNutrition} from '../quickLog';
 import { hapticImpact } from '../haptics';
@@ -21,15 +23,15 @@ import FoodThumbnail from '../Components/FoodThumbnail.vue';
 import PageHeader from '../Components/PageHeader.vue';
 import Tabs from '../Components/Tabs.vue';
 import SwipeActions from '../Components/SwipeActions.vue';
+import {DropdownMenuItem} from '../Components/ui/dropdown-menu';
 import Button from '../Components/ui/button/Button.vue';
 import Input from '../Components/ui/input/Input.vue';
-import {Popover, PopoverContent, PopoverTrigger} from '../Components/ui/popover';
 import Progress from '../Components/ui/progress/Progress.vue';
+import Calendar from '../Components/ui/calendar/Calendar.vue';
 import {subscriptionPlatform, type SubscriptionAccount} from '../subscriptions';
 
 const FloatingLines = defineAsyncComponent(() => import('../Components/FloatingLines.vue'));
 const WorkoutEditor = defineAsyncComponent(() => import('../Components/Add/WorkoutEditor.vue'));
-const Calendar = defineAsyncComponent(() => import('../Components/ui/calendar/Calendar.vue'));
 const openAddDrawer = inject<(meal?: MealType) => void>('openAddDrawer');
 const openWorkout = inject<(date?: string) => void>('openWorkout');
 const subscriptionLineGradient = ['#ffffff'];
@@ -212,6 +214,7 @@ const canSyncHealthConnect = computed(() => ['connected', 'sync_queued'].include
 const selectedMeal = ref<SelectedMeal | null>(null);
 const mealSheetMode = ref<'details' | 'edit' | null>(null);
 const selectedWorkout = ref<WorkoutEntry | null>(null);
+const viewedWorkout = ref<WorkoutEntry | null>(null);
 const workoutEditBusy = ref(false);
 const selectedMealPhotos = ref<MealPhoto[]>([]);
 const mealPhotosLoading = ref(false);
@@ -225,6 +228,7 @@ const pendingDelete = ref<null | { kind: 'meal' | 'workout'; id: string; title: 
 const deleteProcessing = ref(false);
 const deleteError = ref('');
 let mealRowTrigger: HTMLElement | null = null;
+let workoutRowTrigger: HTMLElement | null = null;
 let mealPhotoRequest = 0;
 
 watch(subscriptionPromptOpen, (open) => {
@@ -386,6 +390,8 @@ function confirmDelete() {
 
             if (kind === 'meal') {
                 closeMeal();
+            } else {
+                closeWorkoutDetails();
             }
         },
         onError: () => {
@@ -739,8 +745,26 @@ function saveMealEdit() {
     });
 }
 
-function startEditingWorkout(workout: WorkoutEntry, closeMenu: () => void) {
-    closeMenu();
+function openWorkoutDetails(workout: WorkoutEntry, trigger?: EventTarget | null) {
+    workoutRowTrigger = trigger && trigger instanceof HTMLElement ? trigger : null;
+    hapticImpact();
+    viewedWorkout.value = workout;
+}
+
+function closeWorkoutDetails() {
+    viewedWorkout.value = null;
+}
+
+function restoreWorkoutFocus(event: Event) {
+    if (workoutRowTrigger?.isConnected && !workoutRowTrigger.closest('[inert]')) {
+        event.preventDefault();
+        workoutRowTrigger.focus({preventScroll: true});
+    }
+}
+
+function startEditingWorkout(workout: WorkoutEntry, closeActions: () => void, trigger?: EventTarget | null) {
+    if (trigger && trigger instanceof HTMLElement) workoutRowTrigger = trigger;
+    closeActions();
     hapticImpact();
     selectedWorkout.value = workout;
     workoutEditBusy.value = false;
@@ -916,13 +940,13 @@ onBeforeUnmount(() => {
                                                 <Plus weight="regular" class="w-4" aria-hidden="true" />Add
                                             </Button>
                                         </div>
-                                        <div :id="`today-meal-${mealType}`" class="t-acc-panel" :inert="collapsedMeals[mealType] || !summary.entries[mealType]?.length" :aria-hidden="collapsedMeals[mealType] || !summary.entries[mealType]?.length">
+                                        <div :id="`today-meal-${mealType}`" class="t-acc-panel sm:-mx-4" :inert="collapsedMeals[mealType] || !summary.entries[mealType]?.length" :aria-hidden="collapsedMeals[mealType] || !summary.entries[mealType]?.length">
                                             <TransitionGroup :key="summary.date" name="food-entry" tag="ul" class="t-acc-panel-inner food-entries">
                                                 <li v-for="entry in summary.entries[mealType]" :key="entry.id">
                                                     <SwipeActions :label="entry.name" class="food-entry-content">
                                                         <Button
                                                             variant="ghost"
-                                                            class="h-auto min-h-16 min-w-0 flex-1 items-start gap-3 rounded-none border-0 px-4 py-3 text-left whitespace-normal sm:rounded-lg sm:px-0"
+                                                            class="h-auto min-h-16 min-w-0 flex-1 items-start gap-3 rounded-none border-0 px-4 py-3 text-left whitespace-normal hover:bg-transparent dark:hover:bg-transparent"
                                                             :aria-label="`View ${entry.name}`"
                                                             :aria-describedby="`today-food-nutrition-${entry.id}`"
                                                             @click="openMeal(entry, mealType, $event.currentTarget)"
@@ -955,12 +979,18 @@ onBeforeUnmount(() => {
                                                                 </span>
                                                             </span>
                                                         </Button>
-                                                        <template #actions="{ trigger }">
-                                                            <Button type="button" variant="surface" size="icon" class="rounded-full p-0 active:bg-secondary" :aria-label="`Edit ${entry.name}`" @click="openMeal(entry, mealType, trigger, 'edit')">
+                                                        <template #menu="{ trigger, run }">
+                                                            <DropdownMenuItem @select="run(() => openMeal(entry, mealType, trigger, 'edit'))"><Pencil :size="20" aria-hidden="true" />Edit</DropdownMenuItem>
+                                                            <DropdownMenuItem variant="destructive" @select="run(() => requestDelete('meal', entry.id, `Delete ${entry.name} from ${mealLabels[mealType]}?`))"><Trash2 :size="20" aria-hidden="true" />Delete</DropdownMenuItem>
+                                                        </template>
+                                                        <template #actions="{ trigger, drawer, run }">
+                                                            <Button type="button" variant="surface" :size="drawer ? 'default' : 'icon'" :class="drawer ? 'w-full justify-start' : 'rounded-full p-0 active:bg-secondary'" :aria-label="`Edit ${entry.name}`" @click="run(() => openMeal(entry, mealType, trigger, 'edit'))">
                                                                 <Pencil :size="20" aria-hidden="true" />
+                                                                <span v-if="drawer">Edit</span>
                                                             </Button>
-                                                            <Button type="button" variant="destructive" size="icon" class="rounded-full p-0 active:bg-destructive/20" :aria-label="`Delete ${entry.name}`" @click="requestDelete('meal', entry.id, `Delete ${entry.name} from ${mealLabels[mealType]}?`)">
+                                                            <Button type="button" variant="destructive" :size="drawer ? 'default' : 'icon'" :class="drawer ? 'w-full justify-start' : 'rounded-full p-0 active:bg-destructive/20'" :aria-label="`Delete ${entry.name}`" @click="run(() => requestDelete('meal', entry.id, `Delete ${entry.name} from ${mealLabels[mealType]}?`))">
                                                                 <Trash2 :size="20" aria-hidden="true" />
+                                                                <span v-if="drawer">Delete</span>
                                                             </Button>
                                                         </template>
                                                     </SwipeActions>
@@ -978,8 +1008,8 @@ onBeforeUnmount(() => {
                                     <dd class="mt-1 text-4xl font-semibold tracking-tight tabular-nums">{{ summary.log.burned_calories.toLocaleString('en-GB') }}<span class="ml-1 text-sm font-normal text-muted-foreground">kcal</span></dd>
                                 </div>
                                 <div class="min-w-0 border-l border-border pl-5" data-date-placeholder>
-                                    <dt class="text-xs text-muted-foreground">Workouts</dt>
-                                    <dd class="mt-1 text-4xl font-semibold tracking-tight tabular-nums">{{ summary.workouts.length.toLocaleString('en-GB') }}</dd>
+                                    <dt class="text-xs text-muted-foreground">Recorded duration</dt>
+                                    <dd class="mt-1 text-4xl font-semibold tracking-tight tabular-nums">{{ totalWorkoutMinutes(summary.workouts)?.toLocaleString('en-GB') ?? '—' }}<span v-if="totalWorkoutMinutes(summary.workouts) !== null" class="ml-1 text-sm font-normal text-muted-foreground">min</span></dd>
                                 </div>
                             </dl>
                             <div id="today-workout-details" class="space-y-3">
@@ -1012,34 +1042,54 @@ onBeforeUnmount(() => {
                                 </div>
 
                                 <div class="border-t border-border pt-4">
-                                    <h2 v-if="summary.workouts.length" id="workouts-heading" class="text-sm font-semibold">{{ isToday ? 'Today’s workouts' : 'Logged workouts' }}</h2>
-                                    <ul v-if="summary.workouts?.length" class="mt-1 divide-y divide-border/60">
-                                        <li v-for="workout in summary.workouts" :key="workout.id" class="flex items-center gap-3 py-3.5">
-                                            <div class="min-w-0 flex-1">
-                                                <p class="wrap-anywhere text-sm font-medium">{{ workout.title }}</p>
-                                                <p v-if="workout.workout_type || workout.logged_time || workout.duration_seconds || workout.effort" class="mt-1 text-xs tabular-nums text-muted-foreground">
-                                                    {{ [workoutTypes.find(type => type.value === workout.workout_type)?.label, workout.logged_time, workout.duration_seconds && workout.duration_seconds > 0 ? `${Math.max(1, Math.round(workout.duration_seconds / 60))} min` : null, workoutEfforts.find(effort => effort.value === workout.effort)?.label].filter(Boolean).join(' · ') }}
-                                                </p>
-                                                <p v-if="workout.notes" class="mt-1 line-clamp-2 wrap-anywhere whitespace-pre-line text-sm text-muted-foreground">{{ workout.notes }}</p>
-                                            </div>
-                                            <p class="shrink-0 whitespace-nowrap text-right text-sm font-semibold tabular-nums">
-                                                {{ workout.calories_burned.toLocaleString('en-GB') }}<span class="ml-1 text-xs font-normal text-muted-foreground">kcal</span>
-                                            </p>
-                                            <Popover v-slot="{ close }">
-                                                <PopoverTrigger as-child>
-                                                    <Button variant="ghost" size="icon" class="text-muted-foreground/70" :aria-label="`Actions for ${workout.title}`">
-                                                        <EllipsisVertical weight="regular" :size="20"/>
+                                    <h2 v-if="summary.workouts.length" id="workouts-heading" class="flex items-baseline gap-2 text-sm font-semibold">{{ isToday ? 'Today’s workouts' : 'Logged workouts' }}<span class="font-normal text-muted-foreground">{{ summary.workouts.length.toLocaleString('en-GB') }}</span></h2>
+                                    <ul v-if="summary.workouts?.length" class="-mx-4 mt-1 divide-y divide-border/60">
+                                        <li v-for="workout in summary.workouts" :key="workout.id">
+                                            <SwipeActions :label="workout.title" class="sm:rounded-none">
+                                                <template #default>
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        class="h-auto min-h-16 min-w-0 flex-1 gap-3 rounded-none border-0 px-4 py-3.5 text-left whitespace-normal hover:bg-transparent dark:hover:bg-transparent"
+                                                        :aria-label="`View ${workout.title}`"
+                                                        :aria-describedby="`workout-labels-${workout.id}`"
+                                                        aria-haspopup="dialog"
+                                                        @click="openWorkoutDetails(workout, $event.currentTarget)"
+                                                    >
+                                                        <component :is="workoutTypeIcons[workout.workout_type ?? ''] ?? Barbell" :size="24" weight="regular" class="shrink-0 text-muted-foreground" aria-hidden="true" />
+                                                        <span :id="`workout-labels-${workout.id}`" class="sr-only">{{ [workoutTypes.find(type => type.value === workout.workout_type)?.label, workoutEfforts.find(effort => effort.value === workout.effort)?.label].filter(Boolean).join(', ') }}</span>
+                                                        <span class="min-w-0 flex-1">
+                                                            <span class="block wrap-anywhere text-sm font-medium">{{ workout.title }}</span>
+                                                            <span v-if="workout.logged_time || workout.duration_seconds || workoutEfforts.some(effort => effort.value === workout.effort)" class="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] font-normal tabular-nums text-muted-foreground">
+                                                                <span v-if="workoutEfforts.some(effort => effort.value === workout.effort)" class="inline-flex items-center gap-1.5 whitespace-nowrap">
+                                                                    <WorkoutEffortIcon :effort="workout.effort ?? ''" />
+                                                                    <span>{{ workoutEfforts.find(effort => effort.value === workout.effort)?.label }}</span>
+                                                                    <span v-if="workout.logged_time || workout.duration_seconds" aria-hidden="true">·</span>
+                                                                </span>
+                                                                <span v-if="workout.logged_time || workout.duration_seconds">{{ [workout.logged_time, workout.duration_seconds && workout.duration_seconds > 0 ? `${Math.max(1, Math.round(workout.duration_seconds / 60))} min` : null].filter(Boolean).join(' · ') }}</span>
+                                                            </span>
+                                                            <span v-if="workout.notes" class="mt-1 line-clamp-2 wrap-anywhere whitespace-pre-line text-sm font-normal text-muted-foreground">{{ workout.notes }}</span>
+                                                        </span>
+                                                        <span class="shrink-0 whitespace-nowrap text-right text-sm font-semibold tabular-nums">
+                                                            {{ workout.calories_burned.toLocaleString('en-GB') }}<span class="ml-1 text-xs font-normal text-muted-foreground">kcal</span>
+                                                        </span>
                                                     </Button>
-                                                </PopoverTrigger>
-                                                <PopoverContent align="end" class="w-40 gap-0.5 p-1" role="group" aria-label="Workout actions">
-                                                    <Button variant="ghost" size="sm" class="w-full justify-start" @click="startEditingWorkout(workout, close)">
-                                                        <Pencil :size="16"/>Edit
+                                                </template>
+                                                <template #menu="{ close, trigger, run }">
+                                                    <DropdownMenuItem @select="run(() => startEditingWorkout(workout, close, trigger))"><Pencil :size="20" aria-hidden="true" />Edit</DropdownMenuItem>
+                                                    <DropdownMenuItem variant="destructive" @select="run(() => { close(); requestDelete('workout', workout.id, `Delete ${workout.title}?`); })"><Trash2 :size="20" aria-hidden="true" />Delete</DropdownMenuItem>
+                                                </template>
+                                                <template #actions="{ close, trigger, drawer, run }">
+                                                    <Button type="button" variant="surface" :size="drawer ? 'default' : 'icon'" :class="drawer ? 'w-full justify-start' : 'rounded-full p-0 active:bg-secondary'" :aria-label="`Edit ${workout.title}`" @click="run(() => startEditingWorkout(workout, close, trigger))">
+                                                        <Pencil :size="20" aria-hidden="true" />
+                                                        <span v-if="drawer">Edit</span>
                                                     </Button>
-                                                    <Button variant="ghost" size="sm" class="w-full justify-start text-destructive hover:text-destructive" @click="close(); requestDelete('workout', workout.id, `Delete ${workout.title}?`)">
-                                                        <Trash2 :size="16"/>Delete
+                                                    <Button type="button" variant="destructive" :size="drawer ? 'default' : 'icon'" :class="drawer ? 'w-full justify-start' : 'rounded-full p-0 active:bg-destructive/20'" :aria-label="`Delete ${workout.title}`" @click="run(() => { close(); requestDelete('workout', workout.id, `Delete ${workout.title}?`); })">
+                                                        <Trash2 :size="20" aria-hidden="true" />
+                                                        <span v-if="drawer">Delete</span>
                                                     </Button>
-                                                </PopoverContent>
-                                            </Popover>
+                                                </template>
+                                            </SwipeActions>
                                         </li>
                                     </ul>
 
@@ -1230,6 +1280,13 @@ onBeforeUnmount(() => {
                 </div>
             </Transition>
         </AppSheet>
+        <WorkoutDetailsSheet
+            :workout="viewedWorkout"
+            @close="closeWorkoutDetails"
+            @close-auto-focus="restoreWorkoutFocus"
+            @edit="startEditingWorkout($event, closeWorkoutDetails)"
+            @delete="requestDelete('workout', $event.id, `Delete ${$event.title}?`)"
+        />
         <AppSheet
             :open="selectedWorkout !== null"
             labelled-by="workout-sheet-title"
@@ -1240,14 +1297,15 @@ onBeforeUnmount(() => {
             viewport
             class="h-[min(42rem,88dvh)]! px-5 pt-2"
             @close="closeWorkoutEditor"
+            @close-auto-focus="restoreWorkoutFocus"
         >
             <div class="mb-3 flex shrink-0 items-center justify-between gap-3">
-                <h2 id="workout-sheet-title" class="text-xl font-semibold tracking-tight">Edit workout</h2>
+                <h2 id="workout-sheet-title" tabindex="-1" class="text-xl font-semibold tracking-tight">Edit workout</h2>
                 <CloseButton aria-label="Close workout editor" :disabled="workoutEditBusy" @click="closeWorkoutEditor" />
             </div>
 
-            <div class="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-(--drawer-bottom-padding)">
-                <WorkoutEditor v-if="selectedWorkout" :key="selectedWorkout.id" :date="summary.date" :workout="selectedWorkout" @busy="workoutEditBusy = $event" @saved="closeWorkoutEditor" />
+            <div class="flex min-h-0 flex-1 flex-col">
+                <WorkoutEditor v-if="selectedWorkout" :key="selectedWorkout.id" :date="summary.date" :workout="selectedWorkout" drawer @busy="workoutEditBusy = $event" @saved="closeWorkoutEditor" />
             </div>
         </AppSheet>
         <ConfirmSheet

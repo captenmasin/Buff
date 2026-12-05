@@ -1,4 +1,4 @@
-export type WeightUnit = 'kg' | 'lb';
+export type WeightUnit = 'kg' | 'lb' | 'st_lb';
 export type HeightUnit = 'cm' | 'in';
 export type MeasurementUnit = 'cm' | 'in';
 type FeetAndInches = { feet: number | ''; inches: number | '' };
@@ -12,7 +12,7 @@ export function weightFromKg(value: number | null | undefined, unit: WeightUnit)
         return null;
     }
 
-    return roundBodyValue(unit === 'lb' ? Number(value) * 2.2046226218 : Number(value));
+    return roundBodyValue(unit !== 'kg' ? Number(value) * 2.2046226218 : Number(value));
 }
 
 export function weightToKg(value: number | string | null | undefined, unit: WeightUnit): number | string {
@@ -20,7 +20,39 @@ export function weightToKg(value: number | string | null | undefined, unit: Weig
         return '';
     }
 
-    return roundBodyValue(unit === 'lb' ? Number(value) / 2.2046226218 : Number(value));
+    return roundBodyValue(unit !== 'kg' ? Number(value) / 2.2046226218 : Number(value));
+}
+
+export function stonesAndPoundsFromPounds(value: number | string | null | undefined): {stones: number | ''; pounds: number | ''} {
+    if (value === null || value === undefined || value === '') {
+        return {stones: '', pounds: ''};
+    }
+
+    const tenths = Math.round(Math.abs(Number(value)) * 10);
+
+    return {stones: Math.floor(tenths / 140), pounds: (tenths % 140) / 10};
+}
+
+export function poundsFromStonesAndPounds(stones: number | '', pounds: number | ''): number | '' {
+    return stones === '' && pounds === '' ? '' : roundBodyValue(Number(stones || 0) * 14 + Number(pounds || 0));
+}
+
+export function weightUnitLabel(unit: WeightUnit): string {
+    return unit === 'st_lb' ? 'st / lb' : unit;
+}
+
+export function formatWeight(value: number | string | null | undefined, unit: WeightUnit): string {
+    if (value === null || value === undefined || value === '' || !Number.isFinite(Number(value))) {
+        return '--';
+    }
+
+    if (unit === 'st_lb') {
+        const {stones, pounds} = stonesAndPoundsFromPounds(value);
+
+        return `${Number(value) < 0 ? '−' : ''}${stones} st ${formatBodyValue(Number(pounds))} lb`;
+    }
+
+    return `${formatBodyValue(Number(value))} ${unit}`;
 }
 
 export function heightFromCm(value: number | null | undefined, unit: HeightUnit): number | null {

@@ -69,6 +69,20 @@ it('renders the settings hub and nested section pages', function (): void {
 
     $this->get('/settings/appearance')->assertOk()->assertInertia(fn (Assert $page) => $page->component('Settings/Appearance'));
 
+    $this->get('/settings/offline-barcodes')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Settings/OfflineBarcodes')
+            ->where('buff.native_navigation', false)
+            ->where('countries.GB', 'United Kingdom')
+            ->missing('countries.UK')
+            ->where('countries.RS', 'Serbia')
+            ->missing('countries.YU')
+            ->where('countries.US', 'United States')
+        );
+
+    $this->get('/settings/offline-foods')->assertNotFound();
+
     $this->get('/settings/reminders')
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
@@ -153,6 +167,44 @@ it('rejects invalid measurement units', function (): void {
         'measurement_unit' => 'feet',
     ])->assertSessionHasErrors('measurement_unit');
 });
+
+it('keeps stones display local and syncs compatible pound preferences', function (): void {
+    $this->put('/settings/units', [
+        'weight_unit' => 'st_lb',
+        'height_unit' => 'cm',
+        'measurement_unit' => 'cm',
+    ])->assertRedirect()->assertSessionMissing('message');
+
+    $this->assertDatabaseHas('app_preferences', [
+        'weight_unit' => 'lb',
+        'weight_display_unit' => 'st_lb',
+    ]);
+
+    $payload = SyncOutbox::query()->where('record_id', AppPreference::ID)->sole()->payload;
+    expect($payload['weight_unit'])->toBe('lb')
+        ->and($payload)->not->toHaveKey('weight_display_unit');
+
+    foreach (['/settings', '/settings/units', '/settings/goals', '/progress'] as $path) {
+        $this->get($path)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('preferences.weight_unit', 'st_lb')
+        );
+    }
+});
+
+it('clears stones display when selecting a different weight unit', function (string $unit): void {
+    AppPreference::current()->update(AppPreference::weightUnitAttributes('st_lb'));
+
+    $this->put('/settings/units', [
+        'weight_unit' => $unit,
+        'height_unit' => 'cm',
+        'measurement_unit' => 'cm',
+    ])->assertRedirect();
+
+    $this->assertDatabaseHas('app_preferences', [
+        'weight_unit' => $unit,
+        'weight_display_unit' => null,
+    ]);
+})->with(['kg', 'lb']);
 
 it('updates eat-back preference from settings', function (): void {
     AppPreference::current();

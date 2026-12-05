@@ -86,6 +86,8 @@ final class BackgroundTasksNotifications: NSObject, UNUserNotificationCenterDele
     ) {
         defer { completionHandler() }
 
+        if handleReminderResponse(response) { return }
+
         guard let route = response.notification.request.content.userInfo["notification_url"] as? String,
               let url = URL(string: "buff:\(route)") else {
             return

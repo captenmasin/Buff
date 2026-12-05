@@ -1,9 +1,22 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import {stripTypeScriptTypes} from 'node:module';
 import test from 'node:test';
 
 const accountSource = readFileSync(new URL('../resources/js/Pages/Account.vue', import.meta.url), 'utf8');
 const socialLoginSource = readFileSync(new URL('../resources/js/Components/SocialLoginButtons.vue', import.meta.url), 'utf8');
+
+test('uses the app shell for signed-in password recovery and standalone layouts for other auth screens', () => {
+    const expression = accountSource.match(/defineOptions\(\{\s+layout: ([^]*?),\n\}\);/)?.[1];
+    assert.ok(expression);
+    const appShell = {};
+    const layout = new Function('AppShell', `return (${stripTypeScriptTypes(expression)});`)(appShell);
+
+    for (const screen of ['forgot', 'login', 'register', 'reset', 'verify']) {
+        assert.equal(layout({screen, buff: {account: {email: 'mason@example.com'}}}), screen === 'forgot' ? appShell : null);
+        assert.equal(layout({screen, buff: {account: null}}), null);
+    }
+});
 
 test('uses branded Google and Apple sign-in buttons everywhere', () => {
     assert.equal(accountSource.match(/<SocialLoginButtons/g)?.length, 2);
@@ -55,6 +68,15 @@ test('keeps sign-in controls and recovery available in the mobile login layout',
     assert.match(accountSource, /name="password" autocomplete="current-password"[^>]*aria-describedby/);
     assert.match(accountSource, /href="\/account\/forgot-password"/);
     assert.match(accountSource, /href="\/account\/register"/);
+});
+
+test('returns from password recovery to settings for a saved account and sign-in otherwise', () => {
+    const expression = accountSource.match(/:back-href="([^"]+)"/)?.[1];
+    assert.ok(expression);
+    const destination = new Function('localAccountEmail', `return (${expression});`);
+
+    assert.equal(destination('mason@example.com'), '/settings/password');
+    assert.equal(destination(null), '/account/login');
 });
 
 test('offers social sign-in first and reveals email sign-in on request', () => {

@@ -7,6 +7,7 @@ import { computed, createSSRApp, reactive, ref, unref } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { formatChartTickDate, formatDisplayDate, parseLocalDate } from '../resources/js/dateFormat.ts';
 import { dayStatusLabel } from '../resources/js/dayStatus.ts';
+import { formFeedback } from '../resources/js/formFeedback.ts';
 
 const source = readFileSync(new URL('../resources/js/Pages/Weekly.vue', import.meta.url), 'utf8');
 const definitions = source.slice(source.indexOf('const hasRangeError ='), source.indexOf('</script>'));
@@ -44,6 +45,7 @@ function weeklyState(mode: 'week' | 'range' = 'week', rejectedControls: Record<s
 function render(state: ReturnType<typeof weeklyState>) {
     return renderToString(createSSRApp({
         template,
+        directives: {'form-feedback': formFeedback},
         components: {
             Head: {template: '<span />'},
             Link: {props: ['href'], template: '<a :href="href"><slot /></a>'},

@@ -113,7 +113,7 @@ class OnboardingController extends Controller
             'current_weight_kg' => ['required', 'numeric', 'min:20', 'max:1000'],
             'target_weight_kg' => ['nullable', 'numeric', 'min:20', 'max:1000'],
             'target_body_fat_percent' => ['nullable', 'numeric', 'min:1', 'max:80'],
-            'weight_unit' => ['required', Rule::in(AppPreference::WEIGHT_UNITS)],
+            'weight_unit' => ['required', Rule::in(AppPreference::DISPLAY_WEIGHT_UNITS)],
             'height_unit' => ['required', Rule::in(AppPreference::HEIGHT_UNITS)],
         ]);
 
@@ -148,7 +148,7 @@ class OnboardingController extends Controller
             ]);
 
             AppPreference::current()->update([
-                'weight_unit' => $validated['weight_unit'],
+                ...AppPreference::weightUnitAttributes($validated['weight_unit']),
                 'height_unit' => $validated['height_unit'],
                 'measurement_unit' => $validated['height_unit'],
             ]);

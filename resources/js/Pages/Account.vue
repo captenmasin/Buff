@@ -5,10 +5,13 @@ import { Browser } from '#nativephp';
 import axios from 'axios';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import Card from '../Components/Card.vue';
+import BuffLogo from '../Components/BuffLogo.vue';
 import ConfirmSheet from '../Components/ConfirmSheet.vue';
 import OfflineStatus from '../Components/OfflineStatus.vue';
 import PasswordInput from '../Components/PasswordInput.vue';
 import SocialLoginButtons from '../Components/SocialLoginButtons.vue';
+import SettingsPageHeader from '../Components/SettingsPageHeader.vue';
+import AppShell from '../Layouts/AppShell.vue';
 import Button from '../Components/ui/button/Button.vue';
 import Input from '../Components/ui/input/Input.vue';
 import { hideAppShellBanner } from '../ads';
@@ -23,7 +26,10 @@ function rememberedRegistrationName(): string {
     return typeof window === 'undefined' ? '' : (window.localStorage.getItem(registrationNameKey) ?? '');
 }
 
-defineOptions({ layout: null });
+defineOptions({
+    layout: (props: {screen: string; buff?: {account?: {email?: string} | null}}) =>
+        props.screen === 'forgot' && props.buff?.account?.email ? AppShell : null,
+});
 
 const props = withDefaults(defineProps<{
     screen: 'login' | 'register' | 'forgot' | 'reset' | 'verify';
@@ -349,9 +355,9 @@ async function signInWith(provider: SocialProvider) {
 </script>
 
 <template>
-    <div>
+    <div :class="{'flex flex-1 flex-col': screen === 'forgot' && localAccountEmail !== null}">
         <Head :title="title" />
-        <OfflineStatus class="fixed right-4 top-[calc(var(--app-inset-top)+0.75rem)] z-40 text-brand-night" />
+        <OfflineStatus v-if="screen !== 'forgot' || !localAccountEmail" class="fixed right-4 top-[calc(var(--app-inset-top)+0.75rem)] z-40 text-brand-night" />
 
         <main
             v-if="screen === 'login' || screen === 'register'"
@@ -579,6 +585,49 @@ async function signInWith(provider: SocialProvider) {
             </div>
         </main>
 
+        <component :is="localAccountEmail ? 'section' : 'main'" v-else-if="screen === 'forgot'" class="flex flex-1 flex-col" :class="localAccountEmail ? 'settings-editor' : 'min-h-dvh bg-brand-acid text-foreground'">
+            <header v-if="!localAccountEmail" class="w-full px-4 pt-[calc(var(--app-inset-top)+0.75rem)] pb-3 sm:px-6">
+                <div class="mx-auto flex min-h-11 w-full max-w-xl items-center">
+                    <BuffLogo :subscription-active="false" on-accent />
+                </div>
+            </header>
+            <section class="flex flex-1 flex-col" :class="localAccountEmail ? '' : 'rounded-t-[2rem] bg-background px-4 pt-5 pb-[calc(var(--app-inset-bottom)+2rem)] sm:px-6'">
+                <div class="flex w-full flex-1 flex-col gap-6" :class="{'mx-auto max-w-xl': !localAccountEmail}">
+                    <SettingsPageHeader
+                        :back-href="localAccountEmail ? '/settings/password' : '/account/login'"
+                        :back-label="localAccountEmail ? 'Back to change password' : 'Back to sign in'"
+                    >Reset password</SettingsPageHeader>
+
+                    <form class="flex w-full max-w-xl flex-1 flex-col gap-8" @submit.prevent="forgotForm.post('/account/forgot-password')" v-form-feedback="forgotForm">
+                        <div class="grid gap-6">
+                            <p class="text-sm text-muted-foreground">We’ll email a link to choose a new password.</p>
+                            <p v-if="page.props.flash?.message" class="rounded-xl bg-muted px-4 py-3 text-sm" role="status">{{ page.props.flash.message }}</p>
+                            <div class="grid gap-2">
+                                <label for="forgot-email" class="text-sm font-medium">Email</label>
+                                <Input
+                                    id="forgot-email"
+                                    v-model="forgotForm.email"
+                                    name="email"
+                                    type="email"
+                                    inputmode="email"
+                                    autocomplete="email"
+                                    autocapitalize="none"
+                                    autocorrect="off"
+                                    :spellcheck="false"
+                                    required
+                                    class="rounded-xl border-transparent bg-muted/50 dark:bg-muted/50"
+                                />
+                                <p v-if="forgotForm.errors.email" class="text-sm text-destructive" role="alert">{{ forgotForm.errors.email }}</p>
+                            </div>
+                        </div>
+                        <div data-form-actions class="mt-auto" :class="localAccountEmail ? 'settings-form-actions' : 'pt-8'">
+                            <Button type="submit" class="w-full" :loading="forgotForm.processing" loading-label="Sending reset link…">Send reset link</Button>
+                        </div>
+                    </form>
+                </div>
+            </section>
+        </component>
+
         <main v-else class="grid min-h-dvh justify-items-center bg-background px-5 pt-[calc(var(--app-inset-top)+1.25rem)] pb-[calc(var(--app-inset-bottom)+1.25rem)] text-foreground sm:items-center">
             <div class="w-full max-w-sm space-y-5">
                 <header class="flex flex-col items-center gap-4 text-center">
@@ -590,20 +639,7 @@ async function signInWith(provider: SocialProvider) {
                     {{ page.props.flash.message }}
                 </p>
 
-                <Card v-if="screen === 'forgot'">
-                    <form class="space-y-4" @submit.prevent="forgotForm.post('/account/forgot-password')" v-form-feedback="forgotForm">
-                        <p class="text-sm text-muted-foreground">We’ll email a link if the account exists.</p>
-                        <label class="block">
-                            <span class="field-label">Email</span>
-                            <Input v-model="forgotForm.email" type="email" autocomplete="email" required class="mt-1" name="email" />
-                            <span v-if="forgotForm.errors.email" class="mt-1 block text-sm text-destructive">{{ forgotForm.errors.email }}</span>
-                        </label>
-                        <Button class="w-full" :loading="forgotForm.processing" loading-label="Sending reset link…">Send reset link</Button>
-                        <p class="text-center text-sm"><Link href="/account/login" class="text-link">Back to sign in</Link></p>
-                    </form>
-                </Card>
-
-                <Card v-else-if="screen === 'reset'">
+                <Card v-if="screen === 'reset'">
                     <form class="space-y-4" @submit.prevent="resetForm.post('/reset-password')" v-form-feedback="resetForm">
                         <label class="block">
                             <span class="field-label">Email</span>

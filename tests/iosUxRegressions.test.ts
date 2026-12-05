@@ -118,8 +118,8 @@ test('retains native time inputs and caller sizing for workouts and reminders', 
         assert.doesNotMatch(field, /appearance-auto|@(?:click|focus)\.prevent/, path);
 
         if (path === 'Pages/Settings/Reminders.vue') {
-            assert.match(field, /w-\[7\.5rem\] shrink-0/);
-            assert.match(field, /@change="saveMealReminders"/);
+            assert.match(field, /w-34 shrink-0/);
+            assert.doesNotMatch(field, /@change=/);
         }
     }
 });
@@ -141,22 +141,21 @@ test('renders meal choices as a distinct selection control', () => {
     assert.match(mealTypePickerSource, /:aria-checked="modelValue === mealType"/);
 });
 
-test('renders macro presets as proportional comparison rows', () => {
-    assert.match(dailyTargetsEditorSource, /class="space-y-2" role="radiogroup" aria-label="Macro split"/);
-    assert.match(dailyTargetsEditorSource, /text-protein">Protein \{\{ preset\.protein \}\}%/);
+test('shows the macro allocation around the calorie input with named preset choices', () => {
+    assert.match(dailyTargetsEditorSource, /class="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Macro split"/);
     assert.match(dailyTargetsEditorSource, /preset\.protein\}% protein/);
-    assert.match(dailyTargetsEditorSource, /width: `\$\{preset\.protein\}%`/);
-    assert.match(dailyTargetsEditorSource, /width: `\$\{preset\.carbs\}%`/);
-    assert.match(dailyTargetsEditorSource, /width: `\$\{preset\.fat\}%`/);
-    assert.doesNotMatch(dailyTargetsEditorSource, /grid grid-cols-2 overflow-hidden/);
+    assert.match(dailyTargetsEditorSource, /:aria-checked="activePreset === index"/);
+    assert.match(dailyTargetsEditorSource, /v-for="segment in macroRingSegments"/);
+    assert.match(dailyTargetsEditorSource, /\['protein', 'carbs', 'fat'\] as const/);
 });
 
-test('keeps custom macro wheels stable during programmatic positioning', () => {
-    assert.doesNotMatch(dailyTargetsEditorSource, /scrollTo\(\{[^}]*behavior: 'smooth'/);
-    assert.equal(dailyTargetsEditorSource.match(/role="listbox"/g)?.length, 1);
-    assert.match(dailyTargetsEditorSource, /role="option"/);
-    assert.match(dailyTargetsEditorSource, /:aria-selected="customSplit\[column\.key\] === percent"/);
-    assert.match(dailyTargetsEditorSource, /:aria-label="`\$\{column\.label\} \$\{percent\} percent`"/);
+test('makes protein, carbs and fat sliders show their gram amounts while editing', () => {
+    assert.match(dailyTargetsEditorSource, /v-for="macro in macros"[^]*?type="range"/);
+    assert.match(dailyTargetsEditorSource, /@input="updateCustomInput\(macro\.key, \$event\)"/);
+    assert.match(dailyTargetsEditorSource, /:aria-label="`\$\{macro\.label\} percentage`"/);
+    assert.match(dailyTargetsEditorSource, /:aria-valuetext="macro\.grams === null \? `\$\{macro\.percent\} percent` : `\$\{macro\.percent\} percent, \$\{Math\.round\(macro\.grams\)\} grams`"/);
+    assert.doesNotMatch(dailyTargetsEditorSource, /Changing one percentage rebalances/);
+    assert.doesNotMatch(dailyTargetsEditorSource, /key === 'fat'\) \{\s*return/);
 });
 
 test('keeps onboarding measurements canonical and validates displayed weight bounds', () => {
@@ -177,9 +176,9 @@ test('uses cloud weight limits in the selected unit for onboarding and progress'
 
 test('mirrors server profile and goal bounds while allowing optional selectors to clear', () => {
     assert.equal(bodyProfileEditorSource.match(/<SelectItem :value="unsetSelection">Not set<\/SelectItem>/g)?.length, 2);
-    assert.match(bodyProfileEditorSource, /type="number" min="50" max="260"/);
+    assert.match(bodyProfileEditorSource, /:min="50" :max="260"/);
     assert.match(goalsSource, /weightFromKg\(20, props\.preferences\.weight_unit\)/);
-    assert.match(goalsSource, /:disabled="!form\.isDirty"/);
+    assert.match(goalsSource, /:disabled="!form\.isDirty \|\| !targetsValid"/);
 });
 
 test('closes the workout editor from the successful Inertia callback', () => {

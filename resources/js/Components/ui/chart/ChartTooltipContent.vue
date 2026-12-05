@@ -18,6 +18,7 @@ const props = withDefaults(defineProps<{
   color?: string
   x?: number | Date
   valueSuffix?: string
+  valueFormatter?: (value: number) => string
 }>(), {
   payload: () => ({}),
   config: () => ({}),
@@ -91,7 +92,7 @@ const tooltipLabel = computed(() => {
               </span>
             </div>
             <span class="text-foreground font-mono font-medium tabular-nums">
-              {{ value.toLocaleString(undefined, { maximumFractionDigits: 1 }) }}{{ valueSuffix }}
+              {{ valueFormatter ? valueFormatter(value) : value.toLocaleString(undefined, { maximumFractionDigits: 1 }) }}{{ valueSuffix }}
             </span>
           </div>
         </div>

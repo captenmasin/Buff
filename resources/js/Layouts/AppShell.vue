@@ -73,8 +73,10 @@ const drawerHistoryActive = ref(false);
 const adBannerHeight = ref(0);
 const mobileNavContent = ref<HTMLElement | null>(null);
 const mobileNavOffset = ref<number | null>(null);
-watch([mobileNavOffset, adBannerHeight], ([navHeight, bannerHeight]) => {
+const stickyActionsHeight = ref(0);
+watch([mobileNavOffset, adBannerHeight, stickyActionsHeight], ([navHeight, bannerHeight, actionsHeight]) => {
     document.documentElement.style.setProperty('--toast-bottom-offset', `${(navHeight ?? 0) + bannerHeight}px`);
+    document.documentElement.style.setProperty('--toast-actions-offset', `${actionsHeight + bannerHeight}px`);
 });
 let removeFlashToastListener: (() => void) | null = null;
 let removeAdBeforeListener: (() => void) | null = null;
@@ -82,6 +84,8 @@ let navigationPending = false;
 let removeNavigationFinishListener: (() => void) | null = null;
 let removeHistoryNavigationListener: (() => void) | null = null;
 let mobileNavObserver: ResizeObserver | null = null;
+let stickyActionsObserver: ResizeObserver | null = null;
+let stickyActions: HTMLElement | null = null;
 let adOverlayObserver: MutationObserver | null = null;
 let drawerBackground: ReturnType<typeof createDrawerBackground> | null = null;
 let layoutFrame: number | null = null;
@@ -97,14 +101,14 @@ const adCoordinator = createAdCoordinator({
 
 const navItems = [
     { href: '/', label: 'Home', icon: Home, match: '/' },
-    { href: '/progress', label: 'Progress', icon: Scale, match: '/progress' },
     { href: '/workouts', label: 'Workouts', icon: Dumbbell, match: '/workouts' },
+    { href: '/progress', label: 'Progress', icon: Scale, match: '/progress' },
 ];
 
 const path = computed(() => new URL(page.url, window.location.origin).pathname);
 
 const isSettingsSubpage = computed(() => path.value.startsWith('/settings/'));
-const hideBottomNavigation = computed(() => path.value === '/settings' || isSettingsSubpage.value || path.value === '/weekly' || path.value.startsWith('/macros/'));
+const hideBottomNavigation = computed(() => path.value === '/settings' || isSettingsSubpage.value || path.value === '/account/forgot-password' || path.value === '/weekly' || path.value.startsWith('/macros/'));
 const isNativeAndroid = document.documentElement.dataset.nativePlatform === 'android';
 const usesNativeTabs = computed(() => page.props.buff.native_navigation && !isNativeAndroid);
 const subscriptionActive = computed(() => isSubscriptionActive(page.props.buff.account?.subscription));
@@ -369,7 +373,27 @@ watch(mobileNavContent, (content) => {
     }
 }, {flush: 'post'});
 
+function updateStickyActionsHeight() {
+    stickyActionsHeight.value = Math.ceil(stickyActions?.getBoundingClientRect().height ?? 0);
+}
+
+function syncStickyActions() {
+    const actions = document.querySelector<HTMLElement>('.app-page-content .settings-form-actions');
+    if (actions === stickyActions) {
+        return;
+    }
+
+    stickyActionsObserver?.disconnect();
+    stickyActions = actions;
+    updateStickyActionsHeight();
+    if (actions) {
+        stickyActionsObserver ??= new ResizeObserver(updateStickyActionsHeight);
+        stickyActionsObserver.observe(actions);
+    }
+}
+
 function syncAdOverlayVisibility() {
+    syncStickyActions();
     drawerBackground?.update(document.querySelector('[data-slot="sheet-content"][data-side="bottom"][data-state="open"]') !== null);
     const nextOverlayOpen = document.querySelector(
         '[data-slot="sheet-overlay"], [data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-native-overlay]',
@@ -419,6 +443,9 @@ function handleViewportChange() {
 async function syncOnResume() {
     applyReducedMotion();
     void reconcileAds();
+    if (document.documentElement.dataset.nativePlatform) {
+        void axios.post('/settings/reminders/refresh').catch(() => {});
+    }
 
     if (page.props.buff.needs_sign_in || !navigator.onLine || syncInProgress.value) {
         return;
@@ -537,6 +564,10 @@ onUnmounted(() => {
     window.removeEventListener('buff:toast', handleToast);
     toast.dismiss();
     document.documentElement.style.removeProperty('--toast-bottom-offset');
+    document.documentElement.style.removeProperty('--toast-actions-offset');
+    stickyActionsObserver?.disconnect();
+    stickyActionsObserver = null;
+    stickyActions = null;
     mobileNavObserver?.disconnect();
     mobileNavObserver = null;
     adOverlayObserver?.disconnect();
@@ -745,8 +776,8 @@ onUnmounted(() => {
                 <h2 id="workout-title" class="min-w-0 flex-1 text-xl font-semibold outline-none" tabindex="-1">Add workout</h2>
                 <CloseButton aria-label="Close add workout" :disabled="workoutBusy" @click="dismissWorkout" />
             </header>
-            <div class="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-(--drawer-bottom-padding)">
-                <WorkoutEditor v-if="workoutDrawerOpen" :key="workoutSession" :date="workoutDate" @busy="workoutBusy = $event" @saved="finishWorkout" />
+            <div class="flex min-h-0 flex-1 flex-col">
+                <WorkoutEditor v-if="workoutDrawerOpen" :key="workoutSession" :date="workoutDate" drawer @busy="workoutBusy = $event" @saved="finishWorkout" />
             </div>
         </AppSheet>
 
@@ -792,7 +823,7 @@ onUnmounted(() => {
                         class="bottom-nav-link flex h-12 min-w-11 flex-1 items-center justify-center rounded-full hover:bg-muted"
                     >
                         <component :is="item.icon" :size="21" class="shrink-0" aria-hidden="true" />
-                        <span class="bottom-nav-label truncate text-sm leading-none font-semibold" aria-hidden="true">{{ item.label }}</span>
+                        <span class="bottom-nav-label truncate text-sm font-semibold" aria-hidden="true">{{ item.label }}</span>
                     </Link>
                 </nav>
                 <Button

@@ -21,7 +21,7 @@ class GoalController extends Controller
 
         return Inertia::render('Settings/Goals', [
             'preferences' => [
-                'weight_unit' => $preferences->weight_unit,
+                'weight_unit' => $preferences->displayWeightUnit(),
             ],
             'goal' => $goal ? [
                 'calories' => $goal->calories,

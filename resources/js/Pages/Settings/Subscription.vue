@@ -2,8 +2,7 @@
 import {Head, Link, usePage} from '@inertiajs/vue3';
 import axios from 'axios';
 import {computed, onMounted, onUnmounted, ref} from 'vue';
-import {PhCheck as Check, PhCrown as Crown, PhArrowSquareOut as ExternalLink} from '@phosphor-icons/vue';
-import Card from '../../Components/Card.vue';
+import {PhCheck as Check, PhArrowSquareOut as ExternalLink} from '@phosphor-icons/vue';
 import SettingsPageHeader from '../../Components/SettingsPageHeader.vue';
 import Button from '../../Components/ui/button/Button.vue';
 import {
@@ -215,88 +214,96 @@ onUnmounted(() => removeNativeListeners?.());
 </script>
 
 <template>
-    <Head title="Subscription" />
+    <Head title="Buff+" />
 
-    <section class="space-y-5 pb-8">
-        <SettingsPageHeader>Subscription</SettingsPageHeader>
+    <section class="settings-editor flex flex-1 flex-col gap-6">
+        <SettingsPageHeader>Buff+</SettingsPageHeader>
 
-        <Card v-if="!account" class="gap-4">
-            <h2 class="card-title">Sign in to subscribe</h2>
-            <p class="text-sm text-muted-foreground">Buff+ is linked to your Buff account so purchases can be restored across devices.</p>
-            <Button :as="Link" href="/account/login">Sign in</Button>
-        </Card>
+        <div class="flex w-full max-w-xl flex-1 flex-col gap-6">
+            <template v-if="!account">
+                <div class="space-y-2">
+                    <h2 class="text-base font-semibold">Sign in to subscribe</h2>
+                    <p class="text-sm text-muted-foreground">Buff+ is linked to your Buff account so purchases can be restored across devices.</p>
+                </div>
+                <Button :as="Link" href="/account/login" class="mt-auto">Sign in</Button>
+            </template>
 
-        <template v-else>
-            <Card class="gap-3">
-                <div class="flex items-start gap-3">
-                    <span class="grid size-11 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground">
-                        <Crown :size="22" aria-hidden="true" />
+            <template v-else>
+                <div v-if="active" class="flex items-center gap-3">
+                    <span class="grid size-10 shrink-0 place-items-center rounded-full bg-success-soft text-success-soft-foreground">
+                        <Check weight="regular" :size="20" aria-hidden="true" />
                     </span>
-                    <div class="grid gap-2">
-                        <h2 class="card-title">Buff+</h2>
-                        <ul class="grid gap-2 text-sm text-muted-foreground">
-                            <li class="flex items-center gap-2"><Check weight="regular" :size="17" aria-hidden="true" /> AI meal analysis and follow-ups</li>
-                            <li class="flex items-center gap-2"><Check weight="regular" :size="17" aria-hidden="true" /> No ads</li>
-                        </ul>
+                    <div class="space-y-1">
+                        <p class="text-base font-semibold">Buff+ active</p>
+                        <p v-if="expiryLabel" class="text-sm text-muted-foreground">Access through {{ expiryLabel }}</p>
                     </div>
                 </div>
-            </Card>
-            <p v-if="active" class="flex items-center gap-2 text-sm font-semibold text-success-soft-foreground">
-                <Check weight="regular" :size="17" aria-hidden="true" />
-                Buff+ active<span v-if="expiryLabel"> · access through {{ expiryLabel }}</span>
-            </p>
 
-            <div v-if="packages.length" class="grid gap-3">
-                <Card v-for="subscriptionPackage in packages" :key="subscriptionPackage.packageIdentifier" class="gap-3">
-                    <div class="flex items-start justify-between gap-3">
-                        <div>
-                            <h2 class="text-lg font-semibold capitalize">{{ subscriptionPackage.kind }}</h2>
-                            <p class="text-sm text-muted-foreground">{{ subscriptionPackage.localizedPrice }} per {{ subscriptionPackage.localizedPeriod }}</p>
+                <ul class="grid gap-4 text-sm">
+                    <li class="flex items-center gap-3"><Check weight="regular" :size="18" class="shrink-0 text-muted-foreground" aria-hidden="true" /> AI meal analysis and follow-ups</li>
+                    <li class="flex items-center gap-3"><Check weight="regular" :size="18" class="shrink-0 text-muted-foreground" aria-hidden="true" /> No ads</li>
+                </ul>
+
+                <div v-if="!active && packages.length" class="grid gap-4">
+                    <article v-for="subscriptionPackage in packages" :key="subscriptionPackage.packageIdentifier" class="grid gap-4 rounded-2xl bg-muted/50 p-4">
+                        <header class="flex items-start justify-between gap-4">
+                            <h2 class="pt-1 text-base font-semibold capitalize">{{ subscriptionPackage.kind }}</h2>
+                            <p class="text-right">
+                                <span class="block text-2xl font-semibold tracking-tight">{{ subscriptionPackage.localizedPrice }}</span>
+                                <span class="text-xs text-muted-foreground">per {{ subscriptionPackage.localizedPeriod }}</span>
+                            </p>
+                        </header>
+                        <div class="space-y-2">
+                            <p v-if="subscriptionPackage.kind === 'annual' && subscriptionPackage.introductoryOffer?.isFreeTrial" class="text-sm font-medium">
+                                Eligible customers get {{ subscriptionPackage.introductoryOffer.localizedPeriod }} free, then {{ subscriptionPackage.localizedPrice }} per {{ subscriptionPackage.localizedPeriod }}.
+                            </p>
+                            <p class="text-xs leading-relaxed text-muted-foreground">
+                                Auto-renews for {{ subscriptionPackage.localizedPeriod }} at {{ subscriptionPackage.localizedPrice }} unless cancelled. Payment is charged to your {{ platform === 'ios' ? 'Apple' : 'Google Play' }} account. Cancel in your store subscription settings before renewal.
+                            </p>
                         </div>
-                        <span v-if="subscriptionPackage.kind === 'annual'" class="rounded-full bg-primary-container px-2.5 py-1 text-xs font-semibold text-primary-container-foreground">Best value</span>
+                        <Button
+                            class="w-full"
+                            :loading="busy === subscriptionPackage.packageIdentifier"
+                            loading-label="Opening store…"
+                            :disabled="busy !== null || active"
+                            @click="purchase(subscriptionPackage)"
+                        >
+                            {{ subscriptionPackageButtonLabel(subscriptionPackage, active, account?.subscription?.product_id) }}
+                        </Button>
+                    </article>
+                </div>
+
+                <div v-else-if="!active && platformResolved && platform === 'unsupported'" class="space-y-2 border-t border-border/60 pt-6">
+                    <h2 class="text-base font-semibold">Subscribe in the mobile app</h2>
+                    <p class="text-sm text-muted-foreground">Purchases and restore are available in Buff for iOS and Android.</p>
+                </div>
+                <p v-else-if="!active && busy === 'offering'" class="text-sm text-muted-foreground" role="status">Loading plans…</p>
+
+                <div class="mt-auto space-y-4 pt-8">
+                    <p v-if="statusMessage" class="text-sm" role="status" aria-live="polite">{{ statusMessage }}</p>
+                    <p v-if="errorMessage" class="rounded-xl bg-danger-soft p-3 text-sm text-danger-soft-foreground" role="alert" aria-live="assertive">{{ errorMessage }}</p>
+
+                    <div class="grid gap-3">
+                        <Button v-if="manageUrl" :variant="active ? 'default' : 'surface'" @click="openManagement">
+                            Manage subscription
+                            <ExternalLink weight="regular" :size="17" aria-hidden="true" />
+                        </Button>
+                        <Button v-if="platformResolved && platform !== 'unsupported'" variant="surface" :disabled="busy !== null" :loading="busy === 'restore'" loading-label="Restoring…" @click="restorePurchases">
+                            Restore purchases
+                        </Button>
+                        <Button variant="ghost" :disabled="refreshing" :loading="refreshing" loading-label="Checking status…" @click="refreshServer()">Refresh status</Button>
                     </div>
-                    <p v-if="subscriptionPackage.kind === 'annual' && subscriptionPackage.introductoryOffer?.isFreeTrial" class="text-sm font-medium">
-                        Eligible customers get {{ subscriptionPackage.introductoryOffer.localizedPeriod }} free, then {{ subscriptionPackage.localizedPrice }} per {{ subscriptionPackage.localizedPeriod }}.
+
+                    <p v-if="!active" class="text-xs leading-relaxed text-muted-foreground">
+                        By subscribing you agree to the <a href="https://usebuff.app/terms/" target="_blank" rel="noopener noreferrer" class="text-link">Terms / EULA</a> and acknowledge the <a href="https://usebuff.app/privacy/" target="_blank" rel="noopener noreferrer" class="text-link">Privacy Policy</a>.
                     </p>
-                    <p class="text-xs leading-relaxed text-muted-foreground">
-                        Auto-renews for {{ subscriptionPackage.localizedPeriod }} at {{ subscriptionPackage.localizedPrice }} unless cancelled. Payment is charged to your {{ platform === 'ios' ? 'Apple' : 'Google Play' }} account. Cancel in your store subscription settings before renewal.
-                    </p>
-                    <Button
-                        class="w-full"
-                        :loading="busy === subscriptionPackage.packageIdentifier"
-                        loading-label="Opening store…"
-                        :disabled="busy !== null || active"
-                        @click="purchase(subscriptionPackage)"
-                    >
-                        {{ subscriptionPackageButtonLabel(subscriptionPackage, active, account?.subscription?.product_id) }}
-                    </Button>
-                </Card>
-            </div>
-
-            <Card v-else-if="platformResolved && platform === 'unsupported'" class="gap-2">
-                <h2 class="card-title">Use the Buff mobile app</h2>
-                <p class="text-sm text-muted-foreground">Purchases and restore are available in Buff for iOS and Android.</p>
-            </Card>
-
-            <p v-if="refreshing || statusMessage" class="rounded-xl bg-muted p-3 text-sm" role="status" aria-live="polite">
-                {{ refreshing ? 'Checking subscription status…' : statusMessage }}
-            </p>
-            <p v-if="errorMessage" class="rounded-xl bg-danger-soft p-3 text-sm text-danger-soft-foreground" role="alert" aria-live="assertive">{{ errorMessage }}</p>
-
-            <div class="grid gap-2">
-                <Button v-if="platformResolved && platform !== 'unsupported'" variant="surface" :disabled="busy !== null" :loading="busy === 'restore'" loading-label="Restoring…" @click="restorePurchases">
-                    Restore purchases
-                </Button>
-                <Button v-if="manageUrl" variant="surface" @click="openManagement">
-                    Manage subscription
-                    <ExternalLink weight="regular" :size="17" aria-hidden="true" />
-                </Button>
-                <Button variant="ghost" :disabled="refreshing" @click="refreshServer()">Refresh status</Button>
-            </div>
-
-            <p class="text-xs leading-relaxed text-muted-foreground">
-                By subscribing you agree to the <a href="https://usebuff.app/terms/" target="_blank" rel="noopener noreferrer" class="text-link">Terms / EULA</a> and acknowledge the <a href="https://usebuff.app/privacy/" target="_blank" rel="noopener noreferrer" class="text-link">Privacy Policy</a>. Need help? Visit <a href="https://usebuff.app/support/" target="_blank" rel="noopener noreferrer" class="text-link">Buff Support</a>.
-            </p>
-        </template>
+                    <nav aria-label="Subscription links" class="flex flex-wrap gap-x-4 gap-y-2 text-xs">
+                        <a v-if="active" href="https://usebuff.app/terms/" target="_blank" rel="noopener noreferrer" class="text-link">Terms / EULA</a>
+                        <a v-if="active" href="https://usebuff.app/privacy/" target="_blank" rel="noopener noreferrer" class="text-link">Privacy Policy</a>
+                        <a href="https://usebuff.app/support/" target="_blank" rel="noopener noreferrer" class="text-link">Buff Support</a>
+                    </nav>
+                </div>
+            </template>
+        </div>
     </section>
 </template>

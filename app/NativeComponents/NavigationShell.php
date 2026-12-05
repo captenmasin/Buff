@@ -15,8 +15,8 @@ class NavigationShell extends NativeComponent
 {
     public const TABS = [
         'home' => ['label' => 'Home', 'path' => '/'],
-        'progress' => ['label' => 'Progress', 'path' => '/progress'],
         'workouts' => ['label' => 'Workouts', 'path' => '/workouts'],
+        'progress' => ['label' => 'Progress', 'path' => '/progress'],
     ];
 
     public string $source = '/?native_shell=1&native_view=0';

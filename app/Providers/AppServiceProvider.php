@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Models\MealEntry;
+use App\Observers\MealReminderObserver;
 use App\Observers\SyncableObserver;
 use App\Services\BuffCredentialStore;
 use Illuminate\Support\Facades\Vite;
@@ -25,6 +27,8 @@ class AppServiceProvider extends ServiceProvider
         if (config('inertia.devtools.enabled') === null) {
             config(['inertia.devtools.enabled' => Vite::isRunningHot()]);
         }
+
+        MealEntry::observe(MealReminderObserver::class);
 
         foreach (array_keys(config('buff.sync_models')) as $model) {
             $model::observe(SyncableObserver::class);

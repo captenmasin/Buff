@@ -167,21 +167,65 @@ test('shows flash and custom notifications through the same Ding toaster, ignori
     assert.doesNotMatch(source, /<Toaster/);
 });
 
-test('keeps toast clearance in sync with navigation and ad banner heights', () => {
+test('keeps toast clearance in sync with navigation, sticky actions and ad banner heights', () => {
     const source = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
-    const callback = source.match(/watch\(\[mobileNavOffset, adBannerHeight\], ([^]*?)\n\}\);/)?.[1];
+    const callback = source.match(/watch\(\[mobileNavOffset, adBannerHeight, stickyActionsHeight\], ([^]*?)\n\}\);/)?.[1];
     assert.ok(callback);
     const properties: Record<string, string> = {};
     const update = new Function('document', `return ${callback}\n};`)(
         {documentElement: {style: {setProperty: (key: string, value: string) => { properties[key] = value; }}}},
     );
 
-    update([78, 50]);
+    update([78, 50, 0]);
     assert.equal(properties['--toast-bottom-offset'], '128px');
-    update([0, 0]);
+    assert.equal(properties['--toast-actions-offset'], '50px');
+    update([0, 0, 80]);
     assert.equal(properties['--toast-bottom-offset'], '0px');
-    update([null, 50]);
+    assert.equal(properties['--toast-actions-offset'], '80px');
+    update([null, 50, 112]);
     assert.equal(properties['--toast-bottom-offset'], '50px');
+    assert.equal(properties['--toast-actions-offset'], '162px');
+    update([0, 0, 0]);
+    assert.equal(properties['--toast-actions-offset'], '0px');
+});
+
+test('measures sticky actions on page changes and resizes, and clears their height when removed', () => {
+    const source = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
+    const declarations = ['updateStickyActionsHeight', 'syncStickyActions'].map(name => stripTypeScriptTypes(source.match(new RegExp(`function ${name}\\([^]*?\\n\\}`))![0])).join('\n');
+    const stickyActionsHeight = {value: 0};
+    let height = 80.5;
+    let actions: object | null = {getBoundingClientRect: () => ({height})};
+    let resize!: () => void;
+    const observed: object[] = [];
+    let disconnects = 0;
+    const sync = new Function('document', 'ResizeObserver', 'stickyActionsHeight', `
+        let stickyActions = null, stickyActionsObserver = null;
+        ${declarations}; return syncStickyActions;
+    `)(
+        {querySelector: () => actions},
+        class {
+            constructor(callback: () => void) { resize = callback; }
+            observe(element: object) { observed.push(element); }
+            disconnect() { disconnects++; }
+        },
+        stickyActionsHeight,
+    );
+
+    sync();
+    assert.equal(stickyActionsHeight.value, 81);
+    assert.deepEqual(observed, [actions]);
+    sync();
+    assert.equal(observed.length, 1);
+    height = 136;
+    resize();
+    assert.equal(stickyActionsHeight.value, 136);
+    actions = {getBoundingClientRect: () => ({height: 96})};
+    sync();
+    assert.equal(stickyActionsHeight.value, 96);
+    actions = null;
+    sync();
+    assert.equal(stickyActionsHeight.value, 0);
+    assert.equal(disconnects, 2);
 });
 
 function historyNavigationHandler() {
@@ -528,9 +572,9 @@ test('lists Goals under Settings and links directly to the nested editor', () =>
     const editor = readFileSync(new URL('../resources/js/Pages/Settings/Goals.vue', import.meta.url), 'utf8');
     const shell = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
 
-    const preferences = settings.match(/<SettingsGroup title="Preferences">([^]*?)<\/SettingsGroup>/)?.[1];
-    assert.ok(preferences, 'Preferences group is present');
-    assert.match(preferences, /<SettingsRow href="\/settings\/goals"[^>]*>Goals<\/SettingsRow>/);
+    const health = settings.match(/<SettingsGroup title="Health & nutrition">([^]*?)<\/SettingsGroup>/)?.[1];
+    assert.ok(health, 'Health & nutrition group is present');
+    assert.match(health, /<SettingsRow href="\/settings\/goals"[^>]*>Goals<\/SettingsRow>/);
     assert.match(editor, /<SettingsPageHeader>Goals<\/SettingsPageHeader>/);
     assert.match(editor, /\.put\('\/settings\/goals'/);
     assert.doesNotMatch(shell, /href: '\/goals'/);
@@ -545,13 +589,32 @@ test('keeps the settings back control separate from the page title', () => {
     assert.doesNotMatch(source, /absolute left-0/);
 });
 
+test('resets account edits and errors to the latest saved profile', () => {
+    const source = readFileSync(new URL('../resources/js/Pages/Settings/Account.vue', import.meta.url), 'utf8');
+    const declaration = source.match(/const accountForm = useForm\([^]*?\n\}\)\);/)?.[0];
+    assert.ok(declaration);
+    const account = {name: 'Mason', email: 'mason@example.com', timezone: 'Europe/London'};
+    const page = {props: {buff: {account}}};
+    const form = new Function('useForm', 'page', `${declaration}; return accountForm;`)(useForm, page);
+
+    for (const saved of [account, {name: 'Saved name', email: 'saved@example.com', timezone: 'America/New_York'}]) {
+        page.props.buff.account = saved;
+        Object.assign(form, {name: 'Unsaved name', email: 'invalid', timezone: 'Asia/Tokyo'});
+        form.setError('email', 'Enter a valid email.');
+        form.resetAndClearErrors();
+
+        assert.deepEqual(form.data(), saved);
+        assert.deepEqual(form.errors, {});
+    }
+});
+
 test('hides bottom navigation on Settings and its subpages and restores it on main screens', () => {
     const source = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
     const expression = source.match(/const hideBottomNavigation = computed\(\(\) => (.+)\);/)?.[1];
     assert.ok(expression);
     const hidden = new Function('path', 'isSettingsSubpage', `return ${expression};`);
 
-    for (const [path, expected] of [['/settings', true], ['/settings/units', true], ['/', false], ['/progress', false], ['/workouts', false], ['/weekly', true]] as const) {
+    for (const [path, expected] of [['/settings', true], ['/settings/units', true], ['/account/forgot-password', true], ['/', false], ['/progress', false], ['/workouts', false], ['/weekly', true]] as const) {
         assert.equal(hidden({value: path}, {value: path.startsWith('/settings/')}), expected, path);
     }
     const settings = readFileSync(new URL('../resources/js/Pages/Settings.vue', import.meta.url), 'utf8');

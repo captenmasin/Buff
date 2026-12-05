@@ -506,7 +506,7 @@ fun startBackgroundTaskNotifications(context: Context) {
     restoreMealReminderAlarms(context)
 }
 
-private fun runBackgroundArtisan(context: Context, command: String): String =
+internal fun runBackgroundArtisan(context: Context, command: String): String =
     synchronized(BACKGROUND_ARTISAN_LOCK) {
         val bridge = PHPBridge(context)
 
@@ -689,4 +689,15 @@ private fun mealNotificationId(mealId: String): Int = when (mealId) {
     "breakfast" -> 4101
     "lunch" -> 4102
     else -> 4103
+}
+
+internal fun disableLegacyMealReminders(context: Context) {
+    val editor = context.getSharedPreferences(MEAL_PREFERENCES_NAME, Context.MODE_PRIVATE).edit()
+    MEAL_IDS.forEach { id ->
+        editor.putBoolean(mealEnabledKey(id), false)
+        cancelMealReminderAlarm(context, id)
+        WorkManager.getInstance(context).cancelUniqueWork(MEAL_WORK_NAME_PREFIX + id)
+        NotificationManagerCompat.from(context).cancel(mealNotificationId(id))
+    }
+    editor.apply()
 }

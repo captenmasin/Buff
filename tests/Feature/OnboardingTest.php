@@ -89,7 +89,7 @@ it('falls back to editable defaults when profile data is incomplete', function (
         ->assertJsonPath('fat_g', 60);
 });
 
-it('stores the initial profile and preferences', function (): void {
+it('stores the initial profile and preferences', function (string $unit): void {
     $this->post('/onboarding', [
         'calories' => 2000,
         'protein_g' => 150,
@@ -102,7 +102,7 @@ it('stores the initial profile and preferences', function (): void {
         'current_weight_kg' => 90,
         'target_weight_kg' => 82,
         'target_body_fat_percent' => 15,
-        'weight_unit' => 'lb',
+        'weight_unit' => $unit,
         'height_unit' => 'in',
     ])->assertRedirect('/');
 
@@ -121,6 +121,7 @@ it('stores the initial profile and preferences', function (): void {
 
     $this->assertDatabaseHas('app_preferences', [
         'weight_unit' => 'lb',
+        'weight_display_unit' => $unit === 'st_lb' ? 'st_lb' : null,
         'height_unit' => 'in',
         'measurement_unit' => 'in',
     ]);
@@ -129,7 +130,7 @@ it('stores the initial profile and preferences', function (): void {
     $this->assertDatabaseHas('body_metrics', [
         'weight_kg' => 90,
     ]);
-});
+})->with(['lb', 'st_lb']);
 
 it('rolls back every onboarding write when completion fails', function (): void {
     BodyProfile::creating(function (): void {

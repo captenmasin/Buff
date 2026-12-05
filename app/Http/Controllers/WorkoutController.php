@@ -25,6 +25,15 @@ class WorkoutController extends Controller
             'duration_seconds' => ['nullable', 'integer', 'between:1,604800'],
             'effort' => ['nullable', 'string', Rule::in(WorkoutEntry::EFFORTS)],
             'notes' => ['nullable', 'string', 'max:2000'],
+        ], [
+            'calories_burned.required' => 'Enter calories burned.',
+            'duration_seconds.between' => 'Enter a duration from 1 second to 7 days.',
+            'time.date_format' => 'Enter a valid time.',
+        ], [
+            'title' => 'workout name',
+            'calories_burned' => 'calories burned',
+            'workout_type' => 'workout type',
+            'duration_seconds' => 'duration',
         ]);
 
         WorkoutEntry::query()->create([
@@ -50,6 +59,15 @@ class WorkoutController extends Controller
             'duration_seconds' => ['nullable', 'integer', 'between:1,604800'],
             'effort' => ['nullable', 'string', Rule::in(WorkoutEntry::EFFORTS)],
             'notes' => ['nullable', 'string', 'max:2000'],
+        ], [
+            'calories_burned.required' => 'Enter calories burned.',
+            'duration_seconds.between' => 'Enter a duration from 1 second to 7 days.',
+            'time.date_format' => 'Enter a valid time.',
+        ], [
+            'title' => 'workout name',
+            'calories_burned' => 'calories burned',
+            'workout_type' => 'workout type',
+            'duration_seconds' => 'duration',
         ]);
 
         DB::transaction(function () use ($validated, $workoutEntry): void {

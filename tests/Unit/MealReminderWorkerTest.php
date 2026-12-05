@@ -60,3 +60,17 @@ it('registers daily iOS meal notifications', function (): void {
         ->toContain('UNUserNotificationCenterDelegate')
         ->toContain('DeepLinkRouter.shared.handle(url: url)');
 });
+
+it('registers actionable reminders on both platforms without replacing the legacy bridge', function (): void {
+    $manifest = json_decode(file_get_contents(__DIR__.'/../../native-plugins/background-tasks/nativephp.json'), true);
+    $functions = array_column($manifest['bridge_functions'], null, 'name');
+    foreach (['ConfigureReminders', 'ReminderStatus', 'ReminderSettings', 'TestReminder', 'ReminderAction'] as $name) {
+        expect($functions['BackgroundTasks.'.$name])->toHaveKeys(['android', 'ios']);
+    }
+    expect($functions)->toHaveKey('BackgroundTasks.RegisterMealReminders');
+    $android = file_get_contents(__DIR__.'/../../native-plugins/background-tasks/resources/android/src/com/buff/backgroundtasks/ReminderFunctions.kt');
+    $ios = file_get_contents(__DIR__.'/../../native-plugins/background-tasks/resources/ios/Sources/ReminderFunctions.swift');
+    expect($android)->toContain('setAndAllowWhileIdle', 'setExpedited', 'Intent.ACTION_TIMEZONE_CHANGED', 'Skip today', 'Snooze 30 min', 'BUFF_MEAL_REMINDER_LOGGED:')
+        ->and($ios)->toContain('repeats: false', 'removeDeliveredNotifications', 'logged.contains', 'Skip today', 'Snooze 30 min')
+        ->not->toContain('repeats: true');
+});

@@ -12,6 +12,14 @@ export const measurementFields = [
 export type MeasurementKey = typeof measurementFields[number]['key'];
 export type MeasurementMetric = {date: string} & Record<MeasurementKey, number | null>;
 
+export interface BodyMetric extends MeasurementMetric {
+    id: string;
+    weight_kg: number;
+    body_fat_percent: number | null;
+    notes: string | null;
+    trend_kg: number | null;
+}
+
 export function measurementTrend(history: MeasurementMetric[], key: MeasurementKey, unit: MeasurementUnit) {
     const readings = history.filter(metric => metric[key] !== null).sort((a, b) => a.date.localeCompare(b.date));
     const points: TrendChartRow[] = readings.map(metric => ({date: parseLocalDate(metric.date), measurement: measurementFromCm(metric[key], unit)!}));

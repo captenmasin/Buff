@@ -1,3 +1,4 @@
+import {DropdownMenuRoot as DropdownMenu, DropdownMenuTrigger} from 'reka-ui';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
@@ -42,7 +43,7 @@ async function renderFood(entries = {}, collapsedMealTypes: string[] = [], mealP
                     buttonHandlers.set(label, attrs.onClick as () => void);
                 },
             },
-            SwipeActions: {props: ['label'], template: '<div><slot /><slot name="actions" :trigger="null" /></div>'},
+            SwipeActions: {props: ['label'], template: '<div><slot /><slot name="actions" :trigger="null" :drawer="false" :run="action => action()" /></div>'},
             FoodThumbnail: {
                 props: ['src', 'class', 'loading', 'iconSize'],
                 components: {Barcode, Utensils},
@@ -132,7 +133,7 @@ test('shows each food and its portion with the total for its own meal', async ()
     assert.doesNotMatch(html, />0 kcal</);
 });
 
-test('keeps the mobile swipe viewport at the meal edges with padding inside the moving food row', async () => {
+test('keeps food content aligned with meal headings while extending desktop rows into the gutter', async () => {
     const html = await renderFood({lunch: [{id: 'toast', name: 'Toast', calories: 215, protein_g: 9, carbs_g: 18, fat_g: 7}]});
     const meal = html.match(/<section[^>]*aria-label="Lunch"[^>]*>/)?.[0];
     const row = html.match(/<button[^>]*aria-label="View Toast"[^>]*>/)?.[0];
@@ -141,8 +142,9 @@ test('keeps the mobile swipe viewport at the meal edges with padding inside the 
     assert.doesNotMatch(meal, /\bpx-4\b/);
     assert.ok(row);
     assert.match(row, /\bpx-4\b/);
-    assert.match(row, /\bsm:px-0\b/);
+    assert.doesNotMatch(row, /\bsm:px-0\b/);
     assert.match(row, /\brounded-none\b/);
+    assert.match(html, /id="today-meal-lunch" class="t-acc-panel sm:-mx-4"/);
     assert.match(html, /class="[^"]*px-4 sm:px-0"><h3/);
 });
 
@@ -231,7 +233,7 @@ test('exposes swipe actions at the open snap point and hides them again when clo
     const row = ref({scrollLeft: 0});
     const actions = ref({offsetWidth: 120});
     const expanded = ref(false);
-    const sync = new Function('row', 'actions', 'expanded', `${declaration}; return syncExpanded;`)(row, actions, expanded);
+    const sync = new Function('row', 'actions', 'expanded', 'cancelPress', `${declaration}; return syncExpanded;`)(row, actions, expanded, () => {});
 
     for (const [offset, visible] of [[0, false], [70, false], [120, true], [0, false], [-120, true]] as const) {
         row.value.scrollLeft = offset;
@@ -244,8 +246,9 @@ test('exposes swipe actions at the open snap point and hides them again when clo
     assert.ok(template);
     const html = await renderToString(createSSRApp({
         template,
-        setup: () => ({label: 'Oats', expanded: false, trigger: null, syncExpanded() {}, handleEscape() {}, handleContentFocus() {}, closeActions() {}}),
+        components: {DropdownMenu, DropdownMenuTrigger, DropdownMenuContent: {template: '<span />'}, AppSheet: {template: '<span />'}, CloseButton: {template: '<button />'}, Button: {template: '<button><slot /></button>'}, More: {template: '<svg />'}},
+        setup: () => ({menuOpen: false, setMenuOpen() {}, finishMenuClose() {}, openDrawer() {}, finishDrawerClose() {}, drawerOpen: false, titleId: 'oats-actions', label: 'Oats', expanded: false, trigger: null, syncExpanded() {}, handleEscape() {}, handleContentFocus() {}, closeActions() {}}),
     }));
-    assert.doesNotMatch(html, /<button|<svg/);
+    assert.match(html, /<button[^>]*aria-haspopup="menu"[^>]*aria-label="Actions for Oats"/);
     assert.match(html, /role="group" aria-label="Actions for Oats" inert/);
 });

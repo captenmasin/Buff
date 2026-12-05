@@ -635,7 +635,7 @@ defineExpose({startScan, openFoodResult, selectFoodResult, scannerStarting, clos
             <form v-if="manualBarcodeOpen" class="space-y-4" @submit.prevent="lookup()" v-form-feedback="{errors: {barcode: lookupError}}">
                 <p v-if="cameraError" class="text-sm text-muted-foreground">{{ cameraError }}</p>
                 <label :for="barcodeInputId" class="sr-only">Barcode</label>
-                <div data-form-field class="flex min-h-14 min-w-0 items-center gap-3 rounded-2xl border border-border bg-muted py-1 pr-1 pl-4">
+                <div data-form-field data-form-actions class="flex min-h-14 min-w-0 items-center gap-3 rounded-2xl border border-border bg-muted py-1 pr-1 pl-4">
                     <Search :size="18" class="shrink-0 text-muted-foreground" aria-hidden="true" />
                     <Input :id="barcodeInputId" v-model="barcode" name="barcode" type="text" inputmode="numeric" autocomplete="off" maxlength="32" required enterkeyhint="search" placeholder="Enter barcode" class="h-12 min-w-0 flex-1 rounded-none border-0 bg-transparent px-0 py-0 shadow-none dark:bg-transparent" />
                     <Button type="submit" variant="ghost" size="icon" class="size-11 shrink-0" :disabled="lookupLoading" :aria-busy="lookupLoading || undefined" aria-label="Look up barcode">

@@ -239,18 +239,18 @@ $validManualWorkoutRequest = [
 dataset('invalid manual workout requests', [
     'missing required fields' => [[], [
         'date' => 'The date field is required.',
-        'title' => 'The title field is required.',
-        'calories_burned' => 'The calories burned field is required.',
+        'title' => 'The workout name field is required.',
+        'calories_burned' => 'Enter calories burned.',
         'time' => 'The time field is required.',
     ]],
     'blank title' => [array_replace($validManualWorkoutRequest, ['title' => '   ']), [
-        'title' => 'The title field is required.',
+        'title' => 'The workout name field is required.',
     ]],
     'non-string title' => [array_replace($validManualWorkoutRequest, ['title' => ['Run']]), [
-        'title' => 'The title field must be a string.',
+        'title' => 'The workout name field must be a string.',
     ]],
     'title longer than 120 characters' => [array_replace($validManualWorkoutRequest, ['title' => str_repeat('W', 121)]), [
-        'title' => 'The title field must not be greater than 120 characters.',
+        'title' => 'The workout name field must not be greater than 120 characters.',
     ]],
     'zero calories' => [array_replace($validManualWorkoutRequest, ['calories_burned' => 0]), [
         'calories_burned' => 'The calories burned field must be at least 1.',
@@ -265,16 +265,16 @@ dataset('invalid manual workout requests', [
         'calories_burned' => 'The calories burned field must be an integer.',
     ]],
     'time without a leading zero' => [array_replace($validManualWorkoutRequest, ['time' => '7:45']), [
-        'time' => 'The time field must match the format H:i.',
+        'time' => 'Enter a valid time.',
     ]],
     'time with seconds' => [array_replace($validManualWorkoutRequest, ['time' => '07:45:00']), [
-        'time' => 'The time field must match the format H:i.',
+        'time' => 'Enter a valid time.',
     ]],
     'invalid hour' => [array_replace($validManualWorkoutRequest, ['time' => '24:00']), [
-        'time' => 'The time field must match the format H:i.',
+        'time' => 'Enter a valid time.',
     ]],
     'invalid minute' => [array_replace($validManualWorkoutRequest, ['time' => '07:60']), [
-        'time' => 'The time field must match the format H:i.',
+        'time' => 'Enter a valid time.',
     ]],
     'unparseable date' => [array_replace($validManualWorkoutRequest, ['date' => 'not-a-date']), [
         'date' => 'The date field must be a valid date.',

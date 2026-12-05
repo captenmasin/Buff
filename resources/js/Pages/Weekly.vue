@@ -275,17 +275,17 @@ function finishDateDrawerClose(event: Event): void {
                 <CloseButton aria-label="Close date selection" @click="dateDrawerOpen = false" />
             </div>
             <Tabs v-model="selectedMode" :options="dateModes" label="Date selection mode" />
-            <form class="mt-4 space-y-4" @submit.prevent="applySelection">
+            <form class="mt-4 space-y-4" @submit.prevent="applySelection" v-form-feedback="{errors: page.props.errors ?? {}}">
                 <Calendar v-if="selectedMode === 'week'" :model-value="parseDate(weekDate)" locale="en-GB" layout="month-and-year" calendar-label="Week containing" class="bg-transparent p-0" fixed-weeks prevent-deselect @update:model-value="value => { if (value) weekDate = value.toString(); }" />
                 <div v-else class="grid grid-cols-2 gap-3">
                     <label class="min-w-0">
                         <span class="field-label">Start</span>
-                        <Input v-model="startDate" type="date" class="mt-1" :aria-invalid="Boolean(page.props.errors?.start_date)" :aria-describedby="page.props.errors?.start_date ? 'roundup-start-error' : undefined" />
+                        <Input v-model="startDate" name="start_date" type="date" class="mt-1" :aria-invalid="Boolean(page.props.errors?.start_date)" :aria-describedby="page.props.errors?.start_date ? 'roundup-start-error' : undefined" />
                         <span v-if="page.props.errors?.start_date" id="roundup-start-error" class="mt-1 block text-sm text-destructive" role="alert">{{ page.props.errors.start_date }}</span>
                     </label>
                     <label class="min-w-0">
                         <span class="field-label">End</span>
-                        <Input v-model="endDate" type="date" class="mt-1" :aria-invalid="Boolean(page.props.errors?.end_date)" :aria-describedby="page.props.errors?.end_date ? 'roundup-end-error' : undefined" />
+                        <Input v-model="endDate" name="end_date" type="date" class="mt-1" :aria-invalid="Boolean(page.props.errors?.end_date)" :aria-describedby="page.props.errors?.end_date ? 'roundup-end-error' : undefined" />
                         <span v-if="page.props.errors?.end_date" id="roundup-end-error" class="mt-1 block text-sm text-destructive" role="alert">{{ page.props.errors.end_date }}</span>
                     </label>
                 </div>

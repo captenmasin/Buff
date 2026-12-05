@@ -31,6 +31,12 @@ export function normalizeSplit(split: Partial<MacroSplit>): MacroSplit {
     return { protein, carbs, fat: 100 - protein - carbs };
 }
 
+export function updateSplitPercentage(split: MacroSplit, key: keyof MacroSplit, value: number): MacroSplit {
+    const percentage = Math.max(0, Math.min(100, snapToFive(Number.isFinite(value) ? value : split[key])));
+
+    return { ...split, [key]: percentage };
+}
+
 export function splitFromGrams(calories: number, grams: MacroGrams): MacroSplit {
     if (!Number.isFinite(calories) || calories <= 0) {
         return normalizeSplit({});
@@ -43,10 +49,13 @@ export function splitFromGrams(calories: number, grams: MacroGrams): MacroSplit 
 }
 
 export function gramsForSplit(calories: number, split: MacroSplit): MacroGrams {
-    const normalized = normalizeSplit(split);
-    const protein = roundToTwo((calories * normalized.protein / 100) / 4);
-    const carbs = roundToTwo((calories * normalized.carbs / 100) / 4);
-    const fat = roundToTwo((calories - (protein * 4) - (carbs * 4)) / 9);
+    if (!Number.isFinite(calories) || calories <= 0) {
+        return { protein: 0, carbs: 0, fat: 0 };
+    }
+
+    const protein = roundToTwo((calories * split.protein / 100) / 4);
+    const carbs = roundToTwo((calories * split.carbs / 100) / 4);
+    const fat = roundToTwo((calories * split.fat / 100) / 9);
 
     return { protein, carbs, fat };
 }
@@ -56,10 +65,15 @@ export function macroCalories(grams: MacroGrams): number {
 }
 
 export function splitWithinGramBounds(calories: number, split: MacroSplit): boolean {
-    return Object.values(gramsForSplit(calories, split)).every((grams) => grams >= 0 && grams <= 1000);
+    return Number.isFinite(calories) && calories > 0
+        && Object.values(gramsForSplit(calories, split)).every((grams) => grams >= 0 && grams <= 1000);
 }
 
-export function hasValidFivePercentSplit(calories: number): boolean {
+export function hasValidPercentSplit(calories: number): boolean {
+    if (!Number.isFinite(calories) || calories <= 0) {
+        return false;
+    }
+
     for (let protein = 0; protein <= 100; protein += 5) {
         for (let carbs = 0; carbs <= 100 - protein; carbs += 5) {
             if (splitWithinGramBounds(calories, { protein, carbs, fat: 100 - protein - carbs })) {

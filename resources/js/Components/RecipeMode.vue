@@ -502,7 +502,7 @@ function confirmRecipeDelete(): void {
                     <p class="text-sm font-medium">Recipe total</p>
                     <MacroSummary :macros="recipeTotals" />
                 </div>
-                <div class="grid grid-cols-2 gap-2">
+                <div data-form-actions class="grid grid-cols-2 gap-2">
                     <Button type="button" variant="surface" @click="returnToRecipes">Cancel</Button>
                     <Button type="submit" :loading="recipeForm.processing" :loading-label="editingRecipe ? 'Updating recipe…' : 'Saving recipe…'">
                         {{ editingRecipe ? 'Update recipe' : 'Save recipe' }}

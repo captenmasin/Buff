@@ -10,6 +10,7 @@ use App\Services\BuffApiClient;
 use App\Services\BuffApiResult;
 use App\Services\BuffCredentialStore;
 use App\Services\MealReminderBridge;
+use App\Services\OfflineFoodCatalogue;
 use DateTimeZone;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -26,6 +27,7 @@ class SettingsController extends Controller
         return Inertia::render('Settings', [
             'preferences' => $this->preferencesPayload(),
             'mealReminders' => AppPreference::current()->mealReminders(),
+            'reminders' => AppPreference::current()->reminders(),
             'healthConnect' => HealthConnectController::sharedStatus(),
             'appleHealth' => AppleHealthController::sharedStatus(),
         ]);
@@ -48,10 +50,23 @@ class SettingsController extends Controller
         return Inertia::render('Settings/Appearance');
     }
 
-    public function reminders(): Response
+    public function offlineBarcodes(OfflineFoodCatalogue $catalogue): Response
+    {
+        return Inertia::render('Settings/OfflineBarcodes', [
+            'countries' => config('offline-food-countries'),
+            'browserDownloadsAvailable' => app()->environment('local', 'testing'),
+            'downloadCountry' => app()->environment('local', 'testing') ? $catalogue->settings()['country'] : null,
+            'installedCatalogue' => app()->environment('local', 'testing') ? $catalogue->installed() : null,
+            'installedCatalogues' => app()->environment('local', 'testing') ? array_values($catalogue->installedCountries()) : [],
+        ]);
+    }
+
+    public function reminders(MealReminderBridge $bridge): Response
     {
         return Inertia::render('Settings/Reminders', [
+            'notificationStatus' => $bridge->status(),
             'mealReminders' => AppPreference::current()->mealReminders(),
+            'reminders' => AppPreference::current()->reminders(),
         ]);
     }
 
@@ -143,12 +158,15 @@ class SettingsController extends Controller
     public function updateUnits(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'weight_unit' => ['required', Rule::in(AppPreference::WEIGHT_UNITS)],
+            'weight_unit' => ['required', Rule::in(AppPreference::DISPLAY_WEIGHT_UNITS)],
             'height_unit' => ['required', Rule::in(AppPreference::HEIGHT_UNITS)],
             'measurement_unit' => ['required', Rule::in(AppPreference::MEASUREMENT_UNITS)],
         ]);
 
-        AppPreference::current()->update($validated);
+        AppPreference::current()->update([
+            ...$validated,
+            ...AppPreference::weightUnitAttributes($validated['weight_unit']),
+        ]);
 
         return back();
     }
@@ -209,7 +227,7 @@ class SettingsController extends Controller
         $preferences = AppPreference::current();
 
         return [
-            'weight_unit' => $preferences->weight_unit,
+            'weight_unit' => $preferences->displayWeightUnit(),
             'height_unit' => $preferences->height_unit,
             'measurement_unit' => $preferences->measurement_unit,
             'eat_back' => $preferences->eatBack(),

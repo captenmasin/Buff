@@ -1,15 +1,10 @@
 <script setup lang="ts">
 import {Head, useForm} from '@inertiajs/vue3';
-import {watch} from 'vue';
-import Card from '../../Components/Card.vue';
+import {PhCheck as Check} from '@phosphor-icons/vue';
+import {toast} from '@yusufceng1z/ding-vue';
 import SettingsPageHeader from '../../Components/SettingsPageHeader.vue';
-import Select from '../../Components/ui/select/Select.vue';
-import SelectContent from '../../Components/ui/select/SelectContent.vue';
-import SelectItem from '../../Components/ui/select/SelectItem.vue';
-import SelectTrigger from '../../Components/ui/select/SelectTrigger.vue';
-import SelectValue from '../../Components/ui/select/SelectValue.vue';
+import Button from '../../Components/ui/button/Button.vue';
 import {type HeightUnit, type MeasurementUnit, type WeightUnit} from '../../bodyUnits';
-import {useQueuedSave} from '../../useQueuedSave';
 
 const props = defineProps<{
     preferences: {
@@ -24,77 +19,82 @@ const unitForm = useForm({
     height_unit: props.preferences.height_unit,
     measurement_unit: props.preferences.measurement_unit,
 });
+const unitFields = [
+    {key: 'weight_unit', label: 'Weight', options: [
+        {value: 'kg', label: 'Kilograms', symbol: 'kg'},
+        {value: 'lb', label: 'Pounds', symbol: 'lb'},
+        {value: 'st_lb', label: 'Stones and pounds', symbol: 'st / lb'},
+    ]},
+    {key: 'height_unit', label: 'Height', options: [
+        {value: 'cm', label: 'Centimetres', symbol: 'cm'},
+        {value: 'in', label: 'Feet and inches', symbol: 'ft / in'},
+    ]},
+    {key: 'measurement_unit', label: 'Body measurements', options: [
+        {value: 'cm', label: 'Centimetres', symbol: 'cm'},
+        {value: 'in', label: 'Inches', symbol: 'in'},
+    ]},
+] as const;
 
-const {save: saveUnits, status: saveStatus} = useQueuedSave((callbacks) => {
-    unitForm.put('/settings/units', {preserveScroll: true, ...callbacks});
-});
+function saveUnits(): void {
+    if (!unitForm.isDirty || unitForm.processing) {
+        return;
+    }
 
-watch(
-    () => [unitForm.weight_unit, unitForm.height_unit, unitForm.measurement_unit] as const,
-    () => {
-        saveUnits();
-    },
-);
+    unitForm.put('/settings/units', {
+        preserveScroll: true,
+        onSuccess: () => {
+            unitForm.defaults();
+            toast.success('Saved');
+        },
+    });
+}
 </script>
 
 <template>
     <Head title="Units"/>
 
-    <section class="space-y-5">
+    <section class="settings-editor flex flex-1 flex-col gap-6">
         <SettingsPageHeader>Units</SettingsPageHeader>
 
-        <Card>
-            <div class="space-y-3">
-                <div v-if="saveStatus !== 'idle'" class="flex items-center justify-end gap-3">
-                    <p class="text-sm text-muted-foreground" role="status" aria-live="polite">
-                        {{ saveStatus === 'saving' ? 'Saving…' : saveStatus === 'saved' ? 'Saved' : saveStatus === 'error' ? 'Couldn’t save' : '' }}
-                    </p>
-                </div>
-
-                <div class="grid gap-3 sm:grid-cols-3">
-                    <label>
-                        <span class="field-label">Weight</span>
-                        <Select v-model="unitForm.weight_unit" class="mt-1">
-                            <SelectTrigger>
-                                <SelectValue placeholder="Select weight unit" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="kg">Kilograms</SelectItem>
-                                <SelectItem value="lb">Pounds</SelectItem>
-                            </SelectContent>
-                        </Select>
-                        <span v-if="unitForm.errors.weight_unit" class="mt-1 block text-sm text-destructive">{{ unitForm.errors.weight_unit }}</span>
-                    </label>
-
-                    <label>
-                        <span class="field-label">Height</span>
-                        <Select v-model="unitForm.height_unit" class="mt-1">
-                            <SelectTrigger>
-                                <SelectValue placeholder="Select height unit" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="cm">Centimeters</SelectItem>
-                                <SelectItem value="in">Feet and inches</SelectItem>
-                            </SelectContent>
-                        </Select>
-                        <span v-if="unitForm.errors.height_unit" class="mt-1 block text-sm text-destructive">{{ unitForm.errors.height_unit }}</span>
-                    </label>
-
-                    <label>
-                        <span class="field-label">Measurements</span>
-                        <Select v-model="unitForm.measurement_unit" class="mt-1">
-                            <SelectTrigger>
-                                <SelectValue placeholder="Select measurement unit" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="cm">Centimeters</SelectItem>
-                                <SelectItem value="in">Inches</SelectItem>
-                            </SelectContent>
-                        </Select>
-                        <span v-if="unitForm.errors.measurement_unit" class="mt-1 block text-sm text-destructive">{{ unitForm.errors.measurement_unit }}</span>
-                    </label>
-                </div>
+        <form class="flex w-full max-w-xl flex-1 flex-col gap-8" @submit.prevent="saveUnits" v-form-feedback="unitForm">
+            <div class="grid gap-7">
+                <fieldset v-for="field in unitFields" :key="field.key" :disabled="unitForm.processing">
+                    <legend class="mb-3 text-base font-medium">{{ field.label }}</legend>
+                    <div class="grid grid-cols-2 gap-3">
+                        <label
+                            v-for="option in field.options"
+                            :key="option.value"
+                            :for="`${field.key}-${option.value}`"
+                            class="relative flex min-h-24 cursor-pointer items-start justify-between gap-2 rounded-2xl p-4 select-none"
+                            :class="[unitForm[field.key] === option.value ? 'bg-primary/15' : 'bg-muted/50', option.value === 'st_lb' ? 'col-span-2' : '', unitForm.processing ? 'pointer-events-none opacity-50' : '']"
+                        >
+                            <input
+                                :id="`${field.key}-${option.value}`"
+                                v-model="unitForm[field.key]"
+                                type="radio"
+                                :name="field.key"
+                                :value="option.value"
+                                :aria-invalid="Boolean(unitForm.errors[field.key]) || undefined"
+                                :aria-describedby="unitForm.errors[field.key] ? `${field.key}-error` : undefined"
+                                class="sr-only"
+                            />
+                            <span class="grid min-w-0 gap-1">
+                                <span class="text-xl font-semibold" aria-hidden="true">{{ option.symbol }}</span>
+                                <span class="text-sm text-muted-foreground">{{ option.label }}</span>
+                            </span>
+                            <span class="mt-1 grid size-5 shrink-0 place-items-center rounded-full border" :class="unitForm[field.key] === option.value ? 'border-transparent bg-primary text-primary-foreground' : 'border-input'" aria-hidden="true">
+                                <Check v-if="unitForm[field.key] === option.value" :size="14" weight="regular" />
+                            </span>
+                        </label>
+                    </div>
+                    <p v-if="unitForm.errors[field.key]" :id="`${field.key}-error`" class="mt-2 text-sm text-destructive" role="alert">{{ unitForm.errors[field.key] }}</p>
+                </fieldset>
             </div>
-        </Card>
+
+            <div data-form-actions class="settings-form-actions mt-auto grid grid-cols-2 gap-3">
+                <Button type="button" variant="surface" :disabled="unitForm.processing || !unitForm.isDirty" @click="unitForm.resetAndClearErrors()">Reset</Button>
+                <Button type="submit" :disabled="!unitForm.isDirty" :loading="unitForm.processing" loading-label="Saving changes…">Save changes</Button>
+            </div>
+        </form>
     </section>
 </template>

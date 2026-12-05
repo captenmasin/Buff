@@ -5,22 +5,73 @@
         {
             "name": "BackgroundTasks.Register",
             "android": "com.buff.backgroundtasks.BackgroundTaskFunctions.Register",
-            "android_params": ["context"],
+            "android_params": [
+                "context"
+            ],
             "description": "Register Laravel scheduled commands with Android WorkManager."
         },
         {
             "name": "BackgroundTasks.RegisterMealReminders",
             "android": "com.buff.backgroundtasks.BackgroundTaskFunctions.RegisterMealReminders",
-            "android_params": ["activity"],
+            "android_params": [
+                "activity"
+            ],
             "ios": "BackgroundTaskFunctions.RegisterMealReminders",
             "description": "Register daily meal reminder notifications."
         },
         {
             "name": "BackgroundTasks.SendNotification",
             "android": "com.buff.backgroundtasks.BackgroundTaskFunctions.SendNotification",
-            "android_params": ["activity"],
+            "android_params": [
+                "activity"
+            ],
             "ios": "BackgroundTaskFunctions.SendNotification",
             "description": "Send an immediate local device notification."
+        },
+        {
+            "name": "BackgroundTasks.ConfigureReminders",
+            "android": "com.buff.backgroundtasks.ReminderFunctions.Configure",
+            "android_params": [
+                "activity"
+            ],
+            "ios": "ReminderFunctions.Configure",
+            "description": "ConfigureReminders"
+        },
+        {
+            "name": "BackgroundTasks.ReminderStatus",
+            "android": "com.buff.backgroundtasks.ReminderFunctions.Status",
+            "android_params": [
+                "activity"
+            ],
+            "ios": "ReminderFunctions.Status",
+            "description": "ReminderStatus"
+        },
+        {
+            "name": "BackgroundTasks.ReminderSettings",
+            "android": "com.buff.backgroundtasks.ReminderFunctions.OpenSettings",
+            "android_params": [
+                "activity"
+            ],
+            "ios": "ReminderFunctions.OpenSettings",
+            "description": "ReminderSettings"
+        },
+        {
+            "name": "BackgroundTasks.TestReminder",
+            "android": "com.buff.backgroundtasks.ReminderFunctions.Test",
+            "android_params": [
+                "activity"
+            ],
+            "ios": "ReminderFunctions.Test",
+            "description": "TestReminder"
+        },
+        {
+            "name": "BackgroundTasks.ReminderAction",
+            "android": "com.buff.backgroundtasks.ReminderFunctions.Action",
+            "android_params": [
+                "activity"
+            ],
+            "ios": "ReminderFunctions.Action",
+            "description": "ReminderAction"
         }
     ],
     "android": {
@@ -36,6 +87,21 @@
                 "intent-filters": [
                     {
                         "action": "android.intent.action.BOOT_COMPLETED"
+                    }
+                ]
+            },
+            {
+                "name": "com.buff.backgroundtasks.ReminderReceiver",
+                "exported": false,
+                "intent-filters": [
+                    {
+                        "action": "android.intent.action.BOOT_COMPLETED"
+                    },
+                    {
+                        "action": "android.intent.action.TIME_SET"
+                    },
+                    {
+                        "action": "android.intent.action.TIMEZONE_CHANGED"
                     }
                 ]
             }

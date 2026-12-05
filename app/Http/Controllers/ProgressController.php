@@ -59,7 +59,7 @@ class ProgressController extends Controller
             'range_start' => $from->toDateString(),
             'range_end' => $to->toDateString(),
             'preferences' => [
-                'weight_unit' => $preferences->weight_unit,
+                'weight_unit' => $preferences->displayWeightUnit(),
                 'height_unit' => $preferences->height_unit,
                 'measurement_unit' => $preferences->measurement_unit,
             ],

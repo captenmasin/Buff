@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
 import {computed} from 'vue';
+import {formatWeight} from '../resources/js/bodyUnits.ts';
 import test from 'node:test';
 import { formatChartTickDate, formatDisplayDate, parseLocalDate } from '../resources/js/dateFormat.ts';
 import { buildBodyFatChartData, buildGoalLine, buildWeightChartData, chartSummary, chartTickFormatter, chartTickValues, chartXDomain, chartYDomain, deltaTone } from '../resources/js/progressChart.ts';
@@ -12,6 +13,16 @@ const metrics = [
     { date: '2026-08-10', weight: 83, bodyFat: null },
     { date: '2026-07-01', weight: 84.2, bodyFat: 19 },
 ];
+
+test('formats total-pound chart values as stones and pounds when requested', () => {
+    const source = readFileSync(new URL('../resources/js/Components/ProgressTrendChart.vue', import.meta.url), 'utf8');
+    const declaration = source.match(/function formatYTick\([^]*?\n\}/)?.[0];
+    assert.ok(declaration);
+    const format = new Function('props', `${stripTypeScriptTypes(declaration)}; return formatYTick;`)({valueFormatter: (value: number) => formatWeight(value, 'st_lb')});
+
+    assert.equal(format(176.4), '12 st 8.4 lb');
+    assert.equal(format(168), '12 st 0 lb');
+});
 
 test('parses calendar dates at local midnight', () => {
     const date = parseLocalDate('2026-08-20');

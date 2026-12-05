@@ -15,13 +15,15 @@ class Element extends EventTarget {
     textContent = '';
     className = '';
     id = '';
+    children: Element[] = [];
+    insertedBefore: Element | null = null;
     form: Form;
     setAttribute(name: string, value: string) { this.attributes.set(name, value); }
     getAttribute(name: string) { return this.attributes.get(name) ?? null; }
     removeAttribute(name: string) { this.attributes.delete(name); }
     remove() { this.form.errors = this.form.errors.filter(error => error !== this); }
     closest() { return null; }
-    insertAdjacentElement(_position: string, element: Element) { this.form.prepend(element); }
+    insertAdjacentElement(_position: string, element: Element) { element.insertedBefore = this; this.form.prepend(element); }
 }
 
 class Field extends Element {
@@ -39,15 +41,18 @@ class Form extends Element {
     button = new Element();
     fields = [new Field()];
     errors: Element[] = [];
-    constructor() {
+    actions: Element | null = null;
+    constructor(drawer = false) {
         super();
+        this.closest = selector => drawer && selector === '[data-app-sheet]' ? this : null;
         this.button.form = this;
-        this.button.closest = () => this.button;
+        this.button.closest = selector => selector === '[data-form-actions]' ? this.actions : this.button;
         for (const field of this.fields) field.form = this;
     }
     querySelector() { return this.button; }
     querySelectorAll(selector: string) { return selector === '.text-destructive' ? this.errors : this.fields; }
     prepend(element: Element) { element.form = this; this.errors.unshift(element); }
+    append(element: Element) { element.form = this; this.errors.push(element); }
 }
 
 function emit(form: Form, type: string, target: Element = form, submitter: Element = form.button) {
@@ -58,7 +63,7 @@ function emit(form: Form, type: string, target: Element = form, submitter: Eleme
     return event;
 }
 
-function mount(context: test.TestContext, initialErrors: Record<string, string> = {}) {
+function mount(context: test.TestContext, initialErrors: Record<string, string> = {}, modifiers = {}, drawer = false) {
     const originalDocument = globalThis.document;
     Object.defineProperty(globalThis, 'document', {configurable: true, value: {createElement: () => new Element()}});
     const messages: string[] = [];
@@ -81,8 +86,8 @@ function mount(context: test.TestContext, initialErrors: Record<string, string> 
             for (const field of fields) delete this.errors[field];
         },
     });
-    const form = new Form();
-    (formFeedback.mounted as Function)(form, {value: model});
+    const form = new Form(drawer);
+    (formFeedback.mounted as Function)(form, {value: model, modifiers});
     context.after(() => {
         (formFeedback.beforeUnmount as Function)(form);
         Object.defineProperty(globalThis, 'document', {configurable: true, value: originalDocument});
@@ -291,4 +296,108 @@ test('removes stale notifications on input, external error correction and resubm
     await nextTick();
     assert.deepEqual(dismissed, ['validation-1', 'validation-2', 'validation-3']);
     assert.equal(messages.length, 3);
+});
+
+test('clears native validation feedback when a suggested value fills a required field', async context => {
+    const {form, field, model, dismissed} = mount(context);
+    field.validity.valueMissing = true;
+    emit(form, 'click', form.button);
+    emit(form, 'invalid', field);
+    await nextTick();
+
+    Object.assign(field.validity, {valueMissing: false, valid: true});
+    model.clearErrors('email');
+    await nextTick();
+
+    assert.equal(form.errors.length, 0);
+    assert.equal(field.getAttribute('aria-invalid'), 'false');
+    assert.deepEqual(dismissed, ['validation-1']);
+});
+
+test('leaves validation presentation to a form summary without adding visible field errors or a toast', async context => {
+    const {form, field, model, messages} = mount(context, {}, {summary: true});
+    field.validity.valueMissing = true;
+    emit(form, 'click', form.button);
+    emit(form, 'invalid', field);
+    await nextTick();
+
+    assert.equal(model.errors.email, 'Email is required.');
+    assert.equal(field.getAttribute('aria-invalid'), 'true');
+    const description = form.errors.find(error => error.id === field.getAttribute('aria-describedby'));
+    assert.equal(description?.className, 'sr-only');
+    const summary = form.errors.find(error => error.getAttribute('data-form-error-summary') !== null);
+    assert.equal(summary?.textContent, 'Email is required.');
+    assert.equal(summary?.insertedBefore, form.button);
+    assert.deepEqual(messages, []);
+
+    model.setError('account', 'Your session expired. Sign in again.');
+    await nextTick();
+    assert.ok(form.errors.filter(error => error !== summary).every(error => error.className === 'sr-only' || error.classes.has('sr-only')));
+});
+
+test('automatically summarizes drawer errors above their action group and retains field descriptions', async context => {
+    const {form, field, model, messages} = mount(context, {}, {}, true);
+    const actions = new Element();
+    actions.form = form;
+    form.actions = actions;
+    const inline = new Element();
+    inline.id = 'email-error';
+    inline.textContent = 'Enter your email.';
+    inline.setAttribute('role', 'alert');
+    form.prepend(inline);
+
+    emit(form, 'submit');
+    model.setError('email', 'Enter your email.');
+    await nextTick();
+
+    const summary = form.errors.find(error => error.getAttribute('data-form-error-summary') !== null);
+    assert.equal(summary?.textContent, 'Enter your email.');
+    assert.equal(summary?.insertedBefore, actions);
+    assert.equal(summary?.getAttribute('role'), 'alert');
+    assert.ok(inline.classes.has('sr-only'));
+    assert.equal(inline.getAttribute('role'), null);
+    assert.equal(field.getAttribute('aria-describedby'), 'email-error');
+    assert.deepEqual(messages, []);
+
+    emit(form, 'input', field);
+    await nextTick();
+    assert.equal(form.errors.includes(summary!), false);
+    assert.equal(field.getAttribute('aria-invalid'), 'false');
+});
+
+test('summarizes native drawer validation even when the form has no error setter', async context => {
+    const {form, field, messages} = mount(context, {}, {}, true);
+    (formFeedback.updated as Function)(form, {value: {errors: {}}});
+    field.validity.valueMissing = true;
+
+    emit(form, 'click', form.button);
+    emit(form, 'invalid', field);
+    await nextTick();
+
+    const summary = form.errors.find(error => error.getAttribute('data-form-error-summary') !== null);
+    assert.equal(summary?.textContent, 'Email is required.');
+    assert.deepEqual(messages, []);
+});
+
+test('collapses grouped drawer validation messages while keeping operational errors visible', async context => {
+    const {form, model} = mount(context, {}, {}, true);
+    const grouped = new Element();
+    const first = new Element();
+    first.textContent = 'Enter an amount.';
+    const second = new Element();
+    second.textContent = 'Choose a unit.';
+    grouped.children = [first, second];
+    grouped.textContent = 'Enter an amount. Choose a unit.';
+    form.prepend(grouped);
+    const operational = new Element();
+    operational.textContent = 'Could not load photos. Retry.';
+    form.prepend(operational);
+
+    model.setError('items.0.amount', first.textContent);
+    model.setError('items.0.unit', second.textContent);
+    await nextTick();
+
+    assert.ok(grouped.classes.has('sr-only'));
+    assert.equal(operational.classes.has('sr-only'), false);
+    assert.equal(form.errors.filter(error => error.getAttribute('data-form-error-summary') !== null).length, 1);
 });

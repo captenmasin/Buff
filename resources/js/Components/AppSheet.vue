@@ -435,6 +435,7 @@ onBeforeUnmount(() => {
             :aria-labelledby="labelledBy"
             :data-app-sheet="labelledBy"
             :class="cn('max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-sm gap-0 overflow-x-hidden overflow-y-auto overscroll-contain p-0', props.class)"
+            @close-auto-focus="emit('closeAutoFocus', $event)"
             @pointer-down-outside="preventDismiss"
             @interact-outside="preventDismiss"
             @escape-key-down="preventDismiss"

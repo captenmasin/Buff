@@ -10,6 +10,8 @@ export interface FormFeedback {
 
 interface FeedbackState {
     model: ReturnType<typeof shallowRef<FormFeedback | undefined>>;
+    summary: boolean;
+    summaryElement: HTMLElement | null;
     button: HTMLElement | null;
     armed: boolean;
     reported: boolean;
@@ -46,8 +48,10 @@ export function reportFormError(form: HTMLFormElement | null, message: string): 
         state.reported = true;
         state.armed = false;
     }
-    const toastId = toast.error(message, {duration: 4000});
-    if (state) state.toastId = toastId;
+    if (!state?.summary) {
+        const toastId = toast.error(message, {duration: 4000});
+        if (state) state.toastId = toastId;
+    }
     const button = state?.button?.isConnected ? state.button : submitButton(form);
     if (!button) return;
     button.classList.remove('form-feedback-shake');
@@ -67,6 +71,13 @@ export function fieldValidationMessage(input: HTMLInputElement | HTMLSelectEleme
 }
 
 function syncInlineErrors(form: HTMLFormElement, state: FeedbackState): void {
+    const controls = [...form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input[name], select[name], textarea[name]')];
+    for (const control of controls) {
+        if (state.nativeErrors[control.name] && control.validity.valid) {
+            delete state.nativeErrors[control.name];
+            state.model.value?.clearErrors?.(control.name);
+        }
+    }
     const errors = errorMessages(state);
     for (const [field, element] of state.generated) {
         if (!errors[field]) {
@@ -74,7 +85,7 @@ function syncInlineErrors(form: HTMLFormElement, state: FeedbackState): void {
             state.generated.delete(field);
         }
     }
-    for (const control of form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input[name], select[name], textarea[name]')) {
+    for (const control of controls) {
         const message = errors[control.name];
         control.setAttribute('aria-invalid', String(Boolean(message)));
         const generated = state.generated.get(control.name);
@@ -84,7 +95,7 @@ function syncInlineErrors(form: HTMLFormElement, state: FeedbackState): void {
             else control.removeAttribute('aria-describedby');
             continue;
         }
-        const rendered = [...form.querySelectorAll<HTMLElement>('.text-destructive')].find(element => element !== generated && element.textContent?.trim() === message);
+        const rendered = [...form.querySelectorAll<HTMLElement>('.text-destructive')].find(element => element !== generated && element !== state.summaryElement && element.textContent?.trim() === message);
         if (rendered && generated) {
             generated.remove();
             state.generated.delete(control.name);
@@ -92,8 +103,8 @@ function syncInlineErrors(form: HTMLFormElement, state: FeedbackState): void {
         let error = rendered ?? generated;
         if (!error) {
             error = document.createElement('span');
-            error.className = 'mt-1 block text-sm text-destructive';
-            error.setAttribute('role', 'alert');
+            error.className = state.summary ? 'sr-only' : 'mt-1 block text-sm text-destructive';
+            if (!state.summary) error.setAttribute('role', 'alert');
             const wrapper = control.closest('label') ?? control.closest('[data-form-field]') ?? control;
             wrapper.insertAdjacentElement('afterend', error);
             state.generated.set(control.name, error);
@@ -114,7 +125,7 @@ function syncInlineErrors(form: HTMLFormElement, state: FeedbackState): void {
     for (const [field, message] of Object.entries(errors)) {
         if (!message || names.has(field)) continue;
         const generated = state.generated.get(field);
-        const existing = [...form.querySelectorAll<HTMLElement>('.text-destructive')].find(element => element !== generated && element.textContent?.trim() === message);
+        const existing = [...form.querySelectorAll<HTMLElement>('.text-destructive')].find(element => element !== generated && element !== state.summaryElement && element.textContent?.trim() === message);
         if (existing) {
             generated?.remove();
             state.generated.delete(field);
@@ -123,19 +134,50 @@ function syncInlineErrors(form: HTMLFormElement, state: FeedbackState): void {
         let error = generated;
         if (!error) {
             error = document.createElement('span');
-            error.className = 'mb-3 block text-sm text-destructive';
-            error.setAttribute('role', 'alert');
+            error.className = state.summary ? 'sr-only' : 'mb-3 block text-sm text-destructive';
+            if (!state.summary) error.setAttribute('role', 'alert');
             form.prepend(error);
             state.generated.set(field, error);
         }
         error.textContent = message;
     }
+    if (state.summary) syncErrorSummary(form, state, errors);
+}
+
+function syncErrorSummary(form: HTMLFormElement, state: FeedbackState, errors: Record<string, string>): void {
+    const messages = Object.values(errors).filter(Boolean);
+    for (const element of form.querySelectorAll<HTMLElement>('.text-destructive')) {
+        if (element === state.summaryElement) continue;
+        const children = [...element.children];
+        if (messages.includes(element.textContent?.trim() ?? '')
+            || (children.length && children.every(child => messages.includes(child.textContent?.trim() ?? '')))) {
+            element.classList.add('sr-only');
+            element.removeAttribute('role');
+        }
+    }
+    if (!messages.length) {
+        state.summaryElement?.remove();
+        state.summaryElement = null;
+        return;
+    }
+    if (!state.summaryElement?.isConnected) {
+        const summary = document.createElement('p');
+        summary.className = 'mb-3 text-sm text-destructive';
+        summary.setAttribute('role', 'alert');
+        summary.setAttribute('data-form-error-summary', '');
+        const button = submitButton(form);
+        const actions = button?.closest('[data-form-actions]') ?? button;
+        if (actions) actions.insertAdjacentElement('beforebegin', summary);
+        else form.append(summary);
+        state.summaryElement = summary;
+    }
+    if (state.summaryElement.textContent !== messages[0]) state.summaryElement.textContent = messages[0];
 }
 
 export const formFeedback: ObjectDirective<HTMLFormElement, FormFeedback | undefined> = {
     mounted(form, binding) {
         const model = shallowRef(binding.value);
-        const state: FeedbackState = {model, button: null, armed: false, reported: false, attempting: false, attemptTimer: null, toastId: null, nativeErrors: {}, generated: new Map(), stop: () => {}};
+        const state: FeedbackState = {model, summary: Boolean(binding.modifiers?.summary || form.closest('[data-app-sheet]')), summaryElement: null, button: null, armed: false, reported: false, attempting: false, attemptTimer: null, toastId: null, nativeErrors: {}, generated: new Map(), stop: () => {}};
         forms.set(form, state);
         const sync = () => {
             if (!form.isConnected) return;
@@ -211,7 +253,9 @@ export const formFeedback: ObjectDirective<HTMLFormElement, FormFeedback | undef
             form.removeEventListener('change', input);
             form.removeEventListener('animationend', animationEnd);
             for (const error of state.generated.values()) error.remove();
+            state.summaryElement?.remove();
         };
+        syncInlineErrors(form, state);
     },
     updated(form, binding) {
         const state = forms.get(form);

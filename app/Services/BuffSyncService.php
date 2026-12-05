@@ -8,6 +8,7 @@ use App\Models\BodyMetric;
 use App\Models\BodyProfile;
 use App\Models\DailyGoal;
 use App\Models\HealthConnectIgnoredWorkout;
+use App\Models\MealEntry;
 use App\Models\PendingBodyMetricPhotoUpload;
 use App\Models\PendingMealAnalysisConfirmation;
 use App\Models\SyncedModel;
@@ -292,7 +293,7 @@ class BuffSyncService
 
         if ($applied && $remindersChanged) {
             $preferences = AppPreference::query()->find(AppPreference::ID) ?? new AppPreference;
-            $this->mealReminders->sync($preferences->mealReminders());
+            $this->mealReminders->sync($preferences->reminders());
         }
 
         return $applied;
@@ -423,7 +424,7 @@ class BuffSyncService
         if (($change['deleted'] ?? false) === true) {
             $model?->delete();
 
-            return $modelClass === AppPreference::class;
+            return in_array($modelClass, [AppPreference::class, MealEntry::class], true);
         }
 
         if (! is_array($change['data'] ?? null) || ! is_string($change['updated_at'] ?? null)) {
@@ -458,7 +459,7 @@ class BuffSyncService
         $model->save();
         $model->timestamps = true;
 
-        return $modelClass === AppPreference::class;
+        return in_array($modelClass, [AppPreference::class, MealEntry::class], true);
     }
 
     /**

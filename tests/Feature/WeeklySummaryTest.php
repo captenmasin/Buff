@@ -239,7 +239,9 @@ it('compares weekend and weekday logged averages', function (): void {
         );
 });
 
-it('reports weight change inside the selected period', function (): void {
+it('reports weight change inside the selected period', function (string $unit, string $display): void {
+    AppPreference::current()->update(AppPreference::weightUnitAttributes($unit));
+
     DailyGoal::query()->create([
         'calories' => 2000,
         'protein_g' => 170,
@@ -267,9 +269,9 @@ it('reports weight change inside the selected period', function (): void {
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->where('insights.0.id', 'weight')
-            ->where('insights.0.text', 'Weight down 0.4 kg this period')
+            ->where('insights.0.text', "Weight down {$display} this period")
         );
-});
+})->with([['kg', '0.4 kg'], ['lb', '0.9 lb'], ['st_lb', '0 st 0.9 lb']]);
 
 it('omits the weight insight when only one weigh-in is in range', function (): void {
     BodyMetric::query()->create([

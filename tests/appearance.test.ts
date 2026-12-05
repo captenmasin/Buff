@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import test from 'node:test';
-import {createSSRApp} from 'vue';
+import {stripTypeScriptTypes} from 'node:module';
+import test, {type TestContext} from 'node:test';
+import {computed, createSSRApp, effectScope, reactive, ref, watch} from 'vue';
 import {renderToString} from 'vue/server-renderer';
 import {applyAppearance, shouldReduceMotion} from '../resources/js/appearance.ts';
 
@@ -72,9 +73,133 @@ test('gives cards a distinct surface against the dark app background', () => {
     assert.match(styles, /\.dark \{[\s\S]*?--card: #1c1d1d;/);
 });
 
-test('uses shared tabs for theme and roundup choices', () => {
-    assert.match(appearancePageSource, /<Tabs[^>]*label="Appearance"/);
+test('uses shared tabs for roundup choices', () => {
     assert.match(weeklyPageSource, /<Tabs[^>]*label="Date selection mode"/);
+});
+
+function appearanceEditor(context: TestContext) {
+    const script = appearancePageSource.slice(appearancePageSource.indexOf('const savedPreferences ='), appearancePageSource.indexOf('</script>'));
+    const saved: unknown[] = [];
+    const notifications: string[] = [];
+    const previews: string[] = [];
+    const unmount: Array<() => void> = [];
+    const systemListeners = new Set<() => void>();
+    const scope = effectScope();
+    context.after(() => scope.stop());
+    const editor = scope.run(() => new Function('computed', 'reactive', 'ref', 'watch', 'onMounted', 'onBeforeUnmount', 'window', 'applyAppearance', 'storedAppearance', 'storedReducedMotion', 'saveAppearance', 'saveReducedMotion', 'toast', `
+        ${stripTypeScriptTypes(script)}
+        return {preferences, isDirty, appearanceOptions, resetAppearance, savePreferences};
+    `)(computed, reactive, ref, watch,
+        (callback: () => void) => callback(), (callback: () => void) => unmount.push(callback),
+        {matchMedia: () => ({addEventListener: (_event: string, callback: () => void) => systemListeners.add(callback), removeEventListener: (_event: string, callback: () => void) => systemListeners.delete(callback)})},
+        (appearance: string) => previews.push(appearance), () => 'system', () => false,
+        (appearance: string) => saved.push(appearance),
+        (reduceMotion: boolean) => saved.push(reduceMotion),
+        {success: (message: string) => notifications.push(message)}));
+
+    return {editor, saved, notifications, previews, leave: () => unmount.forEach(callback => callback()), systemChange: () => systemListeners.forEach(callback => callback()), systemListeners};
+}
+
+test('appearance changes preview without saving and Reset restores both saved preferences', (context) => {
+    const {editor, saved, notifications, previews} = appearanceEditor(context);
+    assert.equal(editor.isDirty.value, false);
+
+    editor.preferences.appearance = 'dark';
+    editor.preferences.reduceMotion = true;
+
+    assert.equal(editor.isDirty.value, true);
+    assert.deepEqual(saved, []);
+    assert.deepEqual(notifications, []);
+    assert.deepEqual(previews, ['dark']);
+
+    editor.resetAppearance();
+
+    assert.deepEqual({...editor.preferences}, {appearance: 'system', reduceMotion: false});
+    assert.equal(editor.isDirty.value, false);
+    assert.deepEqual(saved, []);
+    assert.deepEqual(previews, ['dark', 'system']);
+});
+
+test('Save applies both appearance preferences and updates the Reset baseline', (context) => {
+    const {editor, saved, notifications} = appearanceEditor(context);
+    editor.savePreferences();
+    assert.deepEqual(saved, []);
+    editor.preferences.appearance = 'dark';
+    editor.preferences.reduceMotion = true;
+
+    editor.savePreferences();
+
+    assert.deepEqual(saved, ['dark', true]);
+    assert.deepEqual(notifications, ['Saved']);
+    assert.equal(editor.isDirty.value, false);
+
+    editor.preferences.appearance = 'light';
+    editor.preferences.reduceMotion = false;
+    editor.resetAppearance();
+
+    assert.deepEqual({...editor.preferences}, {appearance: 'dark', reduceMotion: true});
+    editor.savePreferences();
+    assert.deepEqual(saved, ['dark', true]);
+});
+
+test('leaving appearance discards a preview and removes the system listener', (context) => {
+    const {editor, previews, saved, leave, systemListeners} = appearanceEditor(context);
+    editor.preferences.appearance = 'dark';
+
+    leave();
+
+    assert.deepEqual(previews, ['dark', 'system']);
+    assert.deepEqual(saved, []);
+    assert.equal(systemListeners.size, 0);
+});
+
+test('leaving after saving restores the new saved theme rather than the initial one', (context) => {
+    const {editor, previews, saved, leave} = appearanceEditor(context);
+    editor.preferences.appearance = 'dark';
+    editor.savePreferences();
+    editor.preferences.appearance = 'light';
+
+    leave();
+
+    assert.deepEqual(previews, ['dark', 'light', 'dark']);
+    assert.deepEqual(saved, ['dark', false]);
+});
+
+test('system appearance changes keep the current preview selected', (context) => {
+    const {editor, previews, saved, systemChange} = appearanceEditor(context);
+    editor.preferences.appearance = 'dark';
+
+    systemChange();
+
+    assert.equal(previews.at(-1), 'dark');
+    editor.preferences.appearance = 'system';
+    systemChange();
+    assert.equal(previews.at(-1), 'system');
+    assert.deepEqual(saved, []);
+});
+
+test('theme choices are labeled native radios with only the chosen theme checked', async (context) => {
+    const template = appearancePageSource.match(/<fieldset[^]*?<\/fieldset>/)?.[0];
+    assert.ok(template);
+
+    for (const selected of ['system', 'light', 'dark']) {
+        const {editor} = appearanceEditor(context);
+        editor.preferences.appearance = selected;
+
+        const html = await renderToString(createSSRApp({
+            template,
+            components: {Check: {template: '<svg></svg>'}},
+            setup: () => editor,
+        }));
+
+        assert.match(html, /<legend class="sr-only">Theme<\/legend>/);
+        const inputs = [...html.matchAll(/<input\b[^>]*>/g)].map(([input]) => input);
+        assert.equal(inputs.length, 3);
+        for (const [index, input] of inputs.entries()) {
+            assert.match(input, /type="radio" name="appearance"/);
+            assert.equal(/\bchecked\b/.test(input), ['system', 'light', 'dark'][index] === selected);
+        }
+    }
 });
 
 test('shared tabs label the group and mark only the selected option', async () => {

@@ -1,3 +1,4 @@
+import {DropdownMenuRoot as DropdownMenu, DropdownMenuTrigger} from 'reka-ui';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
@@ -6,7 +7,7 @@ import {computed, createSSRApp, defineAsyncComponent, nextTick, reactive, ref, w
 import {renderToString} from 'vue/server-renderer';
 import {NumberFieldRoot as NumberField, NumberFieldInput, NumberFieldDecrement, NumberFieldIncrement} from 'reka-ui';
 import {formatDisplayDate, parseLocalDate} from '../resources/js/dateFormat.ts';
-import {formatBodyValue, measurementFromCm, weightFromKg} from '../resources/js/bodyUnits.ts';
+import {formatWeight, weightUnitLabel, formatBodyValue, measurementFromCm, weightFromKg} from '../resources/js/bodyUnits.ts';
 import {measurementFields, type MeasurementKey} from '../resources/js/progressMeasurements.ts';
 import {progressPhotoPoses, progressPhotoLabels, progressPhotoCaptureLabels, isProgressPhotoPose, selectPoseOverlays} from '../resources/js/progressPhotos.ts';
 
@@ -30,19 +31,20 @@ test('updates numeric readings and keeps cleared optional fields empty', () => {
     assert.deepEqual(cleared, ['weight_kg', 'body_fat_percent', 'chest_cm']);
 });
 
-test('supports explicitly toggling the shared swipe action panel', () => {
-    const declaration = swipeSource.match(/function toggleActions\([^]*?\n\}/)?.[0];
+test('closes revealed swipe actions with Escape without intercepting it on a closed row', () => {
+    const declaration = swipeSource.match(/function handleEscape\([^]*?\n\}/)?.[0];
     assert.ok(declaration);
-    const positions: number[] = [];
-    const row = ref({scrollWidth: 560, scrollTo: ({left}: {left: number}) => positions.push(left)});
+    const events: string[] = [];
     const expanded = ref(false);
-    const toggle = new Function('row', 'expanded', 'closeActions', `${declaration}; return toggleActions;`)(row, expanded, () => positions.push(0));
+    const escape = new Function('expanded', 'closeActions', `${stripTypeScriptTypes(declaration)}; return handleEscape;`)(expanded, () => events.push('close'));
+    const event = {stopPropagation: () => events.push('stop')};
 
-    toggle();
+    escape(event);
+    assert.deepEqual(events, []);
     expanded.value = true;
-    toggle();
+    escape(event);
 
-    assert.deepEqual(positions, [560, 0]);
+    assert.deepEqual(events, ['stop', 'close']);
 });
 
 function historyMonthState(history: object[]) {
@@ -151,7 +153,7 @@ test('preserves the open drawer and selected photos when the upload fails', asyn
 });
 
 async function overview(latest: {date: string; weight_kg: number; body_fat_percent: number | null} | null, history: object[] = [], delta: {body_fat_percent: number | null} | null = null, targetWeight: number | null = null, collapsedMonths?: string[], photos: Record<string, {id: string; url: string; pose: string}[]> = {}) {
-    const template = source.slice(source.indexOf('<template>') + 10, source.indexOf('        <AppSheet')) + '</section>';
+    const template = source.slice(source.indexOf('<template>') + 10, source.indexOf('        <ProgressDetailsSheet')) + '</section>';
     const icon = {template: '<svg />'};
     const historyState = historyMonthState(history);
     return renderToString(createSSRApp({
@@ -167,8 +169,9 @@ async function overview(latest: {date: string; weight_kg: number; body_fat_perce
             Plus: icon, Pencil: icon, CaretDown: icon, TrendingUp: icon, TrendingDown: icon, ImageIcon: icon, Trash2: icon,
             SwipeActions: {
                 props: ['label'],
+                components: {DropdownMenu, DropdownMenuTrigger, DropdownMenuContent: {template: '<span />'}, AppSheet: {template: '<span />'}, CloseButton: {template: '<button />'}, Button: {template: '<button><slot /></button>'}, More: icon},
                 template: swipeSource.match(/<template>([^]*?)<\/template>/)?.[1],
-                setup: () => ({expanded: false, trigger: null, syncExpanded() {}, handleEscape() {}, handleContentFocus() {}, closeActions() {}, toggleActions() {}}),
+                setup: () => ({menuOpen: false, setMenuOpen() {}, finishMenuClose() {}, openDrawer() {}, finishDrawerClose() {}, drawerOpen: false, titleId: "test-actions", runSwipeAction: action => action(), expanded: false, trigger: null, syncExpanded() {}, handleEscape() {}, handleContentFocus() {}, closeActions() {}}),
             },
             Select: {props: ['modelValue'], template: '<div><slot /></div>'},
             SelectTrigger: {template: '<button role="combobox"><slot /></button>'},
@@ -188,12 +191,12 @@ async function overview(latest: {date: string; weight_kg: number; body_fat_perce
             preferences: {weight_unit: 'kg', height_unit: 'cm', measurement_unit: 'cm'},
             energy: null, hasMeasurements: false, weightDeltaClass: '', bodyFatDeltaClass: '', photoCache: photos,
             photoPoseLabel: (pose: string) => progressPhotoLabels[pose] ?? 'Progress photo',
-            formatDisplayDate, formatBodyValue, measurementFromCm, weightFromKg,
+            formatDisplayDate, formatWeight, weightUnitLabel, formatBodyValue, measurementFromCm, weightFromKg,
         }),
     }));
 }
 
-test('renders compact history readings and actions with notes kept in the editor', async () => {
+test('renders compact history readings with a details action and separate swipe actions', async () => {
     const html = await overview(null, [
         {id: 'november', date: '2026-11-30', weight_kg: 81, body_fat_percent: null, notes: 'November check-in'},
         {id: 'december', date: '2026-12-02', weight_kg: 80, body_fat_percent: 20, notes: 'December check-in'},
@@ -207,8 +210,8 @@ test('renders compact history readings and actions with notes kept in the editor
     assert.match(html, /20% body fat/);
     assert.match(html, /Wed 2 December<\/span>/);
     assert.match(html, /aria-label="Actions for measurements on 2026-12-02" inert/);
-    assert.match(html, /aria-label="Edit measurement from 2026-12-02" aria-haspopup="dialog"/);
-    assert.doesNotMatch(html, /<button[^>]*aria-label="Actions for measurements on/);
+    assert.match(html, /aria-label="View progress update from 2026-12-02" aria-haspopup="dialog"/);
+    assert.match(html, /<button[^>]*aria-haspopup="menu"[^>]*aria-label="Actions for measurements on 2026-12-02"/);
     assert.match(html, /aria-expanded="false" aria-controls="history-entries-2026-11"/);
     assert.doesNotMatch(html, />Edit</);
     for (const action of ['Edit measurements for', 'View progress photos for', 'Remove progress item from']) {
@@ -280,7 +283,7 @@ function editControls(weightUnit = 'kg', measurementUnit = 'cm') {
         const photosExpanded = ref(false), notesExpanded = ref(false), formMetric = ref(null);
         const loadPhotosForMetric = async () => [];
         const metricLoadError = ref('Old error'), photoUploadError = ref('Old upload error'), cameraError = ref('Old camera error');
-        let metricDateRequest = 0, clearedPhotos = 0;
+        let metricDateRequest = 0, clearedPhotos = 0, metricRowTrigger = null;
         const metricForm = reactive({date: props.today, errors: {weight_kg: 'Old error'},
             defaults() {}, clearErrors() {this.errors = {};}, setError(field, error) {this.errors[field] = error;}});
         const clearSelectedPhotos = () => {clearedPhotos++;};
@@ -296,12 +299,12 @@ function editControls(weightUnit = 'kg', measurementUnit = 'cm') {
     return {...state, requests, metric};
 }
 
-test('opens the chosen historical entry from its row with saved weight, body fat, measurements and notes', async () => {
+test('opens the chosen historical entry from its edit action with saved weight, body fat, measurements and notes', async () => {
     const state = editControls();
 
-    const rowClick = source.match(/:aria-label="`Edit measurement from \$\{metric\.date\}`"[^>]*@click="([^"]+)"/)?.[1];
+    const rowClick = source.match(/:aria-label="`Edit measurements for \$\{metric\.date\}`"[^>]*@click="([^"]+)"/)?.[1];
     assert.ok(rowClick);
-    new Function('openMetricDrawer', 'metric', rowClick)(state.openMetricDrawer, {date: '2026-12-01'});
+    new Function('openMetricDrawer', 'metric', 'trigger', 'run', rowClick)(state.openMetricDrawer, {date: '2026-12-01'}, undefined, action => action());
     await nextTick();
 
     assert.equal(state.metricDrawerOpen.value, true);
@@ -414,7 +417,7 @@ async function measurementEditor(options: {mobile?: boolean; editing?: boolean; 
             preferences: {weight_unit: options.weightUnit ?? 'kg', measurement_unit: options.measurementUnit ?? 'cm'}, weightMinimum: 20, weightMaximum: 1000,
             latest: options.latestBodyFat == null ? null : {body_fat_percent: options.latestBodyFat},
             previousWeight: options.latestWeight == null ? '' : String(weightFromKg(options.latestWeight, options.weightUnit ?? 'kg')), measurements, measurementFields, measurementFromCm, weightFromKg,
-            formatBodyValue, photosExpanded: Boolean(options.expanded), notesExpanded: Boolean(options.expanded), selectedPhotos: {}, selectedPhotoCount: 0,
+            formatBodyValue, formatWeight, weightUnitLabel, photosExpanded: Boolean(options.expanded), notesExpanded: Boolean(options.expanded), selectedPhotos: {}, selectedPhotoCount: 0,
             cameraError: '', photoUploadError: '', cameraPermissionDenied: false, canOpenCameraSettings: false,
             progressPhotoPoses, progressPhotoLabels, progressPhotoCaptureLabels,
         }),

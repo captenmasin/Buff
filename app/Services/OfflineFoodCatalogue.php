@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Closure;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
@@ -59,28 +60,47 @@ class OfflineFoodCatalogue
     }
 
     /** @return array<string, mixed>|null */
-    public function installed(): ?array
+    public function installed(?string $country = null): ?array
     {
-        $database = $this->readDatabase();
-        if ($database === null) {
-            return null;
+        $installed = $this->installedCountries();
+        if ($country !== null) {
+            return $installed[$country] ?? null;
         }
 
-        return json_decode($database->query('SELECT data FROM metadata')->fetchColumn(), true, flags: JSON_THROW_ON_ERROR);
+        return $installed[$this->settings()['country'] ?? ''] ?? (array_values($installed)[0] ?? null);
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    public function installedCountries(): array
+    {
+        $installed = [];
+        foreach ($this->cataloguePaths() as $path) {
+            $manifest = $this->manifestForPath($path);
+            if ($manifest !== null && ! isset($installed[$manifest['country']])) {
+                $installed[$manifest['country']] = $manifest;
+            }
+        }
+
+        return $installed;
     }
 
     /** @return array<string, mixed>|null */
     public function lookup(string $barcode): ?array
     {
-        $database = $this->readDatabase();
-        if ($database === null) {
-            return null;
+        foreach ($this->cataloguePaths() as $path) {
+            $database = $this->readDatabase($path);
+            if ($database === null) {
+                continue;
+            }
+            $query = $database->prepare('SELECT data FROM products WHERE barcode=?');
+            $query->execute([$barcode]);
+            $json = $query->fetchColumn();
+            if ($json !== false) {
+                return json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+            }
         }
-        $query = $database->prepare('SELECT data FROM products WHERE barcode=?');
-        $query->execute([$barcode]);
-        $json = $query->fetchColumn();
 
-        return $json === false ? null : json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+        return null;
     }
 
     /** @return array<string, mixed> */
@@ -115,19 +135,26 @@ class OfflineFoodCatalogue
         return $manifest;
     }
 
-    /** @return array<string, mixed> */
-    public function download(string $country): array
+    /**
+     * @param  Closure(string, int): void|null  $progress
+     * @return array<string, mixed>
+     */
+    public function download(string $country, ?Closure $progress = null, bool $rememberCountry = true): array
     {
         $this->validateCountry($country);
 
-        return Cache::lock('offline-foods:install', 1200)->block(1, function () use ($country): array {
+        return Cache::lock('offline-foods:install', 1200)->block(1, function () use ($country, $progress, $rememberCountry): array {
+            $progress?->__invoke('downloading', 0);
             $manifest = $this->check($country);
             if (($manifest['status'] ?? null) === 'preparing') {
                 return $manifest;
             }
-            $installed = $this->installed();
+            $installed = $this->installed($country);
+            $path = $this->directory().'/'.$country.'.sqlite';
+            $existingPath = is_file($path) ? $path : $this->directory().'/catalogue.sqlite';
             if (($installed['country'] ?? null) === $country && ($installed['version'] ?? null) === $manifest['version']) {
-                $this->saveSettings(['country' => $country, 'last_checked_at' => now()->toIso8601String()]);
+                $this->saveSettings([...($rememberCountry ? ['country' => $country] : []), 'last_checked_at' => now()->toIso8601String()]);
+                $progress?->__invoke('complete', 100);
 
                 return $installed;
             }
@@ -135,7 +162,7 @@ class OfflineFoodCatalogue
                 && ($manifest['delta']['from_version'] ?? null) === ($installed['version'] ?? null) ? 'delta' : 'snapshot';
             $artifact = $manifest[$kind];
             $available = disk_free_space($this->directory());
-            $needed = max($manifest['installed_bytes'], is_file($this->directory().'/catalogue.sqlite') ? filesize($this->directory().'/catalogue.sqlite') : 0)
+            $needed = max($manifest['installed_bytes'], $installed !== null && is_file($existingPath) ? filesize($existingPath) : 0)
                 + $artifact['bytes'] + 10485760;
             if ($available !== false && $available < $needed) {
                 throw ValidationException::withMessages(['catalogue' => 'There is not enough free space for this food download.']);
@@ -146,7 +173,10 @@ class OfflineFoodCatalogue
             $database = $stream = null;
 
             try {
-                $result = $this->api->download('foods/offline/'.$country.'/'.$manifest['version'].'/'.$kind, $compressed, $artifact['bytes']);
+                $result = $this->api->download('foods/offline/'.$country.'/'.$manifest['version'].'/'.$kind, $compressed, $artifact['bytes'],
+                    $progress === null ? null : static function (int $downloaded, int $total) use ($progress): void {
+                        $progress('downloading', min(100, (int) floor($downloaded / $total * 100)));
+                    });
                 clearstatcache(true, $compressed);
                 if (! $result->successful()) {
                     throw ValidationException::withMessages(['catalogue' => 'The download failed. Check your connection and try again.']);
@@ -155,8 +185,9 @@ class OfflineFoodCatalogue
                     || ! hash_equals($artifact['sha256'], hash_file('sha256', $compressed))) {
                     throw ValidationException::withMessages(['catalogue' => 'The download was incomplete. Try again.']);
                 }
+                $progress?->__invoke('saving', 100);
                 if ($kind === 'delta') {
-                    File::copy($this->directory().'/catalogue.sqlite', $stage);
+                    File::copy($existingPath, $stage);
                 }
                 $database = new PDO('sqlite:'.$stage);
                 $database->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
@@ -194,10 +225,14 @@ class OfflineFoodCatalogue
                 $metadata->execute([json_encode($manifest, JSON_THROW_ON_ERROR)]);
                 $database->commit();
                 $upsert = $delete = $metadata = $database = null;
-                if (! rename($stage, $this->directory().'/catalogue.sqlite')) {
+                if (! rename($stage, $path)) {
                     throw ValidationException::withMessages(['catalogue' => 'Could not save the food download.']);
                 }
-                $this->saveSettings(['country' => $country, 'last_checked_at' => now()->toIso8601String()]);
+                if ($installed !== null && $existingPath !== $path) {
+                    File::delete($existingPath);
+                }
+                $this->saveSettings([...($rememberCountry ? ['country' => $country] : []), 'last_checked_at' => now()->toIso8601String()]);
+                $progress?->__invoke('complete', 100);
 
                 return $manifest;
             } finally {
@@ -216,30 +251,68 @@ class OfflineFoodCatalogue
     public function refreshIfDue(): void
     {
         $settings = $this->settings();
-        $installed = $this->installed();
-        if ($installed === null || ! $settings['automatic_updates']
+        $installed = $this->installedCountries();
+        if ($installed === [] || ! $settings['automatic_updates']
             || ($settings['last_checked_at'] !== null && now()->subDay()->lt($settings['last_checked_at']))) {
             return;
         }
-        // Only an explicitly downloaded country is updated; a region change never starts a new download.
+        // Only downloaded countries are updated; a region change never starts a new download.
         $this->saveSettings(['last_checked_at' => now()->toIso8601String()]);
-        try {
-            $this->download($installed['country']);
-        } catch (Throwable $exception) {
-            report($exception);
+        foreach (array_keys($installed) as $country) {
+            try {
+                $this->download($country, rememberCountry: false);
+            } catch (Throwable $exception) {
+                report($exception);
+            }
         }
     }
 
-    public function remove(): void
+    public function remove(?string $country = null): void
     {
-        Cache::lock('offline-foods:install', 1200)->block(1, function (): void {
-            File::delete($this->directory().'/catalogue.sqlite');
+        Cache::lock('offline-foods:install', 1200)->block(1, function () use ($country): void {
+            foreach ($this->cataloguePaths() as $path) {
+                if ($country === null || ($this->manifestForPath($path)['country'] ?? null) === $country) {
+                    File::delete($path);
+                }
+            }
         });
     }
 
-    private function readDatabase(): ?PDO
+    /** @return list<string> */
+    private function cataloguePaths(): array
     {
-        $path = $this->directory().'/catalogue.sqlite';
+        $paths = glob($this->directory().'/[A-Z][A-Z].sqlite') ?: [];
+        $legacy = $this->directory().'/catalogue.sqlite';
+        if (is_file($legacy)) {
+            $paths[] = $legacy;
+        }
+        $country = $this->settings()['country'];
+        if (is_string($country) && preg_match('/\A[A-Z]{2}\z/', $country)) {
+            $preferred = $this->directory().'/'.$country.'.sqlite';
+            if (! is_file($preferred) && ($this->manifestForPath($legacy)['country'] ?? null) === $country) {
+                $preferred = $legacy;
+            }
+            if (in_array($preferred, $paths, true)) {
+                $paths = [$preferred, ...array_values(array_diff($paths, [$preferred]))];
+            }
+        }
+
+        return $paths;
+    }
+
+    /** @return array<string, mixed>|null */
+    private function manifestForPath(string $path): ?array
+    {
+        $database = $this->readDatabase($path);
+        if ($database === null) {
+            return null;
+        }
+
+        return json_decode($database->query('SELECT data FROM metadata')->fetchColumn(), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    private function readDatabase(string $path): ?PDO
+    {
         if (! is_file($path)) {
             return null;
         }
