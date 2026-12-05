@@ -58,10 +58,13 @@ export function installNativeNavigation(initialPage: NavigationPage): void {
 
     const observer = new MutationObserver(() => { void sync(); });
     if (usesNativeTabs) {
-        router.on('navigate', (event) => {
-            page = event.detail.page as NavigationPage;
+        const updatePage = (nextPage: NavigationPage) => {
+            page = nextPage;
             void sync();
-        });
+        };
+        router.on('navigate', (event) => updatePage(event.detail.page as NavigationPage));
+        // History-replacement visits (including Settings Back) skip navigate.
+        router.on('success', (event) => updatePage(event.detail.page as NavigationPage));
         observer.observe(document.getElementById('app')!, {childList: true, subtree: true});
     }
     observer.observe(document.documentElement, {attributes: true, attributeFilter: ['class']});

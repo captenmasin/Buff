@@ -407,6 +407,10 @@ it('installs the iOS shell integrations', function (): void {
 
         $toast = $files->get($toastPath);
         $tabsRenderer = $files->get($tabsRendererPath);
+        $schemeHandler = $files->get($schemeHandlerPath);
+        expect($schemeHandler)
+            ->toContain("self.storeSetCookies(from: response) {\n                    completion(.success(response))\n                }")
+            ->not->toContain("self.storeSetCookies(from: response)\n                completion(.success(response))");
         expect($tabsRenderer)
             ->toContain('@Environment(\.accessibilityReduceMotion) private var reduceMotion')
             ->toContain('forceHide || (!isRoot && hidesOnPush && !forceShow)')
@@ -428,6 +432,7 @@ it('installs the iOS shell integrations', function (): void {
 
         expect($files->get($toastPath))->toBe($toast);
         expect($files->get($tabsRendererPath))->toBe($tabsRenderer);
+        expect($files->get($schemeHandlerPath))->toBe($schemeHandler);
 
         foreach ([$infoPlistPath, $simulatorInfoPlistPath] as $plistPath) {
             $plist = $files->get($plistPath);

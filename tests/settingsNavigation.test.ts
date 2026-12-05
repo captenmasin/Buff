@@ -37,3 +37,27 @@ test('falls back to Home when Settings is opened directly regardless of browser 
         assert.deepEqual(visit.mock.calls.at(-1)?.arguments, ['/', {replace: true}]);
     }
 });
+
+test('tracks replacement visits before opening Settings again and removes both listeners', (context) => {
+    const listeners = new Map<string, (event: {detail: {page: {url: string}}}) => void>();
+    const removed: string[] = [];
+    context.mock.method(router, 'on', (event, callback) => {
+        listeners.set(event, callback);
+        return () => { removed.push(event); };
+    });
+    const visit = context.mock.method(router, 'visit', () => {});
+    const stop = installSettingsNavigation('/progress');
+    const go = (event: string, url: string) => listeners.get(event)!({detail: {page: {url}}});
+
+    go('navigate', '/settings');
+    go('success', '/settings');
+    go('success', '/progress');
+    go('success', '/workouts');
+    go('navigate', '/settings');
+    go('success', '/settings');
+    backFromSettings('/');
+
+    assert.deepEqual(visit.mock.calls.at(-1)?.arguments, ['/workouts', {replace: true}]);
+    stop();
+    assert.deepEqual(removed, ['navigate', 'success']);
+});

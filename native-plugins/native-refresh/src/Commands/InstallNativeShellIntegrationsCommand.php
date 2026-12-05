@@ -31,6 +31,7 @@ class InstallNativeShellIntegrationsCommand extends NativePluginHookCommand
             $this->installIosToastPosition();
             $this->installIosTabBarMotion();
             $this->installIosRootPathNormalization();
+            $this->installIosSchemeTaskDelivery();
             $this->installIosShortcuts();
             $this->installIosStatusBarStyle();
             $this->installIosSimulatorEntitlements();
@@ -318,6 +319,35 @@ SWIFT;
                 "            let encodedPath = urlComponents?.percentEncodedPath ?? \"/\"\n            uri = encodedPath.isEmpty ? \"/\" : encodedPath",
                 $content,
             ),
+        );
+    }
+
+    private function installIosSchemeTaskDelivery(): void
+    {
+        $this->patchFile(
+            $this->buildPath().'/NativePHP/PHPSchemeHandler.swift',
+            function (string $content): string {
+                $original = <<<'SWIFT'
+                self.storeSetCookies(from: response)
+                completion(.success(response))
+SWIFT;
+                $replacement = <<<'SWIFT'
+                // Deliver on main, serialized with WebKit's scheme-task cancellation.
+                self.storeSetCookies(from: response) {
+                    completion(.success(response))
+                }
+SWIFT;
+
+                if (str_contains($content, $replacement)) {
+                    return $content;
+                }
+
+                if (! str_contains($content, $original)) {
+                    throw new RuntimeException('Could not install iOS scheme-task delivery: the NativePHP response handler has changed.');
+                }
+
+                return str_replace($original, $replacement, $content);
+            },
         );
     }
 

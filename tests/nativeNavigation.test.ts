@@ -49,6 +49,7 @@ for (const platform of ['ios', 'android']) {
         const {router} = await import('@inertiajs/vue3');
         const {installNativeNavigation} = await import('../resources/js/nativeNavigation.ts');
         const requests: unknown[] = [];
+        const listeners = new Map<string, (event: {detail: {page: {url: string; props: {}}}}) => void>();
         let release!: () => void;
         let observe!: () => void;
         let overlay = false;
@@ -70,7 +71,10 @@ for (const platform of ['ios', 'android']) {
                 else Reflect.deleteProperty(globalThis, key);
             });
         }
-        const on = context.mock.method(router, 'on', () => () => {});
+        const on = context.mock.method(router, 'on', (event, callback) => {
+            listeners.set(event, callback);
+            return () => {};
+        });
         context.mock.method(axios, 'post', (_url, state) => {
             requests.push(state);
             return requests.length === 1 ? new Promise<void>((resolve) => { release = resolve; }) : Promise.resolve();
@@ -101,5 +105,16 @@ for (const platform of ['ios', 'android']) {
         observe();
         await new Promise(setImmediate);
         assert.equal(requests.length, 2);
+
+        overlay = false;
+        listeners.get('navigate')!({detail: {page: {url: '/settings', props: {}}}});
+        await new Promise(setImmediate);
+        assert.equal((requests.at(-1) as {path: string}).path, '/settings');
+
+        // Settings Back replaces history, so Inertia emits success without navigate.
+        listeners.get('success')!({detail: {page: {url: '/progress', props: {}}}});
+        await new Promise(setImmediate);
+        assert.equal((requests.at(-1) as {path: string}).path, '/progress');
+        assert.equal((requests.at(-1) as {visible: boolean}).visible, true);
     });
 }

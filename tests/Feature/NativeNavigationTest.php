@@ -271,3 +271,11 @@ it('loads the requested food logging mode in the Android embedded runtime', func
         Lane::reset();
     }
 })->with([['focus=search', false], ['scan=1', true]]);
+
+it('returns native appearance to the system without pinning the tab container dark', function (): void {
+    Native::test(NavigationShell::class, layout: AppLayout::class, platform: 'ios')
+        ->emitNative(NativeNavigationChanged::class, ['path' => '/', 'visible' => true, 'dark' => true, 'appearance' => 'dark'])
+        ->emitNative(NativeNavigationChanged::class, ['path' => '/', 'visible' => true, 'dark' => true, 'appearance' => 'system'])
+        ->assertNativeCalled('System.SetAppearance', fn (array $parameters): bool => $parameters['mode'] === 'system')
+        ->assertElement('native_root_tabs', fn (array $node): bool => ! ($node['props']['dark'] ?? false));
+});

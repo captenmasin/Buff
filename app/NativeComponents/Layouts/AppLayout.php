@@ -20,7 +20,6 @@ class AppLayout extends NativeLayout
 
         $bar = TabBar::make()
             ->hideOnPush(false)
-            ->dark($screen->dark)
             ->activeColor($screen->dark ? theme('primary') : theme('on-primary'))
             ->presentation('buff:glass', [
                 'selectedColor' => $screen->dark ? theme('primary') : theme('on-primary'),
