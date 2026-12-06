@@ -72,16 +72,16 @@ test('shows the shared green header with a home link and the account’s Plus st
     assert.doesNotMatch(source, /<BuffLogo|home-header/);
 });
 
-test('keeps the header Settings gear on ordinary layouts and leaves it to the rail on Duo', async () => {
+test('keeps the header Settings gear on compact layouts and leaves it to wide navigation', async () => {
     const shell = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
     const header = shell.match(/<header class="app-header[^]*?<\/header>/)?.[0];
     assert.ok(header);
 
     for (const path of ['/', '/progress', '/workouts', '/settings', '/settings/goals', '/?add=choose']) {
-        for (const layout of [{}, {usesRightRail: true}, {usesExpandedPhone: true}, {usesUnfoldedPhone: true}]) {
+        for (const layout of [{}, {usesRightRail: true}, {usesExpandedPhone: true}, {usesUnfoldedPhone: true}, {usesWideFloatingNavigation: true}]) {
             const declaration = shell.match(/const showsHeaderSettings = computed\([^\n]+/)![0];
-            const showsHeaderSettings = new Function('computed', 'usesTabletSettingsNavigation', 'usesRightRail', 'usesExpandedPhone', 'usesUnfoldedPhone', `${declaration}; return showsHeaderSettings;`)(
-                computed, ref(false), ref(layout.usesRightRail ?? false), ref(layout.usesExpandedPhone ?? false), ref(layout.usesUnfoldedPhone ?? false),
+            const showsHeaderSettings = new Function('computed', 'usesTabletSettingsNavigation', 'usesRightRail', 'usesExpandedPhone', 'usesUnfoldedPhone', 'usesWideFloatingNavigation', `${declaration}; return showsHeaderSettings;`)(
+                computed, ref(false), ref(layout.usesRightRail ?? false), ref(layout.usesExpandedPhone ?? false), ref(layout.usesUnfoldedPhone ?? false), ref(layout.usesWideFloatingNavigation ?? false),
             );
             const html = await render(header, {subscriptionActive: false, path, ...layout, showsHeaderSettings});
             assert.equal(html.includes('href="/settings" aria-label="Settings"'), Object.keys(layout).length === 0);
@@ -89,7 +89,7 @@ test('keeps the header Settings gear on ordinary layouts and leaves it to the ra
     }
 });
 
-test('replaces Settings with an active Workouts destination in the primary navigation', async () => {
+test('includes Workouts and a widescreen Settings destination in the floating navigation', async () => {
     const shell = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
     const declaration = shell.match(/const navItems = \[[^]*?\];/)?.[0];
     const navigation = shell.match(/<nav class="bottom-nav-dock[^]*?<\/nav>/)?.[0];
@@ -102,23 +102,20 @@ test('replaces Settings with an active Workouts destination in the primary navig
     assert.match(html, /href="\/workouts" aria-label="Workouts" aria-current="page"/);
     assert.match(html, /href="\/" aria-label="Home"/);
     assert.match(html, /href="\/progress" aria-label="Progress"/);
-    assert.doesNotMatch(html, /href="\/settings"/);
+    assert.match(html, /href="\/settings"[^>]*class="[^"]*hidden[^"]*sm:flex/);
 });
 
-test('keeps Settings and Add accessible from the tablet rail without a second header', async () => {
+test('keeps Settings and Add accessible from the widescreen floating dock', async () => {
     const shell = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
-    const rail = shell.match(/<aside\b[^]*?<\/aside>/)?.[0];
-    assert.ok(rail);
+    const dock = shell.slice(shell.indexOf('<div\n            v-if="!usesNativeTabs && !usesRightRail"'), shell.lastIndexOf('</div>'));
+    assert.ok(dock);
 
-    for (const path of ['/', '/settings', '/settings/goals']) for (const subscriptionActive of [false, true]) {
-        const html = await render(rail, {navItems: [], path, isSettingsSubpage: path.startsWith('/settings/'), subscriptionActive});
+    for (const path of ['/', '/settings', '/settings/goals']) {
+        const html = await render(dock, {navItems: [], usesNativeTabs: false, usesRightRail: false, hideBottomNavigation: false, addDrawerOpen: false, isActive: (match: string) => path.startsWith(match)});
 
-        assert.match(html, /href="\/"[^>]*aria-label="Buff(?: Plus)? home"/);
-        assert.match(html, /src="\/logo-ink.svg"/);
         assert.match(html, /aria-label="Add"/);
         assert.match(html, /href="\/settings"/);
-        assert.equal(/href="\/settings" aria-current="page"/.test(html), path.startsWith('/settings'));
-        assert.equal(html.includes('aria-hidden="true"> Plus'), subscriptionActive);
+        assert.equal(/href="\/settings" aria-label="Settings" aria-current="page"/.test(html), path.startsWith('/settings'));
     }
 });
 

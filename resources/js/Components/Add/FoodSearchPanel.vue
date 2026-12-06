@@ -184,7 +184,7 @@ onUnmounted(() => {
                     :key="`${result.type ?? 'product'}-${result.id}`"
                     type="button"
                     variant="ghost"
-                    class="h-auto min-h-18 w-full min-w-0 justify-start gap-3 whitespace-normal rounded-none px-0 py-3 text-left"
+                    class="h-auto min-h-18 w-full min-w-0 justify-start gap-3 whitespace-normal rounded-2xl px-3 py-3 text-left hover:bg-muted/50 active:bg-muted/70 dark:active:bg-muted/70"
                     @click="emit('select', result)"
                 >
                     <FoodThumbnail :src="result.image_url" :icon="result.type === 'previous_meal' && result.source_type === 'custom' ? 'custom' : 'utensils'" class="size-10 shrink-0" />

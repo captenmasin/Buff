@@ -551,55 +551,56 @@ html[data-native-platform='ios'] #app::before {
     flex-direction: column;
 }
 
-.tablet-landscape-layout.settings-columns {
+:is(.tablet-landscape-layout, .floating-navigation).settings-columns {
     --settings-navigation-clearance: calc(var(--app-inset-bottom) + var(--bottom-nav-space) + var(--ad-banner-height, 0px));
     height: 100dvh;
     min-height: 0;
-    overflow: hidden;
+    overflow: clip;
 }
 
-.tablet-landscape-layout.settings-columns :is(.app-main, .pull-refresh-content, .app-page-content, .app-page-content > div, .app-page-layout, .app-route-frame) {
+:is(.tablet-landscape-layout, .floating-navigation).settings-columns :is(.app-main, .pull-refresh-content, .app-page-content, .app-page-content > div, .app-page-layout, .app-route-frame) {
     min-height: 0;
 }
 
-.tablet-landscape-layout.settings-columns .app-header-frame {
+:is(.tablet-landscape-layout, .floating-navigation).settings-columns .app-header-frame {
     flex-shrink: 0;
 }
 
-.app-shell.native-tabs.tablet-landscape-layout.settings-columns .app-page-content {
-    overflow: hidden;
+.app-shell.native-tabs.tablet-landscape-layout.settings-columns .app-page-content,
+.app-shell.floating-navigation.settings-columns .app-page-content {
+    overflow: clip;
     padding-block: 0;
 }
 
-.tablet-landscape-layout.settings-columns .app-page-content > div {
+:is(.tablet-landscape-layout, .floating-navigation).settings-columns .app-page-content > div {
     display: flex;
     flex-direction: column;
 }
 
-.tablet-landscape-layout.settings-columns .app-page-layout {
+:is(.tablet-landscape-layout, .floating-navigation).settings-columns .app-page-layout {
     grid-template-rows: minmax(0, 1fr);
     align-items: stretch;
 }
 
-.tablet-landscape-layout.settings-columns .settings-sidebar {
+:is(.tablet-landscape-layout, .floating-navigation).settings-columns .settings-sidebar {
     position: static;
     block-size: 100%;
     min-block-size: 0;
 }
 
-.tablet-landscape-layout.settings-columns :is(.settings-menu-items, .app-route-frame) {
+:is(.tablet-landscape-layout, .floating-navigation).settings-columns :is(.settings-menu-items, .app-route-frame) {
     overscroll-behavior-x: none;
     padding-block-end: var(--settings-navigation-clearance);
     scroll-padding-block-end: var(--settings-navigation-clearance);
 }
 
-.tablet-landscape-layout.settings-columns .app-route-frame {
+:is(.tablet-landscape-layout, .floating-navigation).settings-columns .app-route-frame {
     overflow-y: auto;
     overscroll-behavior-y: contain;
     scroll-padding-block-start: 1.5rem;
 }
 
-.tablet-landscape-layout.settings-columns .settings-editor {
+:is(.tablet-landscape-layout, .floating-navigation).settings-columns .settings-editor {
     min-block-size: 100%;
     padding-block-end: 1rem;
 }
@@ -802,13 +803,7 @@ html[data-reduce-motion] .tst-viewport :is(.tst-ghost, .tst-timer) {
     }
 }
 
-@media (width < 40rem) {
-    html:has(.bottom-nav:not([data-hidden='true'])) {
-        scroll-padding-bottom: calc(var(--app-inset-bottom) + var(--bottom-nav-space));
-    }
-}
-
-html[data-native-platform='android']:has(.bottom-nav:not([data-hidden='true'])),
+html:has(.bottom-nav:not([data-hidden='true'])),
 html[data-native-platform='ios']:has(.native-tabs:not(.without-bottom-nav, .right-rail-navigation, .expanded-phone-layout, .unfolded-phone-layout)) {
     scroll-padding-bottom: calc(var(--app-inset-bottom) + var(--bottom-nav-space));
 }
@@ -1007,14 +1002,6 @@ html[data-reduce-motion] .drawer-page-leave-to {
 
 .bottom-drawer {
     padding-bottom: var(--drawer-bottom-padding);
-}
-
-.app-sidebar {
-    min-height: 100dvh;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding-top: calc(var(--app-inset-top) + 1.625rem);
-    padding-bottom: calc(var(--app-inset-bottom) + 1.25rem);
 }
 
 :root:has(.app-shell:is(.right-rail-navigation, .unfolded-phone-layout)) {
@@ -1464,37 +1451,6 @@ html[data-reduce-motion] .drawer-page-leave-to {
 
 }
 
-.app-rail-link {
-    position: relative;
-    color: var(--brand-night);
-    background: transparent;
-}
-
-@media (hover: hover) and (pointer: fine) {
-    .app-rail-link:hover {
-        color: var(--brand-night);
-        background: rgb(15 17 37 / 0.06);
-    }
-}
-
-.app-rail-link[aria-current="page"] {
-    color: var(--brand-night);
-    background: transparent;
-    font-weight: 600;
-}
-
-.app-rail-link[aria-current="page"]::before {
-    content: '';
-    position: absolute;
-    inset-inline-start: -0.5rem;
-    top: 50%;
-    width: 3px;
-    height: 1.75rem;
-    border-radius: 999px;
-    background: currentColor;
-    transform: translateY(-50%);
-}
-
 .page-kicker {
     font-size: var(--text-kicker);
     font-weight: 600;
@@ -1569,21 +1525,14 @@ html[data-reduce-motion] .drawer-page-leave-to {
 }
 
 @media (width >= 40rem) {
-    :root:has(.app-shell.sidebar-navigation) {
-        --app-navigation-width: 6.5rem;
+    .floating-navigation .app-header {
+        max-width: none;
+        padding-block: calc(var(--app-inset-top) + 1rem) 1rem;
     }
 
-    .app-shell.sidebar-navigation {
-        --app-navigation-width: 6.5rem;
-    }
-
-    .app-shell.sidebar-navigation .app-main {
-        padding-top: calc(var(--app-inset-top) + 0.75rem);
-    }
-
-    .app-shell.sidebar-navigation .app-page-content {
-        border-top-left-radius: 2.25rem;
-        border-top-right-radius: 2.25rem;
+    .floating-navigation .app-page-content {
+        border-start-start-radius: 2.25rem;
+        border-start-end-radius: 2.25rem;
     }
 
     .app-page-content {
@@ -1656,7 +1605,7 @@ html[data-reduce-motion] .drawer-page-leave-to {
         }
     }
 
-    .app-shell.custom-native-navigation:not(.without-bottom-nav) .app-page-content {
+    .app-shell.floating-navigation:not(.without-bottom-nav, .settings-columns) .app-page-content {
         padding-bottom: calc(var(--app-inset-bottom) + var(--bottom-nav-space) + 1rem + var(--ad-banner-height, 0px));
     }
 }

@@ -265,7 +265,7 @@ test('moves Settings between the header and native navigation at the iPad window
     const tablet = ref(true);
     const wide = ref(false);
     const navigation = new Function('computed', 'nativeTablet', 'tabletNavigationViewport', `${declaration}; return usesTabletSettingsNavigation;`)(computed, tablet, wide);
-    const visible = new Function('usesTabletSettingsNavigation', 'usesRightRail', 'usesExpandedPhone', 'usesUnfoldedPhone', `return ${condition};`);
+    const visible = new Function('usesTabletSettingsNavigation', 'usesRightRail', 'usesExpandedPhone', 'usesUnfoldedPhone', 'usesWideFloatingNavigation = {value: false}', `return ${condition};`);
 
     for (const [width, expected] of [[320, true], [499, true], [500, true], [501, false], [1180, false]] as const) {
         wide.value = width > 500;
@@ -364,7 +364,7 @@ test('hides bottom navigation and clears its offset on detail pages, restoring b
         const path = ref(destination);
         const mobileNavOffset = ref(84);
         const nativeTabs = ref(false);
-        const controls = new Function('computed', 'path', 'usesNativeTabs', 'usesTabletSettingsNavigation', 'usesRightRail', 'usesExpandedPhone', 'usesUnfoldedPhone', 'mobileNavOffset', 'mobileNavContent', `${settings}\n${hidden}\n${offset}\nreturn {hideBottomNavigation, updateMobileNavOffset};`)(computed, path, nativeTabs, ref(false), ref(false), ref(false), ref(false), mobileNavOffset, ref({getBoundingClientRect: () => ({height: 78})}));
+        const controls = new Function('computed', 'path', 'usesNativeTabs', 'usesTabletSettingsNavigation', 'usesRightRail', 'usesExpandedPhone', 'usesUnfoldedPhone', 'mobileNavOffset', 'mobileNavContent', 'usesWideFloatingNavigation = {value: false}', `${settings}\n${hidden}\n${offset}\nreturn {hideBottomNavigation, updateMobileNavOffset};`)(computed, path, nativeTabs, ref(false), ref(false), ref(false), ref(false), mobileNavOffset, ref({getBoundingClientRect: () => ({height: 78})}));
         controls.updateMobileNavOffset();
         const hiddenExpected = ['/weekly', '/settings', '/settings/goals', '/macros/protein', '/macros/carbs', '/macros/fat'].includes(destination);
         const html = await renderToString(createSSRApp({
@@ -802,15 +802,15 @@ test('reveals the active destination label and keeps Add separate and icon-only'
     assert.doesNotMatch(navigation, /\/>\s*Add\s*<\/Button>/);
     assert.match(navigation, /bottom-nav-link[^"\n]*min-w-11[^"\n]*rounded-full/);
     assert.match(source, /page.props.buff.native_navigation && !isNativeAndroid/);
-    assert.match(source, /<aside v-if="!page.props.buff.native_navigation" class="app-sidebar/);
-    assert.match(source, /'sm:hidden': !page.props.buff.native_navigation/);
+    assert.doesNotMatch(source, /app-sidebar|sidebar-navigation/);
+    assert.doesNotMatch(navigation, /sm:hidden/);
     assert.match(source, /mobileNavContent.value\?\.getBoundingClientRect\(\).height/);
     assert.match(navigation, /:aria-expanded="addDrawerOpen"/);
     assert.match(styles, /\.bottom-nav-link\[aria-current='page'\],[\s\S]*?background: var\(--primary\);/);
     assert.match(styles, /\.bottom-nav-label \{[^}]*max-inline-size: 0;[^}]*opacity: 0;/);
     assert.match(styles, /\.bottom-nav-link\[aria-current='page'\] \.bottom-nav-label \{[^}]*max-inline-size: 6rem;[^}]*opacity: 1;/);
     assert.match(styles, /@media \(prefers-reduced-motion: no-preference\) \{\s*html:not\(\[data-reduce-motion\]\) \.bottom-nav-link \{\s*transition: flex-grow 200ms/);
-    assert.match(styles, /html\[data-native-platform='android'\]:has\(\.bottom-nav:not\(\[data-hidden='true'\]\)\)(?:\s*,[^{}]+)?\s*\{[^}]*scroll-padding-bottom:[^}]*var\(--bottom-nav-space\)/);
+    assert.match(styles, /html:has\(\.bottom-nav:not\(\[data-hidden='true'\]\)\)(?:\s*,[^{}]+)?\s*\{[^}]*scroll-padding-bottom:[^}]*var\(--bottom-nav-space\)/);
 });
 
 test('lists Goals under Settings and links directly to the nested editor', () => {
@@ -858,11 +858,12 @@ test('keeps Settings navigation on landscape iPad while hiding compact tabs on d
     const source = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
     const expression = source.match(/const hideBottomNavigation = computed\(\(\) => (.+)\);/)?.[1];
     assert.ok(expression);
-    const hidden = new Function('path', 'isSettingsSubpage', 'usesTabletSettingsNavigation', `return ${expression};`);
+    const hidden = new Function('path', 'isSettingsSubpage', 'usesTabletSettingsNavigation', 'usesWideFloatingNavigation = {value: false}', `return ${expression};`);
 
     for (const [path, expected] of [['/settings', true], ['/settings/units', true], ['/account/forgot-password', true], ['/', false], ['/progress', false], ['/workouts', false], ['/weekly', true]] as const) {
         assert.equal(hidden({value: path}, {value: path.startsWith('/settings/')}, ref(false)), expected, path);
         if (path.startsWith('/settings')) assert.equal(hidden({value: path}, ref(path !== '/settings'), ref(true)), false, path);
+        assert.equal(hidden({value: path}, {value: path.startsWith('/settings/')}, ref(false), ref(true)), path === '/account/forgot-password', `${path} wide dock`);
     }
     const settings = readFileSync(new URL('../resources/js/Pages/Settings.vue', import.meta.url), 'utf8');
     assert.match(settings, /<SettingsPageHeader back-href="\/" back-label="Back to previous screen">Settings<\/SettingsPageHeader>/);

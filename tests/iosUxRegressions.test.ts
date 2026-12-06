@@ -49,7 +49,7 @@ test('uses the visible viewport and contains nested app scrolling', () => {
     const setupFlow = readFileSync(new URL('../resources/js/Components/SetupFlow.vue', import.meta.url), 'utf8');
 
     assert.match(appStyles, /body\s*\{[^}]*min-height: 100dvh;/);
-    assert.match(appStyles, /\.app-sidebar\s*\{[^}]*overscroll-behavior: contain;/);
+    assert.match(appStyles, /\.app-shell\s*\{[^}]*min-height: 100dvh;/);
     assert.match(setupFlow, /<section class="[^"]*overflow-y-auto[^"]*overscroll-contain/);
 });
 

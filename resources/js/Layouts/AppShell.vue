@@ -121,7 +121,7 @@ const path = computed(() => new URL(page.url, window.location.origin).pathname);
 
 const isSettingsSubpage = computed(() => path.value.startsWith('/settings/'));
 const desktopSettings = useMediaQuery('(min-width: 64rem)');
-const hideBottomNavigation = computed(() => ((path.value === '/settings' || isSettingsSubpage.value) && !usesTabletSettingsNavigation.value) || path.value === '/account/forgot-password' || (path.value === '/weekly' && !usesTabletSettingsNavigation.value) || path.value.startsWith('/macros/'));
+const hideBottomNavigation = computed(() => ((path.value === '/settings' || isSettingsSubpage.value) && !usesTabletSettingsNavigation.value && !usesWideFloatingNavigation.value) || path.value === '/account/forgot-password' || (path.value === '/weekly' && !usesTabletSettingsNavigation.value && !usesWideFloatingNavigation.value) || path.value.startsWith('/macros/'));
 const isNativeAndroid = document.documentElement.dataset.nativePlatform === 'android';
 const isNativeIos = document.documentElement.dataset.nativePlatform === 'ios';
 const wideLandscape = useMediaQuery('(min-width: 64rem) and (orientation: landscape)');
@@ -142,7 +142,9 @@ const usesExpandedPhone = computed(() => page.props.buff.native_navigation && is
 const wideSettings = computed(() => desktopSettings.value || usesExpandedPhone.value || usesUnfoldedPhone.value);
 provide('settingsColumns', wideSettings);
 provide('progressColumns', usesExpandedPhone);
-const showsHeaderSettings = computed(() => !usesTabletSettingsNavigation.value && !usesRightRail.value && !usesExpandedPhone.value && !usesUnfoldedPhone.value);
+const floatingNavigationViewport = useMediaQuery('(min-width: 40rem)');
+const usesWideFloatingNavigation = computed(() => (!page.props.buff.native_navigation || isNativeAndroid) && floatingNavigationViewport.value);
+const showsHeaderSettings = computed(() => !usesWideFloatingNavigation.value && !usesTabletSettingsNavigation.value && !usesRightRail.value && !usesExpandedPhone.value && !usesUnfoldedPhone.value);
 const headerCalorieProgress = computed(() => {
     const summary = page.props.summary;
     if (summary?.totals && summary.goal) {
@@ -708,51 +710,9 @@ onUnmounted(() => {
 <template>
     <div
         class="app-shell flex bg-brand-acid"
-        :class="{'settings-subpage': isSettingsSubpage, 'settings-split': path === '/settings' || isSettingsSubpage, 'settings-columns': wideSettings && (path === '/settings' || isSettingsSubpage), 'without-bottom-nav': hideBottomNavigation, 'native-navigation': page.props.buff.native_navigation, 'native-phone-layout': nativePhone, 'native-tablet-layout': nativeTablet, 'native-tabs': usesNativeTabs, 'sidebar-navigation': !page.props.buff.native_navigation, 'tablet-landscape-layout': usesTabletLandscape, 'tablet-settings-navigation': usesTabletSettingsNavigation, 'right-rail-navigation': usesRightRail, 'expanded-phone-layout': usesExpandedPhone, 'unfolded-phone-layout': usesUnfoldedPhone, 'custom-native-navigation': isNativeAndroid}"
+        :class="{'settings-subpage': isSettingsSubpage, 'settings-split': path === '/settings' || isSettingsSubpage, 'settings-columns': wideSettings && (path === '/settings' || isSettingsSubpage), 'without-bottom-nav': hideBottomNavigation, 'native-navigation': page.props.buff.native_navigation, 'native-phone-layout': nativePhone, 'native-tablet-layout': nativeTablet, 'native-tabs': usesNativeTabs, 'floating-navigation': !page.props.buff.native_navigation || isNativeAndroid, 'tablet-landscape-layout': usesTabletLandscape, 'tablet-settings-navigation': usesTabletSettingsNavigation, 'right-rail-navigation': usesRightRail, 'expanded-phone-layout': usesExpandedPhone, 'unfolded-phone-layout': usesUnfoldedPhone, 'custom-native-navigation': isNativeAndroid}"
         :style="{'--ad-banner-height': `${adBannerHeight}px`, '--app-header-height': `${appHeaderHeight}px`}"
     >
-        <aside v-if="!page.props.buff.native_navigation" class="app-sidebar fixed inset-y-0 left-0 z-20 hidden w-26 flex-col items-center bg-brand-acid px-3 text-brand-night sm:flex">
-            <Link href="/" class="mb-9 flex min-h-14 items-center" :aria-label="subscriptionActive ? 'Buff Plus home' : 'Buff home'">
-                <BuffLogo :subscription-active="subscriptionActive" on-accent class="flex-col [&>span:first-child]:w-[4.625rem] [&>[aria-hidden]]:bg-brand-night [&>[aria-hidden]]:text-brand-acid" />
-            </Link>
-
-            <nav class="grid w-full gap-3" aria-label="Primary">
-                <Button
-                    v-for="item in navItems"
-                    :key="item.href"
-                    :as="Link"
-                    :href="item.href"
-                    variant="ghost"
-                    :aria-current="isActive(item.match) ? 'page' : undefined"
-                    class="app-rail-link h-[4.625rem] flex-col gap-1.5 rounded-2xl px-1 py-2 text-xs"
-                >
-                    <component :is="item.icon" :size="24" :weight="isActive(item.match) ? 'fill' : 'regular'" />
-                    <span>{{ item.label }}</span>
-                </Button>
-            </nav>
-
-            <Button
-                variant="ghost"
-                class="mt-7 size-14 rounded-full border border-brand-night/30 p-0 text-brand-night hover:bg-brand-night/10 hover:text-brand-night dark:hover:bg-brand-night/10"
-                aria-label="Add"
-                @click="openAddDrawer()"
-            >
-                <Plus weight="regular" :size="28" />
-            </Button>
-
-            <div class="mt-auto flex w-full flex-col items-center gap-2 pt-8">
-                <OfflineStatus />
-                <Link
-                    href="/settings"
-                    :aria-current="path === '/settings' || isSettingsSubpage ? 'page' : undefined"
-                    class="app-rail-link flex min-h-[4.625rem] w-full flex-col items-center justify-center gap-1.5 rounded-2xl text-xs"
-                >
-                    <Settings :size="24" :weight="path === '/settings' || isSettingsSubpage ? 'fill' : 'regular'" aria-hidden="true" />
-                    <span>Settings</span>
-                </Link>
-            </div>
-        </aside>
-
         <PullToRefresh
             class="app-main flex min-w-0 flex-1 flex-col"
             :disabled="page.props.buff.needs_sign_in || addDrawerOpen || workoutDrawerOpen"
@@ -760,7 +720,7 @@ onUnmounted(() => {
             :refresh="syncOnResume"
         >
             <template #header>
-                <div ref="appHeaderFrame" class="app-header-frame sticky top-0 z-0 bg-brand-acid" :class="{'sm:hidden': !page.props.buff.native_navigation}">
+                <div ref="appHeaderFrame" class="app-header-frame sticky top-0 z-0 bg-brand-acid">
                     <header class="app-header mx-auto flex w-full max-w-md items-center gap-3 pr-4 pl-[max(1rem,var(--window-header-inset-left,0px))] pt-[calc(var(--app-inset-top)+0.75rem)] pb-3 text-brand-night sm:max-w-3xl sm:pr-6 sm:pl-[max(1.5rem,var(--window-header-inset-left,0px))] lg:max-w-5xl lg:pr-8 lg:pl-[max(2rem,var(--window-header-inset-left,0px))]">
                         <Link href="/" class="inline-flex min-h-11 items-center rounded-lg" :aria-label="subscriptionActive ? 'Buff Plus home' : 'Buff home'">
                             <BuffLogo :subscription-active="subscriptionActive" on-accent class="app-header-logo sm:[&>span:first-child]:w-24" />
@@ -805,7 +765,7 @@ onUnmounted(() => {
                         <aside v-if="wideSettings && (path === '/settings' || isSettingsSubpage)" class="settings-sidebar hidden" aria-label="Settings">
                             <SettingsMenu embedded />
                         </aside>
-                        <PageTransition :path="path" :scroll-region="usesExpandedPhone || (usesTabletLandscape || usesUnfoldedPhone) && wideSettings && (path === '/settings' || isSettingsSubpage) || undefined">
+                        <PageTransition :path="path" :scroll-region="usesExpandedPhone || (usesTabletLandscape || usesUnfoldedPhone || usesWideFloatingNavigation) && wideSettings && (path === '/settings' || isSettingsSubpage) || undefined">
                             <section v-if="page.props.settingsLoadingTitle" class="settings-editor flex flex-1 flex-col gap-6" aria-busy="true" aria-label="Loading settings">
                                 <SettingsPageHeader>{{ page.props.settingsLoadingTitle }}</SettingsPageHeader>
                                 <div class="grid w-full max-w-xl gap-6 motion-safe:animate-pulse" aria-hidden="true">
@@ -926,12 +886,11 @@ onUnmounted(() => {
         <div
             v-if="!usesNativeTabs && !usesRightRail"
             class="bottom-nav fixed inset-x-0 bottom-0 z-20"
-            :class="{'sm:hidden': !isNativeAndroid}"
             :data-hidden="hideBottomNavigation"
             :inert="hideBottomNavigation"
             :aria-hidden="hideBottomNavigation ? true : undefined"
         >
-            <div ref="mobileNavContent" class="mx-auto flex max-w-xs items-center gap-2 py-2">
+            <div ref="mobileNavContent" class="mx-auto flex max-w-xs items-center gap-2 py-2 sm:max-w-lg sm:gap-3 sm:py-4">
                 <nav class="bottom-nav-dock pointer-events-auto flex min-w-0 flex-1 items-center rounded-full bg-card p-1.5 text-foreground shadow-card supports-backdrop-filter:bg-card/80 supports-backdrop-filter:backdrop-blur-xl supports-backdrop-filter:backdrop-saturate-150" aria-label="Primary">
                     <Link
                         v-for="item in navItems"
@@ -943,6 +902,15 @@ onUnmounted(() => {
                     >
                         <component :is="item.icon" :size="21" class="shrink-0" aria-hidden="true" />
                         <span class="bottom-nav-label truncate text-sm font-semibold" aria-hidden="true">{{ item.label }}</span>
+                    </Link>
+                    <Link
+                        href="/settings"
+                        aria-label="Settings"
+                        :aria-current="isActive('/settings') ? 'page' : undefined"
+                        class="bottom-nav-link hidden h-12 min-w-11 flex-1 items-center justify-center rounded-full hover:bg-muted sm:flex"
+                    >
+                        <Settings :size="21" class="shrink-0" aria-hidden="true" />
+                        <span class="bottom-nav-label truncate text-sm font-semibold" aria-hidden="true">Settings</span>
                     </Link>
                 </nav>
                 <Button
