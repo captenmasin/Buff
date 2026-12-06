@@ -9,9 +9,11 @@ const props = withDefaults(defineProps<{
     date: string;
     meal?: MealType | null;
     subscriptionActive?: boolean;
+    autoFocus?: boolean;
 }>(), {
     meal: null,
     subscriptionActive: false,
+    autoFocus: false,
 });
 
 export type AddChoiceMode = 'food' | 'custom' | 'photo';
@@ -25,8 +27,8 @@ interface AddChoice {
 
 const foodChoices: AddChoice[] = [
     {mode: 'food', extra: {scan: '1'}, label: 'Scan barcode', icon: ScanBarcode},
-    {mode: 'photo', label: 'Meal photo', icon: Camera},
     {mode: 'custom', label: 'Custom food', icon: Pencil},
+    {mode: 'photo', label: 'Meal photo', icon: Camera},
     {mode: 'photo', extra: {kind: 'nutrition_label'}, label: 'Nutrition label', icon: NutritionLabel},
 ];
 
@@ -40,6 +42,7 @@ const emit = defineEmits<{
     <FoodSearchPanel
         :date="date"
         :meal="meal"
+        :auto-focus="autoFocus"
         chooser
         load-recent
         @select="emit('selectFood', $event)"

@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import CloseButton from '../Components/CloseButton.vue';
-import axios from 'axios';
 import {PhDownloadSimple as Download} from '@phosphor-icons/vue';
 import {Head, Link, router, useForm, usePage} from '@inertiajs/vue3';
-import {computed, onMounted, ref, watch} from 'vue';
+import {computed, inject, onMounted, ref, watch, type Ref} from 'vue';
 import {useMediaQuery} from '@vueuse/core';
 import {PhBell as Bell, PhRobot as Bot, PhCrown as Crown, PhBarbell as Dumbbell, PhHeartbeat as HeartPulse, PhKey as KeyRound, PhSignIn as LogIn, PhSignOut as LogOut, PhPalette as Palette, PhRuler as Ruler, PhShieldCheck as ShieldCheck, PhSlidersHorizontal as SlidersHorizontal, PhTarget as Target, PhTrash as Trash2, PhUser as UserRound} from '@phosphor-icons/vue';
 import {adPrivacyOptionsRequired, showAdPrivacyOptions, type AdAudience} from '../ads';
@@ -70,28 +69,13 @@ const deleteAccountOpen = ref(false);
 const appearance = ref<Appearance>(storedAppearance());
 const adPrivacyChoicesRequired = ref(false);
 const adPrivacyChoicesOpening = ref(false);
-const offlineFoodsOpening = ref(false);
-const offlineFoodsError = ref('');
-const wideScreen = useMediaQuery('(min-width: 64rem)');
+const wideScreen = inject<Readonly<Ref<boolean>>>('settingsColumns') ?? useMediaQuery('(min-width: 64rem)');
 
 watch(wideScreen, (wide) => {
     if (wide && !props.embedded) {
         router.visit('/settings/goals', {replace: true});
     }
 });
-
-async function openOfflineFoods() {
-    if (offlineFoodsOpening.value) return;
-    offlineFoodsOpening.value = true;
-    offlineFoodsError.value = '';
-    try {
-        await axios.post('/native/offline-foods/open');
-    } catch {
-        offlineFoodsError.value = 'Could not open offline barcodes. Try again.';
-    } finally {
-        offlineFoodsOpening.value = false;
-    }
-}
 
 const appearanceLabels: Record<Appearance, string> = {
     system: 'System',
@@ -184,7 +168,7 @@ watch(() => deleteAccountForm.errors.password, (error) => {
 });
 
 onMounted(() => {
-    if (!props.embedded && window.matchMedia('(min-width: 64rem)').matches) {
+    if (!props.embedded && wideScreen.value) {
         router.visit('/settings/goals', {replace: true});
     }
     if (deleteAccountForm.errors.password) {
@@ -198,13 +182,10 @@ onMounted(() => {
 <template>
     <Head v-if="!embedded" title="Settings"/>
 
-    <section class="mx-auto w-full max-w-xl" :class="embedded ? 'settings-menu' : 'space-y-6 lg:hidden'">
-        <h2 v-if="embedded" class="page-title page-title-compact flex min-h-11 items-center">Settings</h2>
-        <template v-else>
-            <SettingsPageHeader back-href="/" back-label="Back to previous screen">Settings</SettingsPageHeader>
-        </template>
+    <section v-show="embedded || !wideScreen" class="mx-auto w-full max-w-xl" :class="embedded ? 'settings-menu' : 'space-y-6'">
+        <SettingsPageHeader back-href="/" back-label="Back to previous screen">Settings</SettingsPageHeader>
 
-        <div class="settings-menu-items space-y-6">
+        <div class="settings-menu-items space-y-6" :scroll-region="embedded || undefined">
         <SettingsGroup title="Account">
             <template v-if="page.props.buff.account">
                 <SettingsRow href="/settings/account" :icon="UserRound" :supporting="page.props.buff.account.email">
@@ -228,8 +209,7 @@ onMounted(() => {
             <SettingsRow href="/settings/appearance" :icon="Palette" :detail="appearanceLabels[appearance]">Appearance</SettingsRow>
             <SettingsRow href="/settings/units" :icon="Ruler" :detail="unitsDetail">Units</SettingsRow>
             <SettingsRow href="/settings/reminders" :icon="Bell" :detail="reminderDetail">Reminders</SettingsRow>
-            <SettingsRow v-if="page.props.buff.native_navigation" :icon="Download" :disclose="true" :disabled="offlineFoodsOpening" :supporting="offlineFoodsError" @click="openOfflineFoods">Offline barcodes</SettingsRow>
-            <SettingsRow v-else href="/settings/offline-barcodes" :icon="Download">Offline barcodes</SettingsRow>
+            <SettingsRow href="/settings/offline-barcodes" :icon="Download">Offline barcodes</SettingsRow>
         </SettingsGroup>
 
         <SettingsGroup v-if="healthName || page.props.buff.account" title="Apps & devices">

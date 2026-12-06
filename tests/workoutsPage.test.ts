@@ -290,8 +290,8 @@ test('summarizes recorded duration without treating missing durations as zero', 
 
 test('shows recorded duration in the summary and retains the workout count in the list heading', async () => {
     const html = await renderWorkouts([{id: 'run', title: 'Run', calories_burned: 200, duration_seconds: 2700}]);
-    assert.match(html, /Recorded duration<\/dt>[^]*?45[^]*?min/);
+    assert.match(html, /Duration<\/dt>[^]*?45[^]*?min/);
     assert.match(html, /Today’s workouts<span[^>]*>1<\/span>/);
     const missing = await renderWorkouts([{id: 'manual', title: 'Manual workout', calories_burned: 100, duration_seconds: null}]);
-    assert.match(missing, /Recorded duration<\/dt>[^]*?—/);
+    assert.match(missing, /Duration<\/dt>[^]*?—/);
 });

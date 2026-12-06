@@ -32,7 +32,7 @@ test('prioritizes food search and offers only food entry destinations', async ()
     assert.match(html, /<input type="search" aria-label="Search food and drinks">/);
     assert.deepEqual(
         [...source.matchAll(/label: '([^']*)'/g)].map(([, label]) => label),
-        ['Scan barcode', 'Meal photo', 'Custom food', 'Nutrition label'],
+        ['Scan barcode', 'Custom food', 'Meal photo', 'Nutrition label'],
     );
     assert.match(source, /extra: \{scan: '1'\}/);
     assert.match(source, /extra: \{kind: 'nutrition_label'\}/);
@@ -51,22 +51,18 @@ test('marks photo analysis as locked when the cached server expiry is inactive',
     assert.doesNotMatch(paid, /Buff\+/);
 });
 
-test('opens meal photos and nutrition labels in their respective flows from the standalone chooser', () => {
-    const page = readFileSync(new URL('../resources/js/Pages/Add.vue', import.meta.url), 'utf8');
-    const declarations = ['startPhoto', 'openAddMode'].map(name => {
-        const declaration = page.match(new RegExp(`function ${name}\\([^]*?\\n\\}`))?.[0];
-        assert.ok(declaration);
-        return declaration;
-    }).join('\n');
-    const events: string[][] = [];
-    const open = new Function('selectedMealType', 'openPhotoMeal', 'openNutritionLabel', `${stripTypeScriptTypes(declarations)}; return openAddMode;`)(
-        ref('lunch'), (meal: string) => events.push(['meal', meal]), (meal: string) => events.push(['nutrition_label', meal]),
+test('opens meal photos and nutrition labels in their respective flows from the shared chooser', () => {
+    const shell = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
+    const declaration = shell.match(/function openAddMode\([^]*?\n\}/)![0];
+    const events: unknown[][] = [];
+    const open = new Function('openPhotoMeal', `${stripTypeScriptTypes(declaration)}; return openAddMode;`)(
+        (meal: string | undefined, kind: string) => events.push([meal, kind]),
     );
 
-    open('photo');
-    open('photo', {kind: 'nutrition_label'});
+    open('photo', {meal: 'lunch'});
+    open('photo', {meal: 'lunch', kind: 'nutrition_label'});
 
-    assert.deepEqual(events, [['meal', 'lunch'], ['nutrition_label', 'lunch']]);
+    assert.deepEqual(events, [['lunch', 'meal'], ['lunch', 'nutrition_label']]);
 });
 
 for (const subscriptionActive of [false, true]) {
@@ -99,18 +95,18 @@ test('shows three recent foods until a search query is entered', () => {
     assert.deepEqual(displayed.value, [{id: 'search-result'}]);
 });
 
-test('opens a selected food for the current day and meal without leaving the page', () => {
+test('opens a selected food for the current day and meal without leaving the page', async () => {
     const shell = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
-    const declaration = shell.match(/function selectAddFood\([^]*?\n\}/)![0];
+    const declaration = shell.match(/async function selectAddFood\([^]*?\n\}/)![0];
     const events: unknown[] = [];
     const food = {type: 'previous_meal', id: 'food'};
-    const select = new Function('closeAddDrawer', 'barcodeScanner', 'selectedAddMeal', `${stripTypeScriptTypes(declaration)}; return selectAddFood;`)(
-        () => assert.fail('Review must remain inside the open Add drawer'),
+    const select = new Function('loadFoodEntry', 'barcodeScanner', 'selectedAddMeal', `${stripTypeScriptTypes(declaration)}; return selectAddFood;`)(
+        async () => {},
         {value: {openFoodResult: (result: unknown, meal: string) => events.push([result, meal])}},
         ref('lunch'),
     );
 
-    select(food);
+    await select(food);
 
     assert.deepEqual(events, [[food, 'lunch']]);
 });
@@ -150,5 +146,5 @@ test('starts food review with fresh state and the chosen meal, falling back to t
     assert.equal(selectedMealType.value, 'lunch');
     open(food, null);
     assert.equal(selectedMealType.value, 'snacks');
-    assert.match(entry, /v-if="foodAddSheetOpen && !webScannerOpen"[^>]*aria-label="Back to Add options"[^>]*@click="back"/);
+    assert.match(entry, /<BackButton :aria-label="[^"\n]*Back to Add options[^"\n]*"[^>]*@click="back"/);
 });

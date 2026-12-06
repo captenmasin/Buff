@@ -76,7 +76,7 @@ for (const chooser of [false, true]) {
         const get = async (url: string, options: any) => {
             requests.push({url, options});
             if (fail) throw new Error('Offline');
-            return {data: {props: {previousFoodEntries: [{id: 'food'}], recentMeals: [{id: 'meal'}]}}};
+            return {data: {previousFoodEntries: [{id: 'food'}], recentMeals: [{id: 'meal'}]}};
         };
         const load = new Function('props', 'page', 'axios', 'recentLoading', 'recentError', 'meals', 'recentFoods', 'recentRequest', `${stripTypeScriptTypes(declaration)}; return loadPreviousMeals;`)(
             {date: '2026-12-01', chooser}, {version: 'current-assets'}, {get}, recentLoading, recentError, meals, recentFoods, recentRequest,
@@ -90,8 +90,8 @@ for (const chooser of [false, true]) {
         assert.equal(recentError.value, '');
         assert.deepEqual(meals.value, [{id: 'meal'}]);
         assert.deepEqual(recentFoods.value, [{id: 'food'}]);
-        assert.equal(requests[1].url, '/add');
-        assert.deepEqual(requests[1].options.params, {mode: 'food', date: '2026-12-01'});
+        assert.equal(requests[1].url, '/meals/recent');
+        assert.deepEqual(requests[1].options.params, {date: '2026-12-01'});
         assert.deepEqual(requests[1].options.headers, {Accept: 'application/json'});
         recentRequest.abort();
         await load();
@@ -111,7 +111,7 @@ test('keeps the retry action visible and busy until recent foods finish loading'
     const pending = load();
     assert.equal(recentLoading.value, true);
     assert.equal(recentError.value, 'Couldn’t load recent foods');
-    response.resolve({data: {props: {previousFoodEntries: [{id: 'food'}]}}});
+    response.resolve({data: {previousFoodEntries: [{id: 'food'}]}});
     await pending;
 
     assert.equal(recentLoading.value, false);

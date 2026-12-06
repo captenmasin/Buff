@@ -98,7 +98,7 @@ function addWorkout() {
 </script>
 
 <template>
-    <form ref="formElement" class="flex min-h-0 flex-1 flex-col" :class="drawer ? '-mx-5 overflow-hidden' : 'gap-3'" @invalid.capture="focusFirstError" :aria-label="workout ? 'Edit workout' : 'Add workout'" @submit.prevent="addWorkout" v-form-feedback.summary="workoutForm">
+    <form ref="formElement" class="workout-editor flex min-h-0 flex-1 flex-col" :class="drawer ? '-mx-5 overflow-hidden' : 'gap-3'" @invalid.capture="focusFirstError" :aria-label="workout ? 'Edit workout' : 'Add workout'" @submit.prevent="addWorkout" v-form-feedback.summary="workoutForm">
         <div class="flex flex-col gap-3" :class="drawer ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-4' : ''">
             <p v-if="importedProvider" class="text-sm leading-relaxed text-muted-foreground">Saving makes this a manual workout in Buff. Future {{ importedProvider }} imports won’t replace your edits.</p>
             <div class="min-w-0">
@@ -140,7 +140,7 @@ function addWorkout() {
             </div>
 
             <div class="grid grid-cols-2 items-start gap-3 max-[360px]:grid-cols-1">
-                <div class="min-w-0">
+                <div class="workout-number-field min-w-0">
                     <label :for="durationId" class="field-label">Duration (min, optional)</label>
                     <NumberField
                         v-model="durationMinutes"
@@ -162,7 +162,7 @@ function addWorkout() {
                     </NumberField>
                     <span v-if="workoutForm.errors.duration_seconds" :id="`${durationId}-error`" class="sr-only text-destructive">{{ workoutForm.errors.duration_seconds }}</span>
                 </div>
-                <div class="min-w-0">
+                <div class="workout-number-field min-w-0">
                     <label :for="caloriesId" class="field-label">Calories burned (kcal)</label>
                     <NumberField
                         v-model="workoutForm.calories_burned"
@@ -246,7 +246,7 @@ function addWorkout() {
                 <span v-if="workoutForm.errors.effort" :id="`${effortId}-error`" class="sr-only text-destructive">{{ workoutForm.errors.effort }}</span>
             </fieldset>
 
-            <div class="t-acc border-t border-border" :data-open="notesOpen">
+            <div class="t-acc border-t border-border" :class="{'-mx-5 px-5': drawer}" :data-open="notesOpen">
                 <button type="button" class="flex min-h-14 w-full items-center justify-between gap-3 text-left text-sm font-semibold" :aria-expanded="notesOpen" :aria-controls="notesPanelId" @click="notesExpanded = !notesExpanded">
                     <span>Notes</span>
                     <span class="flex min-w-0 items-center gap-2">
@@ -264,7 +264,7 @@ function addWorkout() {
             </div>
 
         </div>
-        <div class="shrink-0 pt-3" :class="drawer ? 'border-t border-border bg-popover px-5 pb-(--drawer-bottom-padding)' : 'mt-auto'">
+        <div class="workout-footer shrink-0 pt-3" :class="drawer ? 'border-t border-border bg-popover px-5 pb-(--drawer-bottom-padding)' : 'mt-auto'">
             <Button type="submit" class="w-full" :loading="workoutForm.processing" :loading-label="workout ? 'Saving workout…' : 'Adding workout…'">
                 {{ workout ? 'Save workout' : 'Add workout' }}
             </Button>

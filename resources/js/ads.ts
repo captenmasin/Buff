@@ -31,7 +31,8 @@ function serializeNativeOperation<T>(operation: () => Promise<T>): Promise<T> {
 
 export function isAdRoute(url: string): boolean {
     try {
-        return adRoutes.has(new URL(url, 'https://buff.local').pathname);
+        const route = new URL(url, 'https://buff.local');
+        return !route.searchParams.has('add') && adRoutes.has(route.pathname);
     } catch {
         return false;
     }

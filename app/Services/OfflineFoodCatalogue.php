@@ -103,6 +103,55 @@ class OfflineFoodCatalogue
         return null;
     }
 
+    /** @return list<array<string, mixed>> */
+    public function search(string $query, int $limit = 20): array
+    {
+        $terms = $this->searchTerms($query);
+        if (mb_strlen(trim($query)) < 2 || $terms === []) {
+            return [];
+        }
+
+        $limit = min(max($limit, 1), 50);
+        $matches = [];
+        $selects = array_fill(0, count($terms), 'SELECT barcode FROM product_search WHERE term >= ? AND term < ?');
+        $bindings = [];
+        foreach ($terms as $term) {
+            $bindings[] = $term;
+            $bindings[] = $term."\u{10FFFF}";
+        }
+
+        foreach ($this->cataloguePaths() as $path) {
+            $database = $this->readDatabase($path);
+            if ($database === null) {
+                continue;
+            }
+            if (! $this->hasSearchIndex($database)) {
+                $database = null;
+                Cache::lock('offline-foods:install', 1200)->block(1, function () use ($path): void {
+                    if (is_file($path)) {
+                        $this->createSearchIndex(new PDO('sqlite:'.$path));
+                    }
+                });
+                $database = $this->readDatabase($path);
+                if ($database === null) {
+                    continue;
+                }
+            }
+
+            $statement = $database->prepare('SELECT data FROM products WHERE barcode IN ('.implode(' INTERSECT ', $selects).') ORDER BY barcode LIMIT ?');
+            $statement->execute([...$bindings, $limit]);
+            while (($json = $statement->fetchColumn()) !== false) {
+                $product = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+                $matches[$product['barcode']] ??= $product;
+                if (count($matches) >= $limit) {
+                    return array_values($matches);
+                }
+            }
+        }
+
+        return array_values($matches);
+    }
+
     /** @return array<string, mixed> */
     public function check(string $country): array
     {
@@ -195,6 +244,7 @@ class OfflineFoodCatalogue
                     $database->exec('CREATE TABLE products (barcode TEXT PRIMARY KEY, data TEXT NOT NULL) WITHOUT ROWID');
                     $database->exec('CREATE TABLE metadata (data TEXT NOT NULL)');
                 }
+                $this->createSearchIndex($database);
                 $database->beginTransaction();
                 $upsert = $database->prepare('INSERT INTO products VALUES (?, ?) ON CONFLICT(barcode) DO UPDATE SET data=excluded.data');
                 $delete = $database->prepare('DELETE FROM products WHERE barcode=?');
@@ -210,6 +260,7 @@ class OfflineFoodCatalogue
                         $product = $record['product'];
                         $this->validateProduct($product);
                         $upsert->execute([$product['barcode'], json_encode($product, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+                        $this->indexProduct($database, $product);
                     } elseif ($kind === 'delta' && ($record['op'] ?? null) === 'delete' && is_string($record['barcode'] ?? null)
                         && preg_match('/\A[0-9]{1,32}\z/', $record['barcode'])) {
                         $delete->execute([$record['barcode']]);
@@ -325,6 +376,53 @@ class OfflineFoodCatalogue
         }
 
         return $database;
+    }
+
+    private function hasSearchIndex(PDO $database): bool
+    {
+        return $database->query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='product_search'")->fetchColumn() !== false;
+    }
+
+    private function createSearchIndex(PDO $database): void
+    {
+        if ($this->hasSearchIndex($database)) {
+            return;
+        }
+
+        $database->beginTransaction();
+        try {
+            $database->exec('CREATE TABLE product_search (term TEXT NOT NULL, barcode TEXT NOT NULL, PRIMARY KEY (term, barcode)) WITHOUT ROWID');
+            $database->exec('CREATE INDEX product_search_barcode ON product_search (barcode)');
+            $database->exec('CREATE TRIGGER products_search_delete AFTER DELETE ON products BEGIN DELETE FROM product_search WHERE barcode=old.barcode; END');
+            $products = $database->query('SELECT data FROM products');
+            while (($json = $products->fetchColumn()) !== false) {
+                $this->indexProduct($database, json_decode($json, true, flags: JSON_THROW_ON_ERROR));
+            }
+            $database->commit();
+        } catch (Throwable $exception) {
+            $database->rollBack();
+            throw $exception;
+        }
+    }
+
+    /** @param array<string, mixed> $product */
+    private function indexProduct(PDO $database, array $product): void
+    {
+        $delete = $database->prepare('DELETE FROM product_search WHERE barcode=?');
+        $delete->execute([$product['barcode']]);
+        $insert = $database->prepare('INSERT INTO product_search (term, barcode) VALUES (?, ?)');
+        foreach ($this->searchTerms($product['name'].' '.($product['brand'] ?? '').' '.$product['barcode']) as $term) {
+            $insert->execute([$term, $product['barcode']]);
+        }
+    }
+
+    /** @return list<string> */
+    private function searchTerms(string $text): array
+    {
+        $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $text = mb_strtolower(preg_replace_callback('/\p{Latin}[\p{Latin}\p{M}]*/u', fn (array $match): string => Str::ascii($match[0]), $text) ?? $text);
+
+        return array_values(array_unique(preg_split('/[^\pL\pN]+/u', $text, flags: PREG_SPLIT_NO_EMPTY) ?: []));
     }
 
     private function validateCountry(string $country): void

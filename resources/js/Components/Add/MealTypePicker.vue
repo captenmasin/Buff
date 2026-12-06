@@ -32,7 +32,7 @@ const emit = defineEmits<{
                 role="radio"
                 variant="surface"
                 class="min-h-11"
-                :class="[compact ? 'px-1 text-xs' : 'px-3 text-sm', modelValue === mealType ? 'bg-brand-violet/10 text-link' : '']"
+                :class="[compact ? 'px-1 text-xs' : 'px-3 text-sm', modelValue === mealType ? 'bg-brand-violet/10 text-link hover:bg-brand-violet/15 dark:border-food dark:bg-food/20 dark:font-semibold dark:text-food dark:hover:bg-food/25' : '']"
                 :aria-checked="modelValue === mealType"
                 @click="emit('update:modelValue', mealType)"
             >

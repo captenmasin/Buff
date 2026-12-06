@@ -4,8 +4,51 @@ import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
 import { router, useForm } from '@inertiajs/vue3';
 import { compileTemplate, parse } from 'vue/compiler-sfc';
-import { computed, createSSRApp, ref } from 'vue';
+import { computed, createSSRApp, nextTick, reactive, ref, watch } from 'vue';
 import { renderToString } from 'vue/server-renderer';
+
+test('opens linked food cards with the selected meal and consumes the action once', async () => {
+    const source = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
+    const declaration = source.match(/async function openAddFromUrl\([^]*?\n\}/)![0];
+    for (const [mode, extra, expected] of [
+        ['choose', '', null],
+        ['1', '', null],
+        ['food', '', null],
+        ['food', '&scan=1', ['food', {meal: 'lunch', scan: '1'}]],
+        ['custom', '', ['custom', {meal: 'lunch'}]],
+        ['recipe', '', ['custom', {meal: 'lunch'}]],
+        ['photo', '&kind=nutrition_label', ['photo', {meal: 'lunch', kind: 'nutrition_label'}]],
+    ] as const) {
+        const cards: unknown[] = [];
+        const details: unknown[] = [];
+        const cleaned: string[] = [];
+        const open = new Function('window', 'router', 'addSearchAutoFocus', 'openAddDrawer', 'openAddMode', 'nextTick', `${stripTypeScriptTypes(declaration)}; return openAddFromUrl;`)(
+            {location: {origin: 'https://buff.test'}},
+            {replace: async ({url}) => cleaned.push(url)}, ref(false),
+            meal => cards.push(meal), (...args) => details.push(args), async () => {},
+        );
+
+        await open(`/?add=${mode}&meal=lunch&date=2026-12-04&native_shell=1${extra}`);
+        await open(cleaned[0]);
+
+        assert.deepEqual(cards, ['lunch']);
+        assert.deepEqual(details, expected ? [expected] : []);
+        assert.deepEqual(cleaned, ['/?date=2026-12-04&native_shell=1']);
+    }
+});
+
+test('ignores unsupported card links and rejects invalid meal choices', async () => {
+    const source = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
+    const declaration = source.match(/async function openAddFromUrl\([^]*?\n\}/)![0];
+    const opened: unknown[] = [];
+    const open = new Function('window', 'router', 'addSearchAutoFocus', 'openAddDrawer', `${stripTypeScriptTypes(declaration)}; return openAddFromUrl;`)(
+        {location: {origin: 'https://buff.test'}}, {replace: async () => {}}, ref(false), meal => opened.push(meal),
+    );
+
+    for (const url of ['/', '/settings?add=food', '/?add=unknown', '/?add=food&meal=invalid']) await open(url);
+
+    assert.deepEqual(opened, [null]);
+});
 
 test('waits for the scanner to mount before handling its first scan tap', async () => {
     const source = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
@@ -35,6 +78,7 @@ test('skips the sync reload while a navigation is pending or has changed the pag
             const applyReducedMotion = () => {}, reconcileAds = () => {};
             const navigator = {onLine: true};
             const document = {documentElement: {dataset: {}, hasAttribute: () => false}};
+            let activeSync;
             ${sync}; return syncOnResume;
         `)(page, progress, outcome === 'navigating', async () => { if (outcome === 'changed') page.url = '/progress'; }, {reload: ({onFinish}) => { reloads++; onFinish(); }});
         await run();
@@ -110,9 +154,207 @@ test('keeps the meal selected from the Add card through food logging and resets 
     assert.equal(controls.selectedAddMeal.value, 'dinner');
 });
 
+test('keeps native iOS tabs in tablet landscape and switches to the right safe-area rail when needed', () => {
+    const source = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
+    const navigation = source.slice(source.indexOf('const isNativeAndroid ='), source.indexOf('const subscriptionActive ='));
+    const offset = source.match(/function updateMobileNavOffset\(\)[^]*?\n\}/)?.[0];
+    for (const platform of ['ios', 'android', '']) {
+        for (const native of [true, false]) {
+            const landscape = ref(false);
+            const portrait = ref(true);
+            const rightSafeArea = ref('0px');
+            const mobileNavOffset = ref(84);
+            const expandedPhone = ref(false);
+            const unfoldedPhone = ref(false);
+            const state = new Function('computed', 'useMediaQuery', 'useCssVar', 'document', 'page', 'hideBottomNavigation', 'mobileNavOffset', 'mobileNavContent', 'usesExpandedPhone', 'usesUnfoldedPhone', `${navigation}\n${offset}\nreturn {usesRightRail, usesTabletLandscape, usesNativeTabs, updateMobileNavOffset};`)(computed, query => query === '(orientation: portrait)' ? portrait : landscape, () => rightSafeArea, {documentElement: {dataset: {nativePlatform: platform}}}, {props: {buff: {native_navigation: native}}}, ref(false), mobileNavOffset, ref(null), expandedPhone, unfoldedPhone);
+            assert.equal(state.usesTabletLandscape.value, false);
+            assert.equal(state.usesNativeTabs.value, native && platform !== 'android');
+
+            rightSafeArea.value = '80px';
+            assert.equal(state.usesRightRail.value, native && platform === 'ios');
+            assert.equal(state.usesTabletLandscape.value, false);
+            assert.equal(state.usesNativeTabs.value, native && platform !== 'android' && platform !== 'ios');
+            if (native && platform === 'ios') {
+                state.updateMobileNavOffset();
+                assert.equal(mobileNavOffset.value, 0);
+            }
+
+            portrait.value = false;
+            assert.equal(state.usesRightRail.value, false);
+            assert.equal(state.usesTabletLandscape.value, false);
+            assert.equal(state.usesNativeTabs.value, native && platform !== 'android');
+            landscape.value = true;
+            assert.equal(state.usesTabletLandscape.value, native && platform === 'ios');
+            assert.equal(state.usesNativeTabs.value, native && platform !== 'android');
+            if (native && platform === 'ios') {
+                state.updateMobileNavOffset();
+                assert.equal(mobileNavOffset.value, 84);
+                expandedPhone.value = true;
+                assert.equal(state.usesTabletLandscape.value, false);
+                assert.equal(state.usesNativeTabs.value, true);
+                state.updateMobileNavOffset();
+                assert.equal(mobileNavOffset.value, 0);
+                unfoldedPhone.value = true;
+                assert.equal(state.usesTabletLandscape.value, false);
+                assert.equal(state.usesNativeTabs.value, true);
+                state.updateMobileNavOffset();
+                assert.equal(mobileNavOffset.value, 0);
+                portrait.value = true;
+                assert.equal(state.usesRightRail.value, false);
+                landscape.value = false;
+                assert.equal(state.usesTabletLandscape.value, false);
+                unfoldedPhone.value = false;
+                portrait.value = false;
+                expandedPhone.value = false;
+                landscape.value = false;
+                state.updateMobileNavOffset();
+                assert.equal(mobileNavOffset.value, 84);
+            }
+        }
+    }
+});
+
+test('uses the expanded layout only for a native iPhone with enough space outside the closed rail layout', async () => {
+    const source = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
+    const detection = source.match(/async function detectNativePhone\(\)[^]*?\n\}/)![0]
+        .replace("await import('#nativephp')", 'nativeApi');
+    const layout = source.match(/const usesExpandedPhone = computed\([^\n]+/)![0];
+
+    for (const [platform, native, model, expanded, rail, expected] of [
+        ['ios', true, 'iPhone', true, false, true],
+        ['ios', true, 'iPhone', false, false, false],
+        ['ios', true, 'iPhone', true, true, false],
+        ['ios', true, 'iPad', true, false, false],
+        ['android', true, 'iPhone', true, false, false],
+        ['ios', false, 'iPhone', true, false, false],
+    ] as const) {
+        const nativePhone = ref(false);
+        const nativeTablet = ref(false);
+        let requests = 0;
+        const page = {props: {buff: {native_navigation: native}}};
+        const state = new Function('computed', 'page', 'isNativeIos', 'nativePhone', 'nativeTablet', 'expandedPhoneViewport', 'usesRightRail', 'usesUnfoldedPhone', 'nativeApi', `${detection}\n${layout}\nreturn {detectNativePhone, usesExpandedPhone};`)(
+            computed, page, platform === 'ios', nativePhone, nativeTablet, ref(expanded), ref(rail), ref(false),
+            {Device: {getInfo: async () => { requests++; return {info: JSON.stringify({model})}; }}},
+        );
+
+        assert.equal(state.usesExpandedPhone.value, false);
+        await state.detectNativePhone();
+        assert.equal(state.usesExpandedPhone.value, expected, `${platform}/${model}/${expanded}/${rail}`);
+        assert.equal(nativeTablet.value, native && platform === 'ios' && model === 'iPad');
+        assert.equal(requests, native && platform === 'ios' ? 1 : 0);
+    }
+
+    for (const getInfo of [async () => ({info: 'invalid'}), async () => { throw new Error('Bridge unavailable'); }]) {
+        const nativePhone = ref(true);
+        const nativeTablet = ref(true);
+        const detect = new Function('page', 'isNativeIos', 'nativePhone', 'nativeTablet', 'nativeApi', `${detection}\nreturn detectNativePhone;`)(
+            {props: {buff: {native_navigation: true}}}, true, nativePhone, nativeTablet, {Device: {getInfo}},
+        );
+        await detect();
+        assert.equal(nativePhone.value, false);
+        assert.equal(nativeTablet.value, false);
+    }
+});
+
+test('moves Settings between the header and native navigation at the iPad window breakpoint', () => {
+    const source = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
+    const viewport = source.match(/const tabletNavigationViewport = useMediaQuery\('([^']+)'\);/)![1];
+    assert.equal(viewport, '(width > 500px)');
+    const declaration = source.match(/const usesTabletSettingsNavigation = computed\([^\n]+/)![0];
+    const condition = source.match(/const showsHeaderSettings = computed\(\(\) => (.+)\);/)![1];
+    const tablet = ref(true);
+    const wide = ref(false);
+    const navigation = new Function('computed', 'nativeTablet', 'tabletNavigationViewport', `${declaration}; return usesTabletSettingsNavigation;`)(computed, tablet, wide);
+    const visible = new Function('usesTabletSettingsNavigation', 'usesRightRail', 'usesExpandedPhone', 'usesUnfoldedPhone', `return ${condition};`);
+
+    for (const [width, expected] of [[320, true], [499, true], [500, true], [501, false], [1180, false]] as const) {
+        wide.value = width > 500;
+        assert.equal(visible(navigation, ref(false), ref(false), ref(false)), expected, `${width}px header`);
+        assert.equal(navigation.value, !expected, `${width}px native Settings`);
+    }
+    tablet.value = false;
+    assert.equal(visible(navigation, ref(false), ref(false), ref(false)), true);
+    for (let index = 0; index < 3; index++) {
+        const rails = [false, false, false].map((value, current) => ref(current === index));
+        assert.equal(visible(navigation, ...rails), false);
+    }
+});
+
+test('uses the selected diary totals in the header and today totals on other pages', () => {
+    const source = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
+    const declaration = source.match(/const headerCalorieProgress = computed\(\(\) => \{[^]*?\n\}\);/)![0];
+    const today = {date: '2026-12-06', consumed: 800, goal: 2200};
+    const page = reactive({props: {buff: {calorie_progress: today}, summary: undefined as unknown}});
+    const state = new Function('computed', 'page', `${declaration}; return headerCalorieProgress;`)(computed, page);
+
+    assert.deepEqual(state.value, today);
+    page.props.summary = {date: '2026-12-05', totals: {calories: 1500}, goal: {calories: 2300}};
+    assert.deepEqual(state.value, {consumed: 1500, goal: 2300});
+    page.props.summary = undefined;
+    assert.deepEqual(state.value, today);
+});
+
+test('switches fully unfolded Duo to the tablet layout and restores the partial layout on fold', () => {
+    const source = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
+    const declarations = ['usesUnfoldedPhone', 'usesExpandedPhone'].map(name => source.match(new RegExp(`const ${name} = computed\\([^\\n]+`))![0]).join('\n');
+    const update = source.match(/function handleDeviceLayoutChange\(\)[^]*?\n\}/)![0];
+
+    for (const [isNativeIos, native, phone] of [[true, true, true], [true, true, false], [false, true, true], [true, false, true]]) {
+        const document = {documentElement: {dataset: {nativeDuoLayout: 'standard'}}};
+        const state = new Function('computed', 'page', 'isNativeIos', 'nativePhone', 'nativeDuoLayout', 'expandedPhoneViewport', 'usesRightRail', 'document', `${declarations}\n${update}\nreturn {usesUnfoldedPhone, usesExpandedPhone, handleDeviceLayoutChange};`)(
+            computed, {props: {buff: {native_navigation: native}}}, isNativeIos, ref(phone), ref('standard'), ref(true), ref(false), document,
+        );
+        for (const layout of ['folded', 'unfolded', 'folded', 'standard']) {
+            document.documentElement.dataset.nativeDuoLayout = layout;
+            state.handleDeviceLayoutChange();
+            assert.equal(state.usesUnfoldedPhone.value, isNativeIos && native && phone && layout === 'unfolded');
+            assert.equal(state.usesExpandedPhone.value, isNativeIos && native && phone && layout !== 'unfolded');
+        }
+    }
+});
+
+test('shows Settings in two columns on expanded Duo and desktop and opens the default editor', async () => {
+    const source = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
+    const settings = readFileSync(new URL('../resources/js/Pages/Settings.vue', import.meta.url), 'utf8');
+    const layout = source.match(/const wideSettings = computed\([^\n]+/)![0];
+    const template = source.match(/<aside v-if="wideSettings[^]*?<\/aside>/)![0];
+    const selectEditor = settings.match(/watch\(wideScreen,[^]*?\n\}\);/)![0];
+
+    for (const embedded of [false, true]) {
+        const desktopSettings = ref(false);
+        const usesExpandedPhone = ref(false);
+        const usesUnfoldedPhone = ref(false);
+        const wideSettings = new Function('computed', 'desktopSettings', 'usesExpandedPhone', 'usesUnfoldedPhone', `${layout}\nreturn wideSettings;`)(computed, desktopSettings, usesExpandedPhone, usesUnfoldedPhone);
+        const visits: unknown[] = [];
+        const stop = new Function('watch', 'wideScreen', 'props', 'router', `return ${selectEditor}`)(watch, wideSettings, {embedded}, {visit: (...args) => visits.push(args)});
+
+        for (const [desktop, expanded, unfolded, expected] of [[false, false, false, false], [false, true, false, true], [false, false, true, true], [false, false, false, false], [true, false, false, true]] as const) {
+            desktopSettings.value = desktop;
+            usesExpandedPhone.value = expanded;
+            usesUnfoldedPhone.value = unfolded;
+            await nextTick();
+
+            assert.equal(wideSettings.value, expected);
+            for (const path of ['/settings', '/settings/connected-assistants', '/progress']) {
+                const html = await renderToString(createSSRApp({
+                    template,
+                    components: {SettingsMenu: {template: '<nav>Settings menu</nav>'}},
+                    setup: () => ({wideSettings, path, isSettingsSubpage: path.startsWith('/settings/')}),
+                }));
+                assert.equal(html.includes('Settings menu'), expected && path.startsWith('/settings'));
+            }
+        }
+        stop();
+        assert.deepEqual(visits, embedded ? [] : [
+            ['/settings/goals', {replace: true}],
+            ['/settings/goals', {replace: true}],
+        ]);
+    }
+});
+
 test('hides bottom navigation and clears its offset on detail pages, restoring both on primary screens', async () => {
     const source = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
-    const navigation = source.match(/<div\s+v-if="!usesNativeTabs"[^]*?<\/div>\s*<\/div>/)?.[0];
+    const navigation = source.match(/<div\s+v-if="!usesNativeTabs && !usesRightRail"[^]*?<\/div>\s*<\/div>/)?.[0];
     const settings = source.match(/const isSettingsSubpage = computed\([^]*?\);/)?.[0];
     const hidden = source.match(/const hideBottomNavigation = computed\([^]*?\);/)?.[0];
     const offset = source.match(/function updateMobileNavOffset\(\)[^]*?\n\}/)?.[0];
@@ -122,13 +364,13 @@ test('hides bottom navigation and clears its offset on detail pages, restoring b
         const path = ref(destination);
         const mobileNavOffset = ref(84);
         const nativeTabs = ref(false);
-        const controls = new Function('computed', 'path', 'usesNativeTabs', 'mobileNavOffset', 'mobileNavContent', `${settings}\n${hidden}\n${offset}\nreturn {hideBottomNavigation, updateMobileNavOffset};`)(computed, path, nativeTabs, mobileNavOffset, ref({getBoundingClientRect: () => ({height: 78})}));
+        const controls = new Function('computed', 'path', 'usesNativeTabs', 'usesTabletSettingsNavigation', 'usesRightRail', 'usesExpandedPhone', 'usesUnfoldedPhone', 'mobileNavOffset', 'mobileNavContent', `${settings}\n${hidden}\n${offset}\nreturn {hideBottomNavigation, updateMobileNavOffset};`)(computed, path, nativeTabs, ref(false), ref(false), ref(false), ref(false), mobileNavOffset, ref({getBoundingClientRect: () => ({height: 78})}));
         controls.updateMobileNavOffset();
         const hiddenExpected = ['/weekly', '/settings', '/settings/goals', '/macros/protein', '/macros/carbs', '/macros/fat'].includes(destination);
         const html = await renderToString(createSSRApp({
             template: navigation,
             components: {Button: {template: '<button><slot /></button>'}, Plus: {template: '<svg />'}},
-            setup: () => ({hideBottomNavigation: controls.hideBottomNavigation, usesNativeTabs: false, isNativeAndroid: false, navItems: [], addDrawerOpen: false, isActive: () => false, openAddDrawer: () => {}}),
+            setup: () => ({hideBottomNavigation: controls.hideBottomNavigation, usesNativeTabs: false, usesTabletLandscape: false, usesRightRail: false, isNativeAndroid: false, navItems: [], addDrawerOpen: false, isActive: () => false, openAddDrawer: () => {}}),
         }));
 
         assert.match(html, /aria-label="Primary"/, destination);
@@ -159,8 +401,8 @@ test('shows flash and custom notifications through the same Ding toaster, ignori
     controls.handleToast(new CustomEvent('buff:toast', {detail: 'Estimate updated.'}));
 
     assert.deepEqual(messages, [
-        ['Meal added.', {duration: 4000}],
-        ['Estimate updated.', {duration: 4000}],
+        ['Meal added.', {id: 'message:Meal added.', duration: 4000}],
+        ['Estimate updated.', {id: 'message:Estimate updated.', duration: 4000}],
     ]);
     const bootstrap = readFileSync(new URL('../resources/js/app.ts', import.meta.url), 'utf8');
     assert.match(bootstrap, /h\(Toaster, \{position: 'bottom-center', theme: 'dark'\}\)/);
@@ -194,11 +436,12 @@ test('measures sticky actions on page changes and resizes, and clears their heig
     const declarations = ['updateStickyActionsHeight', 'syncStickyActions'].map(name => stripTypeScriptTypes(source.match(new RegExp(`function ${name}\\([^]*?\\n\\}`))![0])).join('\n');
     const stickyActionsHeight = {value: 0};
     let height = 80.5;
+    let position = 'sticky';
     let actions: object | null = {getBoundingClientRect: () => ({height})};
     let resize!: () => void;
     const observed: object[] = [];
     let disconnects = 0;
-    const sync = new Function('document', 'ResizeObserver', 'stickyActionsHeight', `
+    const sync = new Function('document', 'ResizeObserver', 'stickyActionsHeight', 'window', `
         let stickyActions = null, stickyActionsObserver = null;
         ${declarations}; return syncStickyActions;
     `)(
@@ -208,7 +451,7 @@ test('measures sticky actions on page changes and resizes, and clears their heig
             observe(element: object) { observed.push(element); }
             disconnect() { disconnects++; }
         },
-        stickyActionsHeight,
+        stickyActionsHeight, {getComputedStyle: () => ({position})},
     );
 
     sync();
@@ -222,6 +465,9 @@ test('measures sticky actions on page changes and resizes, and clears their heig
     actions = {getBoundingClientRect: () => ({height: 96})};
     sync();
     assert.equal(stickyActionsHeight.value, 96);
+    position = 'static';
+    sync();
+    assert.equal(stickyActionsHeight.value, 0);
     actions = null;
     sync();
     assert.equal(stickyActionsHeight.value, 0);
@@ -344,11 +590,10 @@ test('opens Photo from the Add chooser over the current page without a route vis
 test('keeps search in the Add chooser without an entry point for a separate search drawer', () => {
     const source = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
     const chooser = readFileSync(new URL('../resources/js/Components/Add/AddChooser.vue', import.meta.url), 'utf8');
-    const addPage = readFileSync(new URL('../resources/js/Pages/Add.vue', import.meta.url), 'utf8');
 
     assert.match(chooser, /<FoodSearchPanel[^>]*chooser[^>]*@select="emit\('selectFood', \$event\)"/);
-    assert.match(addPage, /<FoodSearchPanel\s+v-if="mode === 'food'"/);
-    assert.doesNotMatch(source + addPage, /openFoodSearch/);
+    assert.match(source, /<AddChooser[^>]*@select="openAddMode"/);
+    assert.doesNotMatch(source, /openFoodSearch|router\.visit\(`\/add/);
 });
 
 test('keeps the photo drawer open while work is in progress', () => {
@@ -463,7 +708,7 @@ test('refreshes only current server metadata after Back without resetting a dirt
         requests.push(options);
     });
 
-    handler({ detail: { page: { url: '/add?mode=recipe', props: { buff: { account: { id: 'old-account' }, sync: { pending: 1, last_error: 'Old error' } } } } } });
+    handler({ detail: { page: { url: '/?add=custom', props: { buff: { account: { id: 'old-account' }, sync: { pending: 1, last_error: 'Old error' } } } } } });
 
     assert.equal(requests.length, 1);
     assert.deepEqual(requests[0].only, ['buff', 'flash']);
@@ -531,22 +776,22 @@ test('keeps top safe-area backing below modal layers', () => {
     }
 });
 
-test('accounts for iOS window insets and leaves scroll room above the floating tab bar', () => {
+test('reserves iOS bottom scroll room for floating tabs and excludes side rails', () => {
     const styles = readFileSync(new URL('../resources/css/app.css', import.meta.url), 'utf8');
 
     assert.match(styles, /--app-inset-top: var\(--inset-top, env\(safe-area-inset-top, 0px\)\);/);
     assert.match(styles, /--app-inset-bottom: var\(--inset-bottom, env\(safe-area-inset-bottom, 0px\)\);/);
-    assert.match(styles, /\.native-tabs:not\(\.without-bottom-nav\) \.app-page-content \{\s*padding-bottom: calc\(var\(--app-inset-bottom\) \+ var\(--bottom-nav-space\)/);
-    assert.match(styles, /html\[data-native-platform='ios'\]:has\(\.native-tabs:not\(\.without-bottom-nav\)\) \{\s*scroll-padding-bottom: calc\(var\(--app-inset-bottom\) \+ var\(--bottom-nav-space\)\);/);
+    assert.match(styles, /\.native-tabs:not\(\.without-bottom-nav, \.right-rail-navigation, \.expanded-phone-layout, \.unfolded-phone-layout\) \.app-page-content \{\s*padding-bottom: calc\(var\(--app-inset-bottom\) \+ var\(--bottom-nav-space\)/);
+    assert.match(styles, /html\[data-native-platform='ios'\]:has\(\.native-tabs:not\(\.without-bottom-nav, \.right-rail-navigation, \.expanded-phone-layout, \.unfolded-phone-layout\)\) \{\s*scroll-padding-bottom: calc\(var\(--app-inset-bottom\) \+ var\(--bottom-nav-space\)\);/);
 });
 
 test('reveals the active destination label and keeps Add separate and icon-only', () => {
     const source = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
     const styles = readFileSync(new URL('../resources/css/app.css', import.meta.url), 'utf8');
-    const navigation = source.slice(source.indexOf('v-if="!usesNativeTabs"'));
+    const navigation = source.slice(source.indexOf('v-if="!usesNativeTabs && !usesRightRail"'));
 
     assert.match(navigation, /aria-label="Primary"/);
-    assert.match(navigation, /v-if="!usesNativeTabs"/);
+    assert.match(navigation, /v-if="!usesNativeTabs && !usesRightRail"/);
     assert.match(navigation, /bottom-nav-dock[^"\n]*rounded-full[^"\n]*bg-card/);
     assert.match(navigation, /v-for="item in navItems"/);
     assert.match(navigation, /<\/nav>\s*<Button[^>]*class="bottom-nav-add[^"]*rounded-full[^"]*bg-card[^"]*"/);
@@ -557,6 +802,8 @@ test('reveals the active destination label and keeps Add separate and icon-only'
     assert.doesNotMatch(navigation, /\/>\s*Add\s*<\/Button>/);
     assert.match(navigation, /bottom-nav-link[^"\n]*min-w-11[^"\n]*rounded-full/);
     assert.match(source, /page.props.buff.native_navigation && !isNativeAndroid/);
+    assert.match(source, /<aside v-if="!page.props.buff.native_navigation" class="app-sidebar/);
+    assert.match(source, /'sm:hidden': !page.props.buff.native_navigation/);
     assert.match(source, /mobileNavContent.value\?\.getBoundingClientRect\(\).height/);
     assert.match(navigation, /:aria-expanded="addDrawerOpen"/);
     assert.match(styles, /\.bottom-nav-link\[aria-current='page'\],[\s\S]*?background: var\(--primary\);/);
@@ -607,14 +854,15 @@ test('resets account edits and errors to the latest saved profile', () => {
     }
 });
 
-test('hides bottom navigation on Settings and its subpages and restores it on main screens', () => {
+test('keeps Settings navigation on landscape iPad while hiding compact tabs on detail screens', () => {
     const source = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
     const expression = source.match(/const hideBottomNavigation = computed\(\(\) => (.+)\);/)?.[1];
     assert.ok(expression);
-    const hidden = new Function('path', 'isSettingsSubpage', `return ${expression};`);
+    const hidden = new Function('path', 'isSettingsSubpage', 'usesTabletSettingsNavigation', `return ${expression};`);
 
     for (const [path, expected] of [['/settings', true], ['/settings/units', true], ['/account/forgot-password', true], ['/', false], ['/progress', false], ['/workouts', false], ['/weekly', true]] as const) {
-        assert.equal(hidden({value: path}, {value: path.startsWith('/settings/')}), expected, path);
+        assert.equal(hidden({value: path}, {value: path.startsWith('/settings/')}, ref(false)), expected, path);
+        if (path.startsWith('/settings')) assert.equal(hidden({value: path}, ref(path !== '/settings'), ref(true)), false, path);
     }
     const settings = readFileSync(new URL('../resources/js/Pages/Settings.vue', import.meta.url), 'utf8');
     assert.match(settings, /<SettingsPageHeader back-href="\/" back-label="Back to previous screen">Settings<\/SettingsPageHeader>/);
@@ -708,7 +956,7 @@ test('hands native ad reconciliation to the shell lifecycle and measured mobile 
     assert.match(source, /createAdCoordinator/);
     assert.match(source, /router\.on\('before'/);
     assert.match(source, /adCoordinator\.beforeNavigation/);
-    assert.match(source, /adCoordinator\.beforeNavigation\('\/add'\)/);
+    assert.match(source, /adCoordinator\.beforeNavigation\('\/overlay'\)/);
     assert.match(source, /addDrawerOpen\.value \|\| adOverlayOpen \? '\/overlay' : url/);
     assert.match(source, /ref="mobileNavContent"/);
     assert.match(source, /getBoundingClientRect\(\)\.height/);

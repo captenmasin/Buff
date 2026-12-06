@@ -291,7 +291,7 @@ it('reports the current food logging streak', function (array $dates, int $strea
     'future entries ignored' => [['2026-05-23', '2026-05-20'], 0],
 ]);
 
-it('redirects legacy add shortcuts to the canonical add page', function (): void {
+it('keeps legacy add shortcut queries on Today', function (): void {
     DailyGoal::query()->create([
         'calories' => 2000,
         'protein_g' => 170,
@@ -300,8 +300,8 @@ it('redirects legacy add shortcuts to the canonical add page', function (): void
         'macro_calories' => 2000,
     ]);
 
-    $this->get('/?add=1')->assertRedirect('/add');
-    $this->get('/?add=1&date=2026-05-19')->assertRedirect('/add?date=2026-05-19');
+    $this->get('/?add=1')->assertOk()->assertInertia(fn (Assert $page) => $page->component('Today'));
+    $this->get('/?add=1&date=2026-05-19')->assertOk()->assertInertia(fn (Assert $page) => $page->component('Today')->where('summary.date', '2026-05-19'));
 });
 
 it('becomes eligible for a subscription prompt after meals on three distinct days', function (): void {
@@ -411,4 +411,37 @@ it('reports monday first week statuses with burned calorie offset', function ():
             ->where('week.3.status', 'neutral')
             ->missing('weekRoundup')
         );
+});
+
+it('shares today calorie progress with native headers outside the diary', function (string $eatBack, int $target): void {
+    $this->travelTo('2026-05-22 12:00:00');
+    DailyGoal::query()->create(['calories' => 2000, 'protein_g' => 150, 'carbs_g' => 200, 'fat_g' => 66.67, 'macro_calories' => 2000]);
+    AppPreference::current()->update(['eat_back' => $eatBack]);
+    foreach (['2026-05-21' => 900, '2026-05-22' => 500] as $date => $calories) {
+        MealEntry::query()->create(['date' => $date, 'meal_type' => 'lunch', 'source_type' => MealEntry::SOURCE_CUSTOM, 'name' => 'Lunch', 'calories' => $calories, 'protein_g' => 0, 'carbs_g' => 0, 'fat_g' => 0]);
+        WorkoutEntry::query()->create(['date' => $date, 'title' => 'Walk', 'calories_burned' => $date === '2026-05-22' ? 300 : 800, 'logged_at' => $date.' 10:00:00']);
+    }
+
+    $this->withServerVariables(['NATIVEPHP_RUNNING' => 'true', 'NATIVEPHP_PLATFORM' => 'ios'])
+        ->withSession(['buff.native_navigation' => true])
+        ->withHeader('X-Requested-With', 'XMLHttpRequest')
+        ->get('/settings/appearance')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('buff.calorie_progress', ['date' => '2026-05-22', 'consumed' => 500, 'goal' => $target]));
+})->with(['all' => ['all', 2300], 'half' => ['half', 2150], 'none' => ['none', 2000]]);
+
+it('does not share calorie progress when there is no daily target', function (): void {
+    $this->withServerVariables(['NATIVEPHP_RUNNING' => 'true', 'NATIVEPHP_PLATFORM' => 'ios'])
+        ->withSession(['buff.native_navigation' => true])
+        ->withHeader('X-Requested-With', 'XMLHttpRequest')
+        ->get('/settings/appearance')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('buff.calorie_progress', null));
+});
+
+it('does not load native header calorie progress for browser pages', function (): void {
+    DailyGoal::query()->create(['calories' => 2000, 'protein_g' => 150, 'carbs_g' => 200, 'fat_g' => 66.67, 'macro_calories' => 2000]);
+
+    $this->get('/settings/appearance')->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('buff.calorie_progress', null));
 });

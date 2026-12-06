@@ -138,14 +138,13 @@ it('provides the latest portion and complete past meals when adding food', funct
     quickLogFood(['name' => 'Apple', 'calories' => 80, 'created_at' => '2026-11-28 12:01:00']);
     quickLogFood(['name' => 'Today food', 'date' => '2026-11-29']);
 
-    $this->get('/add?mode=food&date=2026-11-29')->assertOk()->assertInertia(fn (Assert $page) => $page
-        ->has('previousFoodEntries', 3)
-        ->where('previousFoodEntries', fn ($foods) => collect($foods)->firstWhere('name', 'Chicken bowl')['id'] === $latest->id)
-        ->has('recentMeals', 2)
-        ->where('recentMeals.0.date', '2026-11-28')
-        ->where('recentMeals.0.calories', 620)
-        ->has('recentMeals.0.entries', 2)
-    );
+    $response = $this->getJson('/meals/recent?date=2026-11-29')->assertOk()
+        ->assertJsonCount(3, 'previousFoodEntries')
+        ->assertJsonCount(2, 'recentMeals')
+        ->assertJsonPath('recentMeals.0.date', '2026-11-28')
+        ->assertJsonPath('recentMeals.0.calories', 620)
+        ->assertJsonCount(2, 'recentMeals.0.entries');
+    expect(collect($response->json('previousFoodEntries'))->firstWhere('name', 'Chicken bowl')['id'])->toBe($latest->id);
 });
 
 it('shows logged food on Today without loading recent food and meal lists', function (): void {

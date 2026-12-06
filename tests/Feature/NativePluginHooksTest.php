@@ -4,8 +4,41 @@ use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Event;
+use Native\Mobile\Support\BundleFileManager;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
+
+it('leaves development dependencies and QA images out of the app bundle', function (): void {
+    $files = new Filesystem;
+    $fixture = storage_path('framework/testing/bundle-exclusions-'.uniqid());
+    $source = $fixture.'/source';
+    $destination = $fixture.'/bundle';
+    $paths = [
+        'native-plugins/admob/vendor/example.php',
+        'storage/app/paraframe-tmp/preview.png',
+        'storage/app/ui-review/screenshot.png',
+        'native-plugins/admob/src/Admob.php',
+        'public/img/logo.png',
+    ];
+
+    try {
+        foreach ($paths as $path) {
+            $files->ensureDirectoryExists(dirname($source.'/'.$path));
+            $files->put($source.'/'.$path, 'fixture');
+        }
+
+        BundleFileManager::copy($source, $destination, config('nativephp.cleanup_exclude_files'));
+
+        foreach (array_slice($paths, 0, 3) as $path) {
+            expect($destination.'/'.$path)->not->toBeFile();
+        }
+        foreach (array_slice($paths, 3) as $path) {
+            expect($destination.'/'.$path)->toBeFile();
+        }
+    } finally {
+        $files->deleteDirectory($fixture);
+    }
+});
 
 it('patches the NativePHP v4 Android shell', function (string $version, string $expectedBundleVersion): void {
     $files = new Filesystem;
@@ -146,8 +179,8 @@ XML,
             ->and($mainActivityManifest)
             ->toContain('android.app.shortcuts')
             ->and($files->get($buildPath.'/app/src/main/res/xml/shortcuts.xml'))
-            ->toContain('buff://add')
-            ->toContain('buff://add?mode=food&amp;scan=1')
+            ->toContain('buff:///?add=choose')
+            ->toContain('buff:///?add=food&amp;scan=1')
             ->toContain('@mipmap/shortcut_add')
             ->toContain('@mipmap/shortcut_scan')
             ->toContain('@mipmap/shortcut_workout');
@@ -293,7 +326,7 @@ it('rejects native commands when frontend assets were built for another platform
 });
 
 it('keeps valid orientation defaults for both native platforms', function (): void {
-    expect(config('nativephp.ipad'))->toBeFalse()
+    expect(config('nativephp.ipad'))->toBeTrue()
         ->and(config('nativephp.orientation.iphone.portrait'))->toBeTrue()
         ->and(config('nativephp.orientation.android.portrait'))->toBeTrue();
 });
@@ -351,7 +384,9 @@ it('installs the iOS shell integrations', function (): void {
     $buildPath = storage_path('framework/testing/nativephp-ios-'.uniqid());
     $appDelegatePath = $buildPath.'/NativePHP/AppDelegate.swift';
     $contentViewPath = $buildPath.'/NativePHP/ContentView.swift';
+    $embeddedWebViewPath = $buildPath.'/NativePHP/Bridge/Plugins/NativeUI/NativeUIWebviewRenderer.swift';
     $schemeHandlerPath = $buildPath.'/NativePHP/PHPSchemeHandler.swift';
+    $updateManagerPath = $buildPath.'/NativePHP/AppUpdateManager.swift';
     $infoPlistPath = $buildPath.'/NativePHP/Info.plist';
     $simulatorInfoPlistPath = $buildPath.'/NativePHP-simulator-Info.plist';
     $xcodeProjectPath = $buildPath.'/NativePHP.xcodeproj/project.pbxproj';
@@ -359,8 +394,19 @@ it('installs the iOS shell integrations', function (): void {
     $privacyManifestPath = $buildPath.'/NativePHP/PrivacyInfo.xcprivacy';
     $toastPath = $buildPath.'/NativePHP/Components/Toast.swift';
     $tabsRendererPath = $buildPath.'/NativePHP/NativeRender/NativeRootTabsRenderer.swift';
+    $asyncFunctionsPath = $buildPath.'/NativePHP/Bridge/Functions/AsyncFunctions.swift';
 
     $files->ensureDirectoryExists(dirname($appDelegatePath));
+    $files->ensureDirectoryExists(dirname($embeddedWebViewPath));
+    $files->ensureDirectoryExists(dirname($asyncFunctionsPath));
+    $files->copy(
+        base_path('vendor/nativephp/mobile/resources/xcode/NativePHP/Bridge/Functions/AsyncFunctions.swift'),
+        $asyncFunctionsPath,
+    );
+    $files->copy(
+        base_path('vendor/nativephp/mobile-ui/resources/ios/NativeUIWebviewRenderer.swift'),
+        $embeddedWebViewPath,
+    );
     $files->ensureDirectoryExists(dirname($toastPath));
     $files->ensureDirectoryExists(dirname($tabsRendererPath));
     $files->copy(
@@ -382,6 +428,10 @@ it('installs the iOS shell integrations', function (): void {
     $files->copy(
         base_path('vendor/nativephp/mobile/resources/xcode/NativePHP/PHPSchemeHandler.swift'),
         $schemeHandlerPath,
+    );
+    $files->copy(
+        base_path('vendor/nativephp/mobile/resources/xcode/NativePHP/AppUpdateManager.swift'),
+        $updateManagerPath,
     );
     $files->copy(
         base_path('vendor/nativephp/mobile/resources/xcode/NativePHP/Info.plist'),
@@ -406,15 +456,58 @@ it('installs the iOS shell integrations', function (): void {
         ])->assertSuccessful();
 
         $toast = $files->get($toastPath);
+        expect($files->get($asyncFunctionsPath))
+            ->toContain('guard AsyncTaskExecutor.onLaneThread else')
+            ->toContain('LaravelBridge.shared.localSend(event, payload)')
+            ->not->toContain('NativeElementBridge.sendNativeEvent(eventName: event, payloadJson: bridgeJsonString(payload))');
+        $embeddedWebView = $files->get($embeddedWebViewPath);
+        $updateManager = $files->get($updateManagerPath);
+        expect($updateManager)
+            ->toContain('SHA256.hash(data: data)')
+            ->toContain('return installed != fingerprint')
+            ->toContain('try fingerprint.write(toFile: appPath + "/installed.debug-sha256"');
+        expect($embeddedWebView)
+            ->toContain('let webView = BuffLayoutWebView(frame: .zero, configuration: config)')
+            ->toContain('(webView as? BuffLayoutWebView)?.updateDeviceLayout(force: true)')
+            ->toContain('content.ignoresSafeArea(.all, edges: .all)')
+            ->not->toContain('content.ignoresSafeArea(.container, edges: .all)')
+            ->toContain('config.userContentController.add(context.coordinator, name: "buffContentReady")')
+            ->toContain('message.frameInfo.isMainFrame')
+            ->toContain('context.coordinator.loadingOverlay = loadingOverlay')
+            ->toContain('loadingOverlay?.removeFromSuperview()')
+            ->toContain('loadingOverlay?.showFailure()')
+            ->toContain('(error as NSError).code != NSURLErrorCancelled')
+            ->toContain('retry.addAction(UIAction { _ in onRetry() }')
+            ->toContain('AppState.shared.markInitialized()');
+        expect($embeddedWebView)
+            ->toContain('private let splash = UIHostingController(rootView: SplashView())')
+            ->toContain("func showLoading() {\n        splash.view.isHidden = false\n        errorStack.isHidden = true")
+            ->toContain("func showFailure() {\n        label.text = \"Couldn’t load this screen.\"\n        splash.view.isHidden = true\n        errorStack.isHidden = false")
+            ->not->toContain('label.text = "Loading…"')
+            ->not->toContain('UIActivityIndicatorView');
+        expect($embeddedWebView)
+            ->toContain('let buffBackground = UIColor(')
+            ->toContain('webView.backgroundColor = buffBackground')
+            ->toContain('webView.underPageBackgroundColor = buffBackground')
+            ->toContain('webView.scrollView.backgroundColor = buffBackground')
+            ->toContain('webView.scrollView.bounces = false')
+            ->toContain('webView.scrollView.refreshControl = nil')
+            ->not->toContain('UIRefreshControl()');
         $tabsRenderer = $files->get($tabsRendererPath);
         $schemeHandler = $files->get($schemeHandlerPath);
         expect($schemeHandler)
             ->toContain("self.storeSetCookies(from: response) {\n                    completion(.success(response))\n                }")
             ->not->toContain("self.storeSetCookies(from: response)\n                completion(.success(response))");
         expect($tabsRenderer)
+            ->toContain('let owningIdx = buffSingleSurface ? 0 : highlightedIdx')
+            ->toContain('selectedSourceIdentifier: buffSingleSurface ? tabHighlight : selection')
+            ->toContain('NativeElementBridge.sendPressEvent(tab.onPress, nodeId: tab.id)')
             ->toContain('@Environment(\.accessibilityReduceMotion) private var reduceMotion')
             ->toContain('forceHide || (!isRoot && hidesOnPush && !forceShow)')
             ->toContain('.toolbar(buffTabBarHidden ? .hidden : .automatic, for: .tabBar)')
+            ->toContain(".tint(activeColor)\n        .ignoresSafeArea(.container, edges: .horizontal)")
+            ->toContain(".toolbar(.hidden, for: .tabBar)\n                .ignoresSafeArea(.container, edges: [.horizontal, .bottom])")
+            ->toContain("if let presenter, let context {\n            content\n                .overlay(alignment: .bottom)")
             ->toContain('.ignoresSafeArea(.container, edges: buffTabBarHidden ? .bottom : [])')
             ->toContain('reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: buffTabBarHidden ? 0.35 : 0.4)')
             ->toContain('value: buffTabBarHidden');
@@ -431,8 +524,24 @@ it('installs the iOS shell integrations', function (): void {
         ])->assertSuccessful();
 
         expect($files->get($toastPath))->toBe($toast);
+        expect($files->get($embeddedWebViewPath))->toBe($embeddedWebView);
         expect($files->get($tabsRendererPath))->toBe($tabsRenderer);
         expect($files->get($schemeHandlerPath))->toBe($schemeHandler);
+        expect($files->get($updateManagerPath))->toBe($updateManager);
+
+        // Existing generated shells must receive the new overlay on their next build.
+        $files->put($embeddedWebViewPath, str_replace(
+            'private let splash = UIHostingController(rootView: SplashView())',
+            'private let spinner = UIActivityIndicatorView(style: .medium)',
+            $embeddedWebView,
+        ));
+        $this->artisan('native-shell:install', [
+            '--platform' => 'ios',
+            '--build-path' => $buildPath,
+            '--plugin-path' => base_path('native-plugins/native-refresh'),
+            '--app-id' => 'com.mason.buff',
+        ])->assertSuccessful();
+        expect($files->get($embeddedWebViewPath))->toBe($embeddedWebView);
 
         foreach ([$infoPlistPath, $simulatorInfoPlistPath] as $plistPath) {
             $plist = $files->get($plistPath);
@@ -447,9 +556,10 @@ it('installs the iOS shell integrations', function (): void {
             ->toContain('performActionFor shortcutItem: UIApplicationShortcutItem')
             ->toContain('DeepLinkRouter.shared.handle(url: url)')
             ->and($files->get($contentViewPath))
-            ->toContain('func addPullToRefresh(')
-            ->toContain('#selector(Coordinator.refreshWebView(_:))')
-            ->toContain('webView.scrollView.refreshControl?.endRefreshing()')
+            ->toContain('existingWebView.underPageBackgroundColor = buffBackground')
+            ->toContain('webView.underPageBackgroundColor = buffBackground')
+            ->toContain('webView.scrollView.bounces = false')
+            ->not->toContain('UIRefreshControl()')
             ->and($files->get($schemeHandlerPath))
             ->toContain('uri = encodedPath.isEmpty ? "/" : encodedPath')
             ->toContain('request.query = target.query')
@@ -457,7 +567,7 @@ it('installs the iOS shell integrations', function (): void {
             ->not->toContain('request.uri = location.trimmingCharacters(in: .whitespaces)')
             ->and($files->get($infoPlistPath))
             ->toContain('<key>UIApplicationShortcutItems</key>')
-            ->toContain('<string>buff://add?mode=food&amp;scan=1</string>')
+            ->toContain('<string>buff:///?add=food&amp;scan=1</string>')
             ->and($files->get($simulatorInfoPlistPath))
             ->toContain('<key>UIApplicationShortcutItems</key>')
             ->and($files->get($appIconPath.'/icon.json'))

@@ -115,21 +115,21 @@ it('keeps edits to imported workouts on the next health sync', function (): void
     $this->assertDatabaseHas('health_connect_ignored_workouts', ['external_id' => 'health-workout-1']);
 });
 
-it('opens the add page in workout mode', function (): void {
-    $this->get('/add?mode=workout')
+it('opens workout-card links on the Workouts tab', function (): void {
+    $this->get('/workouts?add=workout&skip_onboarding=1')
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
-            ->component('Add')
-            ->where('mode', 'workout')
+            ->component('Today')
+            ->where('workoutsOnly', true)
         );
 });
 
 it('rejects invalid manual workout creation without writing a record or sync change', function (array $payload, array $errors): void {
     Http::preventStrayRequests();
 
-    $this->from('/add?mode=workout&date=2026-05-19')
+    $this->from('/workouts?add=workout&date=2026-05-19')
         ->post('/workouts', $payload)
-        ->assertRedirect('/add?mode=workout&date=2026-05-19')
+        ->assertRedirect('/workouts?add=workout&date=2026-05-19')
         ->assertSessionHasErrors($errors);
 
     $this->assertDatabaseEmpty('workout_entries');

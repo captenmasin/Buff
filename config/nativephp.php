@@ -125,7 +125,10 @@ return [
 
     'cleanup_exclude_files' => [
         'credentials',
+        'native-plugins/*/vendor',
         'public/hot',
+        'storage/app/paraframe-tmp',
+        'storage/app/ui-review',
         'storage/app/private',
         'storage/framework/sessions',
         'storage/framework/cache',
@@ -304,7 +307,7 @@ return [
     | If all orientations are false for a platform, the build will fail.
     |
     */
-    'ipad' => false,
+    'ipad' => true,
 
     'orientation' => [
         'iphone' => [

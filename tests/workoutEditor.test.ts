@@ -106,12 +106,31 @@ test('allows effort to change or clear and keeps notes collapsed until opened or
     assert.equal(controls.workoutForm.duration_seconds, null);
 });
 
-test('compiles the same workout fields used by the page and drawer', () => {
+test('compiles the workout fields used by the shared drawer', () => {
     const {descriptor} = parse(source);
 
     assert.deepEqual(compileTemplate({source: descriptor.template!.content, filename: 'WorkoutEditor.vue', id: 'workout-editor'}).errors, []);
-    const addPage = readFileSync(new URL('../resources/js/Pages/Add.vue', import.meta.url), 'utf8');
-    assert.match(addPage, /<WorkoutEditor :date="date"/);
+    const appShell = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
+    assert.match(appShell, /<WorkoutEditor[^>]*:date="workoutDate" drawer/);
+});
+
+test('opens direct workout links in the shared card with the requested date', async () => {
+    const shell = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
+    const declarations = ['openAddFromUrl', 'openWorkout'].map(name => shell.match(new RegExp(`(?:async )?function ${name}\\([^]*?\\n\\}`))![0]).join('\n');
+    const cleaned: string[] = [];
+    const workoutDate = ref('');
+    const open = new Function('ref', 'workoutDate', 'router', `
+        const window = {location: {origin: 'https://buff.test'}};
+        const barcodeDate = ref('2026-12-04'), workoutDrawerOpen = ref(false), workoutBusy = ref(false), workoutSession = ref(0), addSearchAutoFocus = ref(false);
+        const hapticImpact = () => {};
+        ${stripTypeScriptTypes(declarations)}
+        return openAddFromUrl;
+    `)(ref, workoutDate, {replace: async ({url}: {url: string}) => cleaned.push(url)});
+
+    await open('/workouts?add=workout&date=2026-12-04');
+
+    assert.equal(workoutDate.value, '2026-12-04');
+    assert.deepEqual(cleaned, ['/workouts?date=2026-12-04']);
 });
 
 test('restores unfinished add and edit drafts without leaking them across days or workouts', () => {

@@ -210,7 +210,7 @@ it('does not record rejected meal edits', function (): void {
 });
 
 it('does not record rejected meal adds', function (): void {
-    $this->from('/add')->post('/meals/custom', [
+    $this->from('/')->post('/meals/custom', [
         'date' => '2026-09-25',
         'meal_type' => 'lunch',
         'name' => '',
@@ -236,7 +236,7 @@ it('rejects an unknown food add method without recording a meal', function (): v
         'fat_per_100' => 4,
     ]);
 
-    $this->from('/add')->post('/meals/barcode', [
+    $this->from('/')->post('/meals/barcode', [
         'date' => '2026-09-25',
         'meal_type' => 'lunch',
         'food_product_id' => $product->id,

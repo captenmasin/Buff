@@ -283,6 +283,15 @@ onUnmounted(() => removeNativeListeners?.());
                     <p v-if="statusMessage" class="text-sm" role="status" aria-live="polite">{{ statusMessage }}</p>
                     <p v-if="errorMessage" class="rounded-xl bg-danger-soft p-3 text-sm text-danger-soft-foreground" role="alert" aria-live="assertive">{{ errorMessage }}</p>
 
+                    <p v-if="!active" class="text-xs leading-relaxed text-muted-foreground">
+                        By subscribing you agree to the <a href="https://usebuff.app/terms/" target="_blank" rel="noopener noreferrer" class="text-link">Terms / EULA</a> and acknowledge the <a href="https://usebuff.app/privacy/" target="_blank" rel="noopener noreferrer" class="text-link">Privacy Policy</a>.
+                    </p>
+                    <nav aria-label="Subscription links" class="flex flex-wrap gap-x-4 gap-y-2 text-xs">
+                        <a v-if="active" href="https://usebuff.app/terms/" target="_blank" rel="noopener noreferrer" class="text-link">Terms / EULA</a>
+                        <a v-if="active" href="https://usebuff.app/privacy/" target="_blank" rel="noopener noreferrer" class="text-link">Privacy Policy</a>
+                        <a href="https://usebuff.app/support/" target="_blank" rel="noopener noreferrer" class="text-link">Buff Support</a>
+                    </nav>
+
                     <div class="grid gap-3">
                         <Button v-if="manageUrl" :variant="active ? 'default' : 'surface'" @click="openManagement">
                             Manage subscription
@@ -293,15 +302,6 @@ onUnmounted(() => removeNativeListeners?.());
                         </Button>
                         <Button variant="ghost" :disabled="refreshing" :loading="refreshing" loading-label="Checking status…" @click="refreshServer()">Refresh status</Button>
                     </div>
-
-                    <p v-if="!active" class="text-xs leading-relaxed text-muted-foreground">
-                        By subscribing you agree to the <a href="https://usebuff.app/terms/" target="_blank" rel="noopener noreferrer" class="text-link">Terms / EULA</a> and acknowledge the <a href="https://usebuff.app/privacy/" target="_blank" rel="noopener noreferrer" class="text-link">Privacy Policy</a>.
-                    </p>
-                    <nav aria-label="Subscription links" class="flex flex-wrap gap-x-4 gap-y-2 text-xs">
-                        <a v-if="active" href="https://usebuff.app/terms/" target="_blank" rel="noopener noreferrer" class="text-link">Terms / EULA</a>
-                        <a v-if="active" href="https://usebuff.app/privacy/" target="_blank" rel="noopener noreferrer" class="text-link">Privacy Policy</a>
-                        <a href="https://usebuff.app/support/" target="_blank" rel="noopener noreferrer" class="text-link">Buff Support</a>
-                    </nav>
                 </div>
             </template>
         </div>

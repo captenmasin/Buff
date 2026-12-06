@@ -70,7 +70,7 @@ onBeforeUnmount(() => window.removeEventListener('buff:android-back', handleNati
             </AlertDialogHeader>
             <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
             <AlertDialogFooter class="pt-0">
-                <AlertDialogCancel variant="ghost" size="sm" :disabled="processing" @click="emit('cancel')">{{ cancelLabel }}</AlertDialogCancel>
+                <AlertDialogCancel data-dialog-cancel variant="ghost" size="sm" :disabled="processing" @click="emit('cancel')">{{ cancelLabel }}</AlertDialogCancel>
                 <Button
                     type="button"
                     variant="destructive-solid"

@@ -34,7 +34,7 @@ test('refreshes the recipe drawer after saving and closes it only after logging 
 
 const recipeSource = readFileSync(new URL('../resources/js/Components/RecipeMode.vue', import.meta.url), 'utf8');
 const mealEditorSource = readFileSync(new URL('../resources/js/Components/Add/MealEditor.vue', import.meta.url), 'utf8');
-const addSource = readFileSync(new URL('../resources/js/Pages/Add.vue', import.meta.url), 'utf8');
+const addSource = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
 const themeSource = readFileSync(new URL('../resources/css/app.css', import.meta.url), 'utf8');
 
 function recipeEditor() {

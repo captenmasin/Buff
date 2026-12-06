@@ -229,7 +229,7 @@ private fun showReminder(context: Context, id: String, row: JSONObject, date: St
     reminderChannel(context)
     val title = if (id == "supplements") "Supplements" else id.replaceFirstChar { it.titlecase() }
     val body = if (id == "supplements") "Time to take ${row.getString("name")}." else "Time to log your $id in Buff."
-    val url = if (id == "supplements") "/settings/reminders" else "/add?mode=food&meal=$id&date=$date"
+    val url = if (id == "supplements") "/settings/reminders" else "/?add=food&meal=$id&date=$date"
     val builder = NotificationCompat.Builder(context, REMINDER_CHANNEL).setSmallIcon(R.drawable.buff_notification).setContentTitle(title).setContentText(body).setAutoCancel(true)
     context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { intent ->
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("notification_url", url)

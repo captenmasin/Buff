@@ -663,8 +663,8 @@ onBeforeUnmount(() => {
         />
 
         <Card v-if="!photo || analysisContext" :class="embedded ? 'flex-1 border-0 p-0 shadow-none' : ''">
-            <div v-if="previousCustomMeals.length && !analysisContext" class="previous-custom-foods t-acc" :data-open="previousCustomFoodsOpen">
-                <button ref="previousCustomFoods" type="button" class="t-acc-head flex min-h-11 w-full items-center gap-2 text-left text-sm font-medium" :aria-expanded="previousCustomFoodsOpen" :aria-controls="previousCustomFoodsId" @click="previousCustomFoodsOpen = !previousCustomFoodsOpen">
+            <div v-if="previousCustomMeals.length && !analysisContext" class="previous-custom-foods t-acc" :class="embedded ? '-mx-5' : '-mx-4'" :data-open="previousCustomFoodsOpen">
+                <button ref="previousCustomFoods" type="button" class="t-acc-head flex min-h-11 w-full items-center gap-2 text-left text-sm font-medium" :class="embedded ? 'px-5' : 'px-4'" :aria-expanded="previousCustomFoodsOpen" :aria-controls="previousCustomFoodsId" @click="previousCustomFoodsOpen = !previousCustomFoodsOpen">
                     <History :size="16" class="text-muted-foreground" aria-hidden="true" />
                     <span class="flex-1">Saved and recent foods</span>
                     <span class="t-acc-chevron text-muted-foreground" aria-hidden="true">
@@ -679,7 +679,8 @@ onBeforeUnmount(() => {
                                 :key="meal.id"
                                 type="button"
                                 variant="ghost"
-                                class="h-auto min-h-14 w-full min-w-0 justify-start whitespace-normal rounded-none px-0 py-3 text-left"
+                                class="h-auto min-h-14 w-full min-w-0 justify-start whitespace-normal rounded-none py-3 text-left"
+                                :class="embedded ? 'px-5' : 'px-4'"
                                 @click="selectPreviousCustomMeal(meal)"
                             >
                                 <span class="min-w-0 flex-1">
@@ -785,23 +786,30 @@ onBeforeUnmount(() => {
                     </button>
                     <div :id="nutritionPanelId" class="t-acc-panel" :inert="Boolean(analysisContext) && !nutritionEditorOpen" :aria-hidden="Boolean(analysisContext) && !nutritionEditorOpen" @invalid.capture="analysisContext && revealNutritionValidation($event)">
                         <div class="t-acc-panel-inner">
-                            <div class="grid grid-cols-3 gap-2">
-                                <label v-for="field in customMealMacroFields" :key="field[0]">
-                                    <span class="field-label">{{ field[1] }} (g)</span>
-                                    <Input
-                                        v-model.number="customMealForm[field[0]]"
+                            <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,6rem),1fr))] gap-2">
+                                <div v-for="field in customMealMacroFields" :key="field[0]" class="min-w-0">
+                                    <label :for="`${nutritionPanelId}-${field[0]}`" class="field-label">{{ field[1] }} (g)</label>
+                                    <NumberField
+                                        :model-value="customMealForm[field[0]] === '' ? null : Number(customMealForm[field[0]])"
                                         :name="field[0]"
-                                        type="number"
-                                        inputmode="decimal"
-                                        min="0"
-                                        max="1000"
-                                        step="any"
-                                        placeholder="0"
-                                        class="mt-1 px-2 text-right font-semibold"
-                                        @update:model-value="updateCustomMacro(field[0])"
-                                    />
-                                    <span v-if="customMealForm.errors[field[0]]" class="mt-1 block text-sm text-destructive" role="alert">{{ customMealForm.errors[field[0]] }}</span>
-                                </label>
+                                        :min="0"
+                                        :max="1000"
+                                        :step="1"
+                                        :step-snapping="false"
+                                        :format-options="{useGrouping: false, maximumFractionDigits: 2}"
+                                        :focus-on-change="false"
+                                        disable-wheel-change
+                                        class="mt-1"
+                                        @update:model-value="value => { customMealForm[field[0]] = value == null ? '' : String(value); updateCustomMacro(field[0]); }"
+                                    >
+                                        <div class="relative min-w-0 rounded-lg border border-input bg-card">
+                                            <NumberFieldDecrement class="flex h-12 w-8 items-center justify-center p-0" :aria-label="`Decrease ${field[1].toLowerCase()}`" />
+                                            <NumberFieldInput :id="`${nutritionPanelId}-${field[0]}`" placeholder="0" class="h-12 border-0 bg-transparent px-8 text-base font-semibold tabular-nums md:text-base dark:bg-transparent" :aria-invalid="Boolean(customMealForm.errors[field[0]])" :aria-describedby="customMealForm.errors[field[0]] ? `${nutritionPanelId}-${field[0]}-error` : undefined" />
+                                            <NumberFieldIncrement class="flex h-12 w-8 items-center justify-center p-0" :aria-label="`Increase ${field[1].toLowerCase()}`" />
+                                        </div>
+                                    </NumberField>
+                                    <span v-if="customMealForm.errors[field[0]]" :id="`${nutritionPanelId}-${field[0]}-error`" class="mt-1 block text-sm text-destructive" role="alert">{{ customMealForm.errors[field[0]] }}</span>
+                                </div>
                             </div>
 
                             <div v-if="isLabelReview" class="mt-4">

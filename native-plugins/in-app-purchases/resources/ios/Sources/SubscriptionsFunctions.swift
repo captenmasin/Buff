@@ -23,9 +23,19 @@ enum SubscriptionsFunctions {
     class Configure: BridgeFunction {
         func execute(parameters: [String: Any]) throws -> [String: Any] {
             guard let apiKey = parameters["api_key"] as? String,
-                  apiKey.range(of: #"^(appl|test)_[A-Za-z0-9]+$"#, options: .regularExpression) != nil else {
-                throw BridgeError.invalidParameters("api_key must be an iOS or Test Store public SDK key")
+                  apiKey.range(of: #"^appl_[A-Za-z0-9]+$"#, options: .regularExpression) != nil else {
+                throw BridgeError.invalidParameters("api_key must be an iOS public SDK key")
             }
+
+            var resolvedApiKey = apiKey
+            #if DEBUG && targetEnvironment(simulator)
+            if let testApiKey = parameters["test_api_key"] as? String, !testApiKey.isEmpty {
+                guard testApiKey.range(of: #"^test_[A-Za-z0-9]+$"#, options: .regularExpression) != nil else {
+                    throw BridgeError.invalidParameters("test_api_key must be a Test Store public SDK key")
+                }
+                resolvedApiKey = testApiKey
+            }
+            #endif
 
             guard let appUserID = parameters["app_user_id"] as? String,
                   UUID(uuidString: appUserID) != nil else {
@@ -33,7 +43,7 @@ enum SubscriptionsFunctions {
             }
 
             if !Purchases.isConfigured {
-                Purchases.configure(withAPIKey: apiKey, appUserID: appUserID)
+                Purchases.configure(withAPIKey: resolvedApiKey, appUserID: appUserID)
 
                 return BridgeResponse.success(data: ["configured": true, "switching_account": false])
             }

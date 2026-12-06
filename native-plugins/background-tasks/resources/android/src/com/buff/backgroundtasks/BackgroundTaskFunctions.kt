@@ -669,7 +669,7 @@ private fun showMealReminder(context: Context, mealId: String) {
     context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { launchIntent ->
         launchIntent
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            .putExtra("notification_url", "/add?mode=food&meal=$mealId")
+            .putExtra("notification_url", "/?add=food&meal=$mealId")
 
         notification.setContentIntent(PendingIntent.getActivity(
             context,

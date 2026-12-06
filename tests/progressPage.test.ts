@@ -1,4 +1,6 @@
 import {DropdownMenuRoot as DropdownMenu, DropdownMenuTrigger} from 'reka-ui';
+import {PopoverRoot as Popover, PopoverContent, PopoverTrigger} from 'reka-ui';
+import {parseDate} from '@internationalized/date';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
@@ -12,6 +14,7 @@ import {measurementFields, type MeasurementKey} from '../resources/js/progressMe
 import {progressPhotoPoses, progressPhotoLabels, progressPhotoCaptureLabels, isProgressPhotoPose, selectPoseOverlays} from '../resources/js/progressPhotos.ts';
 
 const source = readFileSync(new URL('../resources/js/Pages/Progress.vue', import.meta.url), 'utf8');
+const columnsSource = readFileSync(new URL('../resources/js/Pages/ProgressColumns.vue', import.meta.url), 'utf8');
 const swipeSource = readFileSync(new URL('../resources/js/Components/SwipeActions.vue', import.meta.url), 'utf8');
 
 test('updates numeric readings and keeps cleared optional fields empty', () => {
@@ -162,6 +165,7 @@ async function overview(latest: {date: string; weight_kg: number; body_fat_perce
         components: {
             Head: {template: '<span />'},
             PageHeader: {template: '<header><h1><slot /></h1><slot name="actions" /></header>'},
+            ProgressColumns: {props: ['columns', 'hasLatest'], template: columnsSource.match(/<template>([^]*)<\/template>/)?.[1]},
             Button: {template: '<button><slot /></button>'},
             Tabs: {props: ['modelValue', 'options', 'label'], template: '<div role="group" :aria-label="label"><button v-for="option in options" :aria-pressed="modelValue === option.value">{{ option.label }}</button></div>'},
             Link: {props: ['href'], template: '<a :href="href"><slot /></a>'},
@@ -182,7 +186,7 @@ async function overview(latest: {date: string; weight_kg: number; body_fat_perce
             BodyMeasurements: {template: '<section />'},
         },
         setup: () => ({
-            isMobile: false, latest, history, historyMonths: historyMonthState(history).months, hasHistory: history.length > 0, metricDrawerOpen: false,
+            isMobile: false, progressColumns: false, latest, history, historyMonths: historyMonthState(history).months, hasHistory: history.length > 0, metricDrawerOpen: false,
             collapsedHistoryMonths: collapsedMonths ? new Set(collapsedMonths) : historyState.collapsed,
             latestWeight: latest?.weight_kg, displayTargetWeight: targetWeight, hasTrendDelta: false,
             trend: null, hasDelta: delta !== null, delta, currentBmi: null, displayHeight: null,
@@ -395,7 +399,7 @@ test('prevents another measurement submission while saving or uploading photos',
 });
 
 async function measurementEditor(options: {mobile?: boolean; editing?: boolean; loading?: boolean; loadError?: string; dateError?: string; saving?: boolean; notesError?: string; expanded?: boolean; latestWeight?: number; weightUnit?: 'kg' | 'lb'; latestBodyFat?: number; measurementUnit?: 'cm' | 'in'; measurements?: Partial<Record<MeasurementKey, number>>} = {}) {
-    const start = source.indexOf('<form class="flex min-h-0 flex-1 flex-col"');
+    const start = source.indexOf('<form', source.indexOf('labelled-by="log-measurement-title"'));
     const template = source.slice(start, source.indexOf('</form>', start) + 7);
     const icon = {template: '<svg />'};
     const metricForm = {date: '2026-12-03', weight_kg: options.editing ? 80 : '', body_fat_percent: options.editing ? 20 : '',
@@ -406,13 +410,14 @@ async function measurementEditor(options: {mobile?: boolean; editing?: boolean; 
         template,
         directives: {'form-feedback': {getSSRProps: () => ({})}},
         components: {
-            Input: {props: ['modelValue'], template: '<input :value="modelValue">'},
+            Popover, PopoverTrigger, PopoverContent,
+            Calendar: {template: '<div />'},
             NumberField, NumberFieldInput, NumberFieldDecrement, NumberFieldIncrement,
             Textarea: {props: ['modelValue'], template: '<textarea>{{ modelValue }}</textarea>'},
             Button: {props: ['disabled', 'loading'], template: '<button :disabled="disabled || loading"><slot /></button>'},
             Camera: icon, CaretDown: icon, X: icon, ImageIcon: icon,
         },
-        setup: () => ({isMobile: Boolean(options.mobile), metricDateInputKey: 0, mobileFormPhotos: [], metricForm, today: '2026-12-03', metricBusy: Boolean(options.saving), editingMetric: Boolean(options.editing),
+        setup: () => ({isMobile: Boolean(options.mobile), metricDatePickerOpen: false, metricDateFormatter: new Intl.DateTimeFormat('en-GB', {day: 'numeric', month: 'short', year: 'numeric'}), parseDate, parseLocalDate, mobileFormPhotos: [], metricForm, today: '2026-12-03', metricBusy: Boolean(options.saving), editingMetric: Boolean(options.editing),
             metricDateLoading: Boolean(options.loading), metricLoadError: options.loadError ?? '', photoUploading: false,
             preferences: {weight_unit: options.weightUnit ?? 'kg', measurement_unit: options.measurementUnit ?? 'cm'}, weightMinimum: 20, weightMaximum: 1000,
             latest: options.latestBodyFat == null ? null : {body_fat_percent: options.latestBodyFat},
@@ -459,14 +464,13 @@ test('provides labelled increment and decrement buttons for every measurement', 
 });
 
 for (const editing of [false, true]) {
-    test(`keeps the ${editing ? 'save' : 'add'} action in the scrolling form content without a divider`, async () => {
+    test(`keeps the ${editing ? 'save' : 'add'} action outside the scrolling fields`, async () => {
         const html = await measurementEditor({editing});
 
         assert.match(html, new RegExp(editing ? 'Save changes' : 'Add measurement'));
-        assert.match(html, /<\/fieldset>\s*<footer[^>]*data-measurement-footer/);
+        assert.match(html, /<\/fieldset>\s*<\/div>\s*<footer[^>]*data-measurement-footer/);
         assert.match(html, /<footer[^]*?<button[^>]*type="submit"/);
-        assert.match(html, /<\/footer>\s*<\/div>\s*<\/form>/);
-        assert.doesNotMatch(html.match(/<footer[^>]*>/)?.[0] ?? '', /border|sticky|fixed/);
+        assert.match(html, /<\/footer>\s*<\/form>/);
         assert.match(html, /name="chest_cm"/);
         assert.match(html, /name="thigh_cm"/);
         assert.doesNotMatch(html, /<details[^]*?Body measurements/);
@@ -564,11 +568,11 @@ function mobileDraft(mobile = true) {
     }).join('\n');
     return new Function('ref', 'reactive', `
         const isMobile = ref(${mobile}), metricBusy = ref(false), metricDrawerOpen = ref(true);
-        const pendingMetricAction = ref(null), metricDateInputKey = ref(0), selectedPhotoCount = ref(0);
+        const pendingMetricAction = ref(null), metricDatePickerOpen = ref(true), selectedPhotoCount = ref(0);
         const metricForm = reactive({date: '2026-12-04', weight_kg: 82.4, notes: 'Morning', isDirty: false});
         const clearSelectedPhotos = () => {selectedPhotoCount.value = 0;};
         ${stripTypeScriptTypes(declarations)}
-        return {metricForm, metricBusy, metricDrawerOpen, pendingMetricAction, selectedPhotoCount, requestMetricDate, closeMetricDrawer, discardMetricDraft};
+        return {metricForm, metricBusy, metricDrawerOpen, metricDatePickerOpen, pendingMetricAction, selectedPhotoCount, requestMetricDate, closeMetricDrawer, discardMetricDraft};
     `)(ref, reactive);
 }
 
@@ -606,8 +610,11 @@ test('changes a dirty mobile date only after confirmation and leaves pristine da
     const state = mobileDraft();
     state.requestMetricDate('2026-12-03');
     assert.equal(state.metricForm.date, '2026-12-03');
+    assert.equal(state.metricDatePickerOpen.value, false);
     state.metricForm.isDirty = true;
+    state.metricDatePickerOpen.value = true;
     state.requestMetricDate('2026-12-02');
+    assert.equal(state.metricDatePickerOpen.value, false);
     assert.equal(state.metricForm.date, '2026-12-03');
     state.discardMetricDraft();
     assert.equal(state.metricForm.date, '2026-12-02');

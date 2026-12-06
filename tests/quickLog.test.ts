@@ -26,20 +26,17 @@ test('labels grams, millilitres, recipe servings and missing portions', () => {
     assert.equal(foodPortionLabel({...food, portion_quantity: null}), 'Review');
 });
 
-test('preserves the selected day and meal when switching food entry methods', () => {
-    const source = readFileSync(new URL('../resources/js/Pages/Add.vue', import.meta.url), 'utf8');
-    const declaration = source.match(/function addModeUrl\([^]*?\n\}/)?.[0];
-    assert.ok(declaration);
-    const url = new Function('props', 'selectedMealType', `${stripTypeScriptTypes(declaration)}; return addModeUrl;`)(
-        {date: '2026-11-28', meal: 'breakfast'}, {value: 'dinner'},
+test('preserves the selected meal when switching food entry methods', () => {
+    const source = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
+    const declaration = source.match(/function openAddMode\([^]*?\n\}/)![0];
+    const opened: unknown[][] = [];
+    const open = new Function('openFoodEditor', 'openPhotoMeal', 'openAddDrawer', `${stripTypeScriptTypes(declaration)}; return openAddMode;`)(
+        (...args: unknown[]) => opened.push(args), (...args: unknown[]) => opened.push(args), (...args: unknown[]) => opened.push(args),
     );
-    for (const mode of ['photo', 'custom', 'recipe', 'food']) {
-        const params = new URL(url(mode), 'https://buff.test').searchParams;
-        assert.equal(params.get('date'), '2026-11-28');
-        assert.equal(params.get('meal'), 'dinner');
-        assert.equal(params.get('mode'), mode);
-    }
-    assert.equal(new URL(url('food', {meal: 'lunch'}), 'https://buff.test').searchParams.get('meal'), 'lunch');
+
+    for (const mode of ['custom', 'recipe', 'photo', 'food']) open(mode, {meal: 'dinner'});
+
+    assert.deepEqual(opened, [['custom', 'dinner'], ['custom', 'dinner'], ['dinner', 'meal'], ['dinner']]);
 });
 
 function quickLogControls(meal: string | null = null) {

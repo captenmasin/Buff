@@ -127,7 +127,7 @@ test('allowlists only the three exact top-level routes', () => {
     assert.equal(isAdRoute('/'), true);
     assert.equal(isAdRoute('/settings/goals?tab=macros'), true);
     assert.equal(isAdRoute('/progress'), true);
-    assert.equal(isAdRoute('/add?mode=food&scan=1'), false);
+    assert.equal(isAdRoute('/?add=food&scan=1'), false);
     assert.equal(isAdRoute('/settings/goals/edit'), false);
     assert.equal(isAdRoute('/settings'), false);
     assert.equal(isAdRoute('/account/login'), false);
@@ -137,7 +137,7 @@ test('allowlists only the three exact top-level routes', () => {
 test('a fresh excluded route actively hides a stale native banner', async () => {
     const state = harness();
 
-    await state.coordinator.reconcile({...state.input, url: '/add?mode=food&scan=1'});
+    await state.coordinator.reconcile({...state.input, url: '/?add=food&scan=1'});
 
     assert.equal(state.bridgeLoads(), 1);
     assert.deepEqual(state.admob.calls, ['hide']);
@@ -158,9 +158,9 @@ test('leaving an eligible route cancels reconciliation still waiting for the nat
         const pending = coordinator.reconcile(input);
         await new Promise((resolve) => setImmediate(resolve));
         const leaving = leave === 'navigation'
-            ? coordinator.beforeNavigation('/add?mode=food&scan=1')
+            ? coordinator.beforeNavigation('/?add=food&scan=1')
             : leave === 'reconcile'
-                ? coordinator.reconcile({...input, url: '/add'})
+                ? coordinator.reconcile({...input, url: '/?add=choose'})
                 : coordinator.destroy();
 
         nativePlatform.resolve('android');

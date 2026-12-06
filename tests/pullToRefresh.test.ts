@@ -241,6 +241,31 @@ test('removes all touch listeners and clears feedback when the page unmounts', (
 const shell = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
 const refreshComponent = readFileSync(new URL('../resources/js/Components/PullToRefresh.vue', import.meta.url), 'utf8');
 
+test('registers the refresh gesture on iOS and Android and blocks it while a modal is open', () => {
+    const mount = refreshComponent.match(/onMounted\(\(\) => \{([^]*?)\n\}\);/)?.[1];
+    assert.ok(mount);
+
+    for (const nativePlatform of ['ios', 'android']) {
+        let options: {canRefresh: () => boolean; refresh: () => Promise<void>} | undefined;
+        let modalOpen = false;
+        const props = {disabled: false, refresh: async () => {}};
+        const register = new Function('document', 'navigator', 'surface', 'props', 'createPullToRefresh', 'updatePull', `let cleanup; ${stripTypeScriptTypes(mount)}`);
+        register(
+            {documentElement: {dataset: {nativePlatform}}, querySelector: () => modalOpen ? {} : null},
+            {onLine: true}, {value: {}}, props,
+            (_surface: unknown, configured: typeof options) => {options = configured; return () => {};}, () => {},
+        );
+
+        assert.ok(options, nativePlatform);
+        assert.equal(options.canRefresh(), true);
+        modalOpen = true;
+        assert.equal(options.canRefresh(), false);
+        modalOpen = false;
+        props.disabled = true;
+        assert.equal(options.canRefresh(), false);
+    }
+});
+
 function contentMotion() {
     const declaration = refreshComponent.match(/function updatePull\([^]*?\n}/)?.[0];
     assert.ok(declaration);
@@ -328,26 +353,32 @@ test('returns the content without refreshing after an incomplete or cancelled pu
     }
 });
 
-test('holds the sync lock until the current page reload completes on sync success or failure', async () => {
+test('joins a running sync and keeps refresh feedback until reload completes on success or failure', async () => {
     const declaration = shell.match(/async function syncOnResume\(\)[^]*?\n}/)?.[0];
     assert.ok(declaration);
     for (const syncFails of [false, true]) {
         const state = {value: false};
         let finish: () => void;
         let reloads = 0;
-        const refresh = new Function('page', 'navigator', 'syncInProgress', 'axios', 'router', 'applyReducedMotion', 'reconcileAds', 'configureCurrentAccount', `${stripTypeScriptTypes(declaration)}; return syncOnResume;`)(
+        const refresh = new Function('page', 'navigator', 'syncInProgress', 'axios', 'router', 'applyReducedMotion', 'reconcileAds', 'document', 'resumeSync', 'navigationPending', `let activeSync; ${stripTypeScriptTypes(declaration)}; return syncOnResume;`)(
             {props: {buff: {needs_sign_in: false}}}, {onLine: true}, state,
             {post: async () => {if (syncFails) throw new Error('Offline');}},
-            {reload: ({onFinish}: any) => {reloads++; finish = onFinish;}}, () => {}, () => {}, async () => {},
+            {reload: ({onFinish}: any) => {reloads++; finish = onFinish;}}, () => {}, () => {},
+            {documentElement: {dataset: {}, hasAttribute: () => false}},
+            async () => {if (syncFails) throw new Error('Offline');}, false,
         );
         const done = refresh();
         for (let i = 0; i < 5; i++) await Promise.resolve();
         assert.equal(state.value, true);
         assert.equal(reloads, 1);
-        await refresh();
+        let joinedFinished = false;
+        const joined = refresh().then(() => {joinedFinished = true;});
+        await Promise.resolve();
+        assert.equal(joinedFinished, false);
         assert.equal(reloads, 1);
         finish!();
-        await done;
+        await Promise.all([done, joined]);
+        assert.equal(joinedFinished, true);
         assert.equal(state.value, false);
     }
 });
@@ -360,4 +391,7 @@ test('compiles the refresh control and shell and keeps refresh as a pull gesture
     }
     assert.doesNotMatch(shell, /aria-label="Refresh"/);
     assert.match(shell, /:refresh="syncOnResume"/);
+    const refreshControl = shell.match(/<PullToRefresh[^>]*>/)?.[0];
+    assert.ok(refreshControl);
+    assert.doesNotMatch(refreshControl, /:disabled="[^"]*syncInProgress/);
 });

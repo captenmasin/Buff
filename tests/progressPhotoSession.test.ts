@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {parseDate} from '@internationalized/date';
 import {readFileSync} from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
 import test from 'node:test';
@@ -20,7 +21,7 @@ function session(options: {mobile?: boolean; startAtPose?: boolean; initialPhoto
     let nextTimer = 0, nextUrl = 0;
     const track = {stopCount: 0, stop() {this.stopCount++;}};
     const stream = {getTracks: () => [track]};
-    const props = reactive({mobile: options.mobile ?? false, startAtPose: options.startAtPose ?? false, initialPose: 'front', initialPhotos: options.initialPhotos ?? {}, savedPhotos: options.savedPhotos ?? [], overlays: {}, saving: false, error: '', saveImmediately: true});
+    const props = reactive({mobile: options.mobile ?? false, startAtPose: options.startAtPose ?? false, initialPose: 'front', initialPhotos: options.initialPhotos ?? {}, savedPhotos: options.savedPhotos ?? [], overlays: {}, saving: false, error: '', saveImmediately: true, dateEditable: true, today: '2026-12-06', date: '2026-12-06'});
     const document = {
         hidden: false,
         addEventListener() {}, removeEventListener() {},
@@ -29,15 +30,15 @@ function session(options: {mobile?: boolean; startAtPose?: boolean; initialPhoto
             toBlob: (callback: (blob: Blob) => void) => callback(new Blob(['photo'], {type: 'image/jpeg'})),
         }),
     };
-    const state = new Function('ref', 'computed', 'watch', 'nextTick', 'onMounted', 'onUnmounted', 'defineProps', 'defineEmits', 'navigator', 'document', 'window', 'URL', 'resizePhoto', 'hapticImpact', 'BridgeCall', 'nextProgressPhotoPose', 'progressPhotoPoses', 'progressPhotoLabels', 'setTimeout', 'clearTimeout', `
+    const state = new Function('ref', 'computed', 'watch', 'nextTick', 'onMounted', 'onUnmounted', 'defineProps', 'defineEmits', 'navigator', 'document', 'window', 'URL', 'resizePhoto', 'hapticImpact', 'BridgeCall', 'nextProgressPhotoPose', 'progressPhotoPoses', 'progressPhotoLabels', 'setTimeout', 'clearTimeout', 'parseDate', `
         ${stripTypeScriptTypes(script)}
-        return {pose, stage, photos, candidate, video, ready, starting, preparing, cameraError, cameraLoading, permissionDenied, timerSeconds, countdown, confirmDiscard, takePhoto, cancelCountdown, takePose, usePhoto, reviewSet, saveSession, requestClose, keepEditing, chooseFromLibrary, beginCapture, startCamera, stopCamera, handleVisibilityChange};
+        return {selectDate, selectedDate, datePickerOpen, pose, stage, photos, candidate, video, ready, starting, preparing, cameraError, cameraLoading, permissionDenied, timerSeconds, countdown, confirmDiscard, takePhoto, cancelCountdown, takePose, usePhoto, reviewSet, saveSession, requestClose, keepEditing, chooseFromLibrary, beginCapture, startCamera, stopCamera, handleVisibilityChange};
     `)(ref, computed, () => {}, nextTick, (fn: () => void) => mounted.push(fn), (fn: () => void) => unmounted.push(fn), () => props, () => (name: string, data: unknown) => emitted.push([name, data]),
         {mediaDevices: {getUserMedia: options.getCamera ?? (() => Promise.resolve(stream))}}, document,
         {addEventListener() {}, removeEventListener() {}},
         {createObjectURL: () => `blob:session-${++nextUrl}`, revokeObjectURL: (url: string) => revoked.push(url)},
         options.resize ?? (async (file: File) => file), () => {}, async () => {}, nextProgressPhotoPose, progressPhotoPoses, progressPhotoLabels,
-        (fn: () => void, delay: number) => {if (delay === 0) {fn(); return 0;} timers.set(++nextTimer, fn); return nextTimer;}, (id: number) => timers.delete(id));
+        (fn: () => void, delay: number) => {if (delay === 0) {fn(); return 0;} timers.set(++nextTimer, fn); return nextTimer;}, (id: number) => timers.delete(id), parseDate);
     state.video.value = {videoWidth: 1200, videoHeight: 1600, srcObject: null, play: async () => {}};
     return {...state, props, emitted, revoked, transforms, track, stream, document, mount: () => mounted.forEach(fn => fn()), unmount: () => unmounted.forEach(fn => fn()), tick: async () => {
         const pending = [...timers.values()]; timers.clear(); pending.forEach(fn => fn());
@@ -420,4 +421,22 @@ test('removing the last draft photo can be applied and is protected until confir
     state.keepEditing();
     state.saveSession();
     assert.deepEqual(state.emitted, [['save', {}]]);
+});
+
+
+test('allows today and earlier photo dates, rejects future dates, and closes after selection', () => {
+    const state = session({mobile: true});
+    for (const date of ['2026-12-06', '2026-12-05']) {
+        state.datePickerOpen.value = true;
+        state.selectDate(parseDate(date));
+        assert.deepEqual(state.emitted.at(-1), ['updateDate', date]);
+        assert.equal(state.datePickerOpen.value, false);
+    }
+    state.datePickerOpen.value = true;
+    state.selectDate(parseDate('2026-12-07'));
+    state.selectDate(undefined);
+    assert.equal(state.emitted.length, 2);
+    assert.equal(state.datePickerOpen.value, true);
+    state.props.date = '2026-12-19';
+    assert.equal(state.selectedDate.value.toString(), '2026-12-06');
 });

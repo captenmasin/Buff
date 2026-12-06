@@ -6,6 +6,7 @@ import {PhDrop as Droplet, PhEgg as Drumstick, PhBread as Wheat} from '@phosphor
 import {computed, createSSRApp, reactive, ref} from 'vue';
 import {renderToString} from 'vue/server-renderer';
 import {calorieRemainingAriaLabel} from '../resources/js/calorieRing.ts';
+import {totalWorkoutMinutes, workoutTypeIcons, workoutTypes, workoutEfforts} from '../resources/js/workoutLogging.ts';
 
 const source = readFileSync(new URL('../resources/js/Pages/Today.vue', import.meta.url), 'utf8');
 const logoSource = readFileSync(new URL('../resources/js/Components/BuffLogo.vue', import.meta.url), 'utf8');
@@ -33,7 +34,12 @@ function render(template: string, values: Record<string, unknown>) {
             PopoverTrigger: {template: '<div><slot /></div>'},
             PopoverContent: {template: '<div><slot /></div>'},
             Calendar: {template: '<div data-calendar-grid />'},
-            SwipeActions: {template: '<div><slot /></div>'},
+            SwipeActions: {
+                props: ['label'],
+                setup: () => ({showMenu: values.workoutsOnly === true}),
+                template: '<div><slot /><template v-if="showMenu"><button :aria-label="`Actions for ${label}`" /><slot name="menu" :close="() => {}" :trigger="null" :run="action => action()" /></template></div>',
+            },
+            DropdownMenuItem: {template: '<button><slot /></button>'},
             FoodThumbnail: {template: '<span class="size-10" />'},
             CalendarIcon: {template: '<svg />'},
             Settings: {template: '<svg />'},
@@ -45,7 +51,7 @@ function render(template: string, values: Record<string, unknown>) {
                 setup: () => ({publicAssetUrl: (path: string) => path}),
             },
         },
-        setup: () => ({workoutsOnly: false, dateLoading: false, week: [], roundupLoggedDays: 0, roundupChartMaximum: 1, path: '/', page: {props: {buff: {dev_url: null}}}, ...values}),
+        setup: () => ({workoutsOnly: false, dateLoading: false, week: [], roundupLoggedDays: 0, roundupChartMaximum: 1, path: '/', usesRightRail: false, usesExpandedPhone: false, usesUnfoldedPhone: false, page: {props: {buff: {dev_url: null}}}, totalWorkoutMinutes, workoutTypeIcons, workoutTypes, workoutEfforts, ...values}),
     }).provide('weight', 'duotone').provide('size', 24));
 }
 
@@ -66,14 +72,20 @@ test('shows the shared green header with a home link and the account’s Plus st
     assert.doesNotMatch(source, /<BuffLogo|home-header/);
 });
 
-test('opens Settings from a smaller gear at the top right of every app page', async () => {
+test('keeps the header Settings gear on ordinary layouts and leaves it to the rail on Duo', async () => {
     const shell = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
     const header = shell.match(/<header class="app-header[^]*?<\/header>/)?.[0];
     assert.ok(header);
 
-    for (const path of ['/', '/progress', '/workouts', '/settings', '/settings/goals', '/add']) {
-        const html = await render(header, {subscriptionActive: false, path});
-    assert.match(html, /class="ml-auto[^]*?href="\/settings" aria-label="Settings"[^]*?<svg size="20"/);
+    for (const path of ['/', '/progress', '/workouts', '/settings', '/settings/goals', '/?add=choose']) {
+        for (const layout of [{}, {usesRightRail: true}, {usesExpandedPhone: true}, {usesUnfoldedPhone: true}]) {
+            const declaration = shell.match(/const showsHeaderSettings = computed\([^\n]+/)![0];
+            const showsHeaderSettings = new Function('computed', 'usesTabletSettingsNavigation', 'usesRightRail', 'usesExpandedPhone', 'usesUnfoldedPhone', `${declaration}; return showsHeaderSettings;`)(
+                computed, ref(false), ref(layout.usesRightRail ?? false), ref(layout.usesExpandedPhone ?? false), ref(layout.usesUnfoldedPhone ?? false),
+            );
+            const html = await render(header, {subscriptionActive: false, path, ...layout, showsHeaderSettings});
+            assert.equal(html.includes('href="/settings" aria-label="Settings"'), Object.keys(layout).length === 0);
+        }
     }
 });
 
@@ -202,8 +214,8 @@ for (const workoutsOnly of [false, true]) test(`keeps date navigation on ${worko
 });
 
 test('keeps the same content layout for loading and loaded days, including populated meal rows', async () => {
-    const content = source.match(/^( +)<div class="grid min-w-0 items-start gap-4"[^]*?^\1<\/div>/m)?.[0];
-    const contentOpening = source.match(/<div class="grid min-w-0 items-start gap-4"[^>]*>/)?.[0];
+    const content = source.match(/^( +)<div class="[^"]*grid min-w-0 items-start gap-4"[^]*?^\1<\/div>/m)?.[0];
+    const contentOpening = source.match(/<div class="[^"]*grid min-w-0 items-start gap-4"[^>]*>/)?.[0];
     assert.ok(content);
     assert.ok(contentOpening);
 
@@ -319,7 +331,7 @@ function renderWorkouts(populated = false, workoutsOnly = true) {
     return render(workoutTemplate!, {
         workoutsOnly, showHealthConnect: true,
         syncHealthConnect: () => {},
-        canSyncHealthConnect: true, healthConnectLoading: false, healthImport: {name: 'Apple Health'},
+        canSyncHealthConnect: true, healthConnectLoading: false, healthImport: {name: 'Apple Health', state: {available: true}},
         summary: {date: '2026-12-01', log: {burned_calories: populated ? 320 : 0}, workouts: populated ? [{id: 'walk', title: 'Afternoon walk', calories_burned: 320, logged_time: '14:30'}] : []},
     });
 }
@@ -335,7 +347,8 @@ test('omits the workout section from Home for empty and populated days', async (
 test('shows logged workouts with their summary, edit and delete actions and health sync on the Workouts tab', async () => {
     const html = await renderWorkouts(true);
 
-    assert.match(html, /1 workout · 320 kcal/);
+    assert.match(html, /Calories burned/);
+    assert.match(html, /320<span[^>]*>kcal<\/span>/);
     assert.doesNotMatch(html, /id="today-workout-details" hidden/);
     assert.match(html, /Afternoon walk/);
     assert.match(html, /14:30/);
@@ -351,14 +364,13 @@ test('keeps workout details and health sync open on the Workouts destination, in
 
         assert.doesNotMatch(html, /id="today-workout-details" hidden|aria-expanded/);
         assert.match(html, /aria-label="Sync health workouts"/);
-        assert.match(html, /aria-label="Log workout"/);
-        assert.match(html.replace(/<!--[^]*?-->/g, ''), />Log workout<\/button>/);
-        assert.match(html, populated ? /Afternoon walk/ : /No workouts logged for this day/);
+        if (!populated) assert.match(html.replace(/<!--[^]*?-->/g, ''), />Log workout\s*<\/button>/);
+        assert.match(html, populated ? /Afternoon walk/ : /No workouts logged/);
     }
 });
 
 test('shows Workouts with its date picker and excludes the food dashboard', async () => {
-    const start = source.indexOf('        <div>\n            <div class="space-y-4">');
+    const start = source.indexOf('<div class="today-page">');
     assert.ok(start > 0);
     const template = source.slice(start, source.indexOf('\n        <AppSheet', start));
     const html = await render(template, {
@@ -370,6 +382,6 @@ test('shows Workouts with its date picker and excludes the food dashboard', asyn
 
     assert.match(html.replace(/<!--[^]*?-->/g, ''), /<h1>Workouts\s*<\/h1>/);
     assert.match(html, /aria-label="Select date, Tue 1 Dec"/);
-    assert.match(html, /No workouts logged for this day/);
+    assert.match(html, /No workouts logged/);
     assert.doesNotMatch(html, /Food diary|Daily summary|Weekly roundup|day streak/);
 });

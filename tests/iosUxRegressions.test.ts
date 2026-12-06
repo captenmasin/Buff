@@ -137,7 +137,7 @@ test('renders meal choices as a distinct selection control', () => {
     assert.doesNotMatch(mealTypePickerSource, /rounded-xl border border-border bg-muted p-3/);
     assert.match(mealTypePickerSource, /role="radiogroup" aria-label="Meal type"/);
     assert.match(mealTypePickerSource, /variant="surface"/);
-    assert.match(mealTypePickerSource, /modelValue === mealType \? 'bg-brand-violet\/10 text-link' : ''/);
+    assert.match(mealTypePickerSource, /modelValue === mealType \? 'bg-brand-violet\/10 text-link hover:bg-brand-violet\/15 dark:border-food dark:bg-food\/20 dark:font-semibold dark:text-food dark:hover:bg-food\/25' : ''/);
     assert.match(mealTypePickerSource, /:aria-checked="modelValue === mealType"/);
 });
 
@@ -175,7 +175,8 @@ test('uses cloud weight limits in the selected unit for onboarding and progress'
 });
 
 test('mirrors server profile and goal bounds while allowing optional selectors to clear', () => {
-    assert.equal(bodyProfileEditorSource.match(/<SelectItem :value="unsetSelection">Not set<\/SelectItem>/g)?.length, 2);
+    assert.equal(bodyProfileEditorSource.match(/<SelectItem :value="unsetSelection">Not set<\/SelectItem>/g)?.length, 1);
+    assert.match(bodyProfileEditorSource, /aria-label="Clear activity level" @click="activityLevel = ''"/);
     assert.match(bodyProfileEditorSource, /:min="50" :max="260"/);
     assert.match(goalsSource, /weightFromKg\(20, props\.preferences\.weight_unit\)/);
     assert.match(goalsSource, /:disabled="!form\.isDirty \|\| !targetsValid"/);

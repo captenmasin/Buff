@@ -27,6 +27,8 @@ class NavigationShell extends NativeComponent
 
     public bool $navigationVisible = false;
 
+    public bool $settingsOpen = false;
+
     public bool $dark = false;
 
     public string $appearance = 'system';
@@ -61,8 +63,7 @@ class NavigationShell extends NativeComponent
     #[On(OpenOfflineFoods::class)]
     public function openOfflineFoods(): void
     {
-        $this->source = '/settings?'.http_build_query(['native_shell' => '1', 'native_view' => $this->viewId]);
-        $this->navigate('/native/offline-foods');
+        $this->open('/settings/offline-barcodes');
     }
 
     public function onBackPressed(): void
@@ -84,21 +85,36 @@ class NavigationShell extends NativeComponent
 
     private function openDeepLink(string $uri): bool
     {
-        if (! str_starts_with($uri, '/') || str_starts_with($uri, '//') || ! static::routableDeepLink($uri)) {
+        if (! str_starts_with($uri, '/') || str_starts_with($uri, '//')) {
             return false;
         }
 
         $path = parse_url($uri, PHP_URL_PATH);
+        parse_str(parse_url($uri, PHP_URL_QUERY) ?? '', $query);
+        if ($path === '/add') {
+            $mode = $query['mode'] ?? 'choose';
+            $query['add'] = match ($mode) {
+                'barcode', 'search' => 'food',
+                'recipe' => 'custom',
+                default => $mode,
+            };
+            unset($query['mode']);
+            $path = $mode === 'workout' ? '/workouts' : '/';
+            $uri = $path.'?'.http_build_query($query);
+        }
+        if (! static::routableDeepLink($uri)) {
+            return false;
+        }
+
         if ($path === '/native') {
             return false;
         }
         if ($path === '/native/offline-foods') {
-            $this->navigate('/native/offline-foods');
+            $this->open('/settings/offline-barcodes');
 
             return true;
         }
 
-        parse_str(parse_url($uri, PHP_URL_QUERY) ?? '', $query);
         unset($query['native_shell'], $query['native_view']);
         $this->open($path, $query);
 
@@ -107,29 +123,52 @@ class NavigationShell extends NativeComponent
 
     public function home(): void
     {
-        $this->open('/');
+        $this->selectTab('/');
     }
 
     public function progress(): void
     {
-        $this->open('/progress');
+        $this->selectTab('/progress');
     }
 
     public function workouts(): void
     {
-        $this->open('/workouts');
+        $this->selectTab('/workouts');
+    }
+
+    public function showSettings(): void
+    {
+        $this->selectTab('/settings');
+    }
+
+    private function selectTab(string $path): void
+    {
+        if (System::isIos()) {
+            $this->selectPath($path);
+            nativephp_call('BuffNavigation.Navigate', json_encode(['path' => $path, 'viewId' => $this->viewId], JSON_THROW_ON_ERROR));
+
+            return;
+        }
+
+        $this->open($path);
     }
 
     public function showAdd(): void
     {
-        $query = [];
+        if (System::isIos()) {
+            nativephp_call('BuffNavigation.OpenAdd', json_encode(['viewId' => $this->viewId], JSON_THROW_ON_ERROR));
+
+            return;
+        }
+
+        $query = ['add' => 'choose'];
         if ($this->date !== null) {
             $query['date'] = $this->date;
         }
         if ($this->meal !== null) {
             $query['meal'] = $this->meal;
         }
-        $this->open('/add', $query);
+        $this->open('/', $query);
     }
 
     /** @param array<string, string> $query */
@@ -157,19 +196,14 @@ class NavigationShell extends NativeComponent
             return;
         }
 
-        $this->navigationVisible = $visible && $path !== '/settings' && ! str_starts_with($path, '/settings/');
+        $this->navigationVisible = $visible;
+        $this->settingsOpen = $path === '/settings' || str_starts_with($path, '/settings/');
         $this->dark = $dark;
         $this->date = $date;
         parse_str(parse_url($url ?? $path, PHP_URL_QUERY) ?? '', $query);
         $this->meal = is_string($query['meal'] ?? null) ? $query['meal'] : null;
 
-        $previousTab = $this->activeTab;
         $this->selectPath($path);
-
-        if ($previousTab !== $this->activeTab && System::isIos()) {
-            unset($query['native_shell'], $query['native_view']);
-            $this->open($path, $query);
-        }
     }
 
     private function selectPath(string $path): void

@@ -14,6 +14,18 @@
     },
     "bridge_functions": [
         {
+            "name": "BuffNavigation.SetSheetClose",
+            "ios": "NavigationFunctions.SetSheetClose"
+        },
+        {
+            "name": "BuffNavigation.Navigate",
+            "ios": "NavigationFunctions.Navigate"
+        },
+        {
+            "name": "BuffNavigation.OpenAdd",
+            "ios": "NavigationFunctions.OpenAdd"
+        },
+        {
             "name": "BuffNavigation.Back",
             "android": "com.buff.navigation.NavigationFunctions.Back"
         }

@@ -10,32 +10,25 @@ it('returns 404 for developer tools when disabled', function (): void {
     $this->get('/dev')->assertNotFound();
 });
 
-it('renders developer tools when enabled', function (): void {
+it('returns 404 for developer tools even with the old flag enabled', function (): void {
     config(['buff.dev_tools_enabled' => true]);
 
-    $this->get('/dev')->assertInertia(fn (Assert $page) => $page
-        ->component('Dev')
-        ->where('buff.dev_url', '/dev')
+    $this->get('/dev')->assertNotFound();
+});
+
+it('does not share a developer tools link', function (): void {
+    config(['buff.dev_tools_enabled' => true]);
+
+    $this->get('/settings/appearance')->assertInertia(fn (Assert $page) => $page
+        ->missing('buff.dev_url')
     );
 });
 
-it('shares the header link only when developer tools are enabled', function (bool $enabled, ?string $url): void {
-    config(['buff.dev_tools_enabled' => $enabled]);
-
-    $this->get('/settings/appearance')->assertInertia(fn (Assert $page) => $page
-        ->where('buff.dev_url', $url)
-    );
-})->with([
-    'disabled' => [false, null],
-    'enabled' => [true, '/dev'],
-]);
-
-it('requires a signed in account even when developer tools are enabled', function (): void {
-    config(['buff.dev_tools_enabled' => true]);
+it('returns 404 for developer tools when signed out', function (): void {
     $this->withMiddleware(EnsureBuffAccount::class);
     app(BuffCredentialStore::class)->clearToken();
 
-    $this->get('/dev')->assertRedirect(route('account.login'));
+    $this->get('/dev')->assertNotFound();
 });
 
 it('does not expose the removed progress header prototype', function (): void {

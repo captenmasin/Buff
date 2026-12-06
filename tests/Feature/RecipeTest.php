@@ -4,7 +4,6 @@ use App\Models\FoodProduct;
 use App\Models\MealEntry;
 use App\Models\Recipe;
 use App\Services\RecipeToCustomFoodConverter;
-use Inertia\Testing\AssertableInertia as Assert;
 
 it('saves a recipe in its drawer without leaving the current page', function (string $page): void {
     $this->from($page)->post('/recipes', [
@@ -62,7 +61,7 @@ it('creates a recipe and logs it as one meal entry', function (): void {
                 'fat_g' => 2,
             ],
         ],
-    ])->assertRedirect('/add?mode=recipe&date=2026-05-19');
+    ])->assertRedirect('/?add=custom&date=2026-05-19');
 
     $recipe = Recipe::query()->first();
 
@@ -88,7 +87,7 @@ it('creates a recipe and logs it as one meal entry', function (): void {
 });
 
 it('rejects an invalid redirect date before persisting a recipe', function (): void {
-    $this->from('/add?mode=recipe')
+    $this->from('/?add=custom')
         ->post('/recipes', [
             'date' => 'not-a-date',
             'name' => 'Overnight oats',
@@ -104,16 +103,16 @@ it('rejects an invalid redirect date before persisting a recipe', function (): v
                 'fat_g' => 5,
             ]],
         ])
-        ->assertRedirect('/add?mode=recipe')
+        ->assertRedirect('/?add=custom')
         ->assertSessionHasErrors('date');
 
     $this->assertDatabaseEmpty('recipes');
 });
 
 it('requires a name yield and ingredients before creating a recipe', function (): void {
-    $this->from('/add?mode=recipe&date=2026-05-19')
+    $this->from('/?add=custom&date=2026-05-19')
         ->post('/recipes', [])
-        ->assertRedirect('/add?mode=recipe&date=2026-05-19')
+        ->assertRedirect('/?add=custom&date=2026-05-19')
         ->assertSessionHasErrors([
             'name' => 'The name field is required.',
             'servings' => 'The servings field is required.',
@@ -142,9 +141,9 @@ it('rejects invalid recipe fields without creating a recipe', function (string $
     ];
     data_set($payload, $field, $value);
 
-    $this->from('/add?mode=recipe&date=2026-05-19')
+    $this->from('/?add=custom&date=2026-05-19')
         ->post('/recipes', $payload)
-        ->assertRedirect('/add?mode=recipe&date=2026-05-19')
+        ->assertRedirect('/?add=custom&date=2026-05-19')
         ->assertSessionHasErrors([$field => $message])
         ->assertOnlyInvalid([$field]);
 
@@ -194,7 +193,7 @@ it('saves recipe yield and name boundaries with their ingredient snapshot', func
         'name' => $name,
         'servings' => $servings,
         'items' => [$item],
-    ])->assertRedirect('/add?mode=recipe&date=2026-05-19')
+    ])->assertRedirect('/?add=custom&date=2026-05-19')
         ->assertSessionHasNoErrors()
         ->assertSessionHas('message', $name.' saved.');
 
@@ -278,13 +277,13 @@ it('updates a saved recipe and its ingredients', function (): void {
         'fat_g' => 6,
     ];
 
-    $this->from('/add?mode=recipe&date=2026-05-19')
+    $this->from('/?add=custom&date=2026-05-19')
         ->put("/recipes/{$recipe->id}", [
             'name' => 'Protein oats',
             'servings' => 2,
             'items' => [$updatedItem],
         ])
-        ->assertRedirect('/add?mode=recipe&date=2026-05-19')
+        ->assertRedirect('/?add=custom&date=2026-05-19')
         ->assertSessionHasNoErrors()
         ->assertSessionHas('message', 'Recipe updated.');
 
@@ -345,9 +344,9 @@ it('preserves a recipe and its logged meal when an update is invalid', function 
     ];
     data_set($payload, $field, $value);
 
-    $this->from('/add?mode=recipe&date=2026-05-19')
+    $this->from('/?add=custom&date=2026-05-19')
         ->put("/recipes/{$recipe->id}", $payload)
-        ->assertRedirect('/add?mode=recipe&date=2026-05-19')
+        ->assertRedirect('/?add=custom&date=2026-05-19')
         ->assertSessionHasErrors([$field => $message])
         ->assertOnlyInvalid([$field])
         ->assertSessionMissing('message');
@@ -525,21 +524,10 @@ it('opens saved recipes as custom food from legacy recipe links', function (): v
 
     app(RecipeToCustomFoodConverter::class)->convert();
 
-    $this->get('/add?mode=recipe')
-        ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page
-            ->component('Add')
-            ->where('mode', 'custom')
-            ->missing('recipes')
-            ->has('previousCustomMeals', 1)
-            ->where('previousCustomMeals.0.id', $recipe->id)
-            ->where('previousCustomMeals.0.name', 'Overnight oats')
-            ->where('previousCustomMeals.0.calories', 300)
-        );
-
-    $this->getJson('/add?mode=recipe')
-        ->assertOk()
-        ->assertJsonPath('props.previousCustomMeals.0.id', $recipe->id)
-        ->assertJsonPath('props.previousCustomMeals.0.name', 'Overnight oats')
-        ->assertJsonPath('props.previousCustomMeals.0.calories', 300);
+    $this->getJson('/custom-foods')
+        ->assertOk()->assertJsonMissingPath('recipes')
+        ->assertJsonCount(1, 'previousCustomMeals')
+        ->assertJsonPath('previousCustomMeals.0.id', $recipe->id)
+        ->assertJsonPath('previousCustomMeals.0.name', 'Overnight oats')
+        ->assertJsonPath('previousCustomMeals.0.calories', 300);
 });

@@ -29,7 +29,7 @@ test('loads the correct editor data for the selected day and meal without naviga
         const requests: any[] = [];
         const controls = editorControls(async (url, options) => {
             requests.push({url, options});
-            return {data: {props: {previousCustomMeals: [{id: 'food'}]}}};
+            return {data: {previousCustomMeals: [{id: 'food'}]}};
         });
         controls.open('custom', meal);
         await Promise.resolve();
@@ -37,15 +37,15 @@ test('loads the correct editor data for the selected day and meal without naviga
         assert.deepEqual(controls.context.value, {mode: 'custom', date: '2026-12-01', meal});
         assert.equal(controls.opened.value, true);
         assert.equal(controls.loaded.value, true);
-        assert.equal(requests[0].url, '/add');
-        assert.deepEqual(requests[0].options.params, {mode: 'custom', date: '2026-12-01'});
+        assert.equal(requests[0].url, '/custom-foods');
+        assert.equal(requests[0].options.params, undefined);
         assert.deepEqual(requests[0].options.headers, {Accept: 'application/json'});
         assert.deepEqual(controls.previousCustomMeals.value, [{id: 'food'}]);
     }
 });
 
 test('returns to the previous dialog only when the editor is not saving', () => {
-    const controls = editorControls(async () => ({data: {props: {}}}));
+    const controls = editorControls(async () => ({data: {}}));
     controls.open('custom');
     controls.busy.value = true;
     controls.back();
@@ -71,7 +71,7 @@ test('retains the editor while saving and ignores data returned after closing', 
     controls.close();
     assert.equal(controls.opened.value, false);
     assert.equal(signal?.aborted, true);
-    response.resolve({data: {props: {previousCustomMeals: [{id: 'late'}]}}});
+    response.resolve({data: {previousCustomMeals: [{id: 'late'}]}});
     await response.promise;
     assert.deepEqual(controls.previousCustomMeals.value, []);
 });
@@ -80,7 +80,7 @@ test('retries failed loading and retains the selected context', async () => {
     let fail = true;
     const controls = editorControls(async () => {
         if (fail) throw new Error('Offline');
-        return {data: {props: {previousCustomMeals: [{id: 'food'}]}}};
+        return {data: {previousCustomMeals: [{id: 'food'}]}};
     });
     controls.open('custom', 'dinner');
     await Promise.resolve();
@@ -102,12 +102,12 @@ test('a superseded request cannot replace a newly opened editor', async () => {
     });
     controls.open('custom', 'lunch');
     controls.open('custom', 'dinner');
-    responses[0].resolve({data: {props: {previousCustomMeals: [{id: 'old'}]}}});
+    responses[0].resolve({data: {previousCustomMeals: [{id: 'old'}]}});
     await responses[0].promise;
     assert.deepEqual(controls.previousCustomMeals.value, []);
     assert.equal(controls.loading.value, true);
     assert.equal(controls.loaded.value, false);
-    responses[1].resolve({data: {props: {previousCustomMeals: [{id: 'current'}]}}});
+    responses[1].resolve({data: {previousCustomMeals: [{id: 'current'}]}});
     await responses[1].promise;
     assert.equal(controls.context.value.mode, 'custom');
     assert.equal(controls.context.value.meal, 'dinner');
@@ -121,7 +121,7 @@ test('compiles the custom food drawer view', () => {
 
 
 test('returns directly to Add options from custom food without a recipe step', () => {
-    const controls = editorControls(async () => ({data: {props: {}}}));
+    const controls = editorControls(async () => ({data: {}}));
     controls.open('custom');
 
     controls.back();

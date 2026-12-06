@@ -5,7 +5,6 @@ use App\Http\Controllers\AppleHealthController;
 use App\Http\Controllers\BodyMetricPhotoController;
 use App\Http\Controllers\BrowserOfflineFoodController;
 use App\Http\Controllers\DashboardController;
-use App\Http\Controllers\DevController;
 use App\Http\Controllers\GoalController;
 use App\Http\Controllers\HealthConnectController;
 use App\Http\Controllers\MacroController;
@@ -52,7 +51,6 @@ Route::post('/reset-password', [AccountController::class, 'resetPassword']);
 
 Route::middleware(EnsureBuffAccount::class)->group(function (): void {
     Route::post('/native/offline-foods/open', OpenOfflineFoodsController::class);
-    Route::get('/dev', DevController::class)->name('dev');
 
     Route::get('/mcp-approve', [McpApprovalController::class, 'show'])->name('mcp.approval.show');
     Route::post('/mcp-approve', [McpApprovalController::class, 'store'])->name('mcp.approval.store');
@@ -81,6 +79,7 @@ Route::middleware(EnsureBuffAccount::class)->group(function (): void {
     Route::get('/settings/appearance', [SettingsController::class, 'appearance']);
     Route::get('/settings/offline-barcodes', [SettingsController::class, 'offlineBarcodes'])->name('settings.offline-barcodes');
     Route::post('/settings/offline-barcodes/check', [BrowserOfflineFoodController::class, 'check']);
+    Route::patch('/settings/offline-barcodes/preferences', [BrowserOfflineFoodController::class, 'preferences']);
     Route::post('/settings/offline-barcodes/download', [BrowserOfflineFoodController::class, 'store']);
     Route::get('/settings/offline-barcodes/progress/{download}', [BrowserOfflineFoodController::class, 'progress'])->whereUuid('download');
     Route::delete('/settings/offline-barcodes/download', [BrowserOfflineFoodController::class, 'destroy']);
@@ -128,7 +127,8 @@ Route::middleware(EnsureBuffAccount::class)->group(function (): void {
         ->whereNumber('index');
     Route::delete('/progress/body-metrics/{bodyMetric}/photos/{photo}', [BodyMetricPhotoController::class, 'destroy']);
 
-    Route::get('/add', [MealController::class, 'create']);
+    Route::get('/meals/recent', [MealController::class, 'recentFoods']);
+    Route::get('/custom-foods', [MealController::class, 'customFoods']);
     Route::post('/meals/quick-log', [QuickLogController::class, 'store'])->name('meals.quick-log');
     Route::delete('/meals/quick-log/{token}', [QuickLogController::class, 'destroy'])->whereUuid('token')->name('meals.quick-log.undo');
     Route::post('/barcode/lookup', [MealController::class, 'lookupBarcode']);

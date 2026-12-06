@@ -20,45 +20,24 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
-use Inertia\Inertia;
-use Inertia\Response;
 
 class MealController extends Controller
 {
     public function __construct(private readonly AnalyticsEventService $analytics) {}
 
-    public function create(Request $request, RecentFoodService $foods): Response|JsonResponse
+    public function recentFoods(Request $request, RecentFoodService $foods): JsonResponse
     {
         $validated = $request->validate(['date' => ['nullable', 'date']]);
-        $mode = $request->string('mode')->toString();
-        $mode = match ($mode) {
-            'barcode', 'search' => 'food',
-            'recipe' => 'custom',
-            default => $mode,
-        };
 
-        $meal = $request->string('meal')->toString();
-        $meal = in_array($meal, MealEntry::MEAL_TYPES, true) ? $meal : null;
-        $availableModes = ['food', 'custom', 'workout', 'photo'];
-
-        $props = [
-            'date' => isset($validated['date'])
-                ? Carbon::parse($validated['date'])->toDateString()
-                : today()->toDateString(),
-            'mealTypes' => MealEntry::MEAL_TYPES,
-            'meal' => $meal,
-            'mode' => in_array($mode, $availableModes, true) ? $mode : 'choose',
-            'autoScan' => $request->boolean('scan'),
+        return response()->json([
             'previousFoodEntries' => $foods->entries(),
             'recentMeals' => $foods->meals(isset($validated['date']) ? Carbon::parse($validated['date'])->toDateString() : today()->toDateString()),
-            'previousCustomMeals' => $this->previousCustomMeals(),
-        ];
+        ]);
+    }
 
-        if ($request->expectsJson() && ! $request->header('X-Inertia')) {
-            return response()->json(['props' => $props]);
-        }
-
-        return Inertia::render('Add', $props);
+    public function customFoods(): JsonResponse
+    {
+        return response()->json(['previousCustomMeals' => $this->previousCustomMeals()]);
     }
 
     public function lookupBarcode(Request $request, OpenFoodFactsService $openFoodFacts, PortionParser $portionParser): JsonResponse

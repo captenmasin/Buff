@@ -18,7 +18,7 @@ function numberInput(initial: number | string = '', options: Record<string, numb
     const script = source.match(/<script setup lang="ts">([^]*?)<\/script>/)![1].replace(/^import .*;$/gm, '');
     const state = new Function('defineModel', 'defineProps', 'withDefaults', 'onMounted', 'onBeforeUnmount', 'setTimeout', 'clearTimeout', 'window', 'document', `
         ${stripTypeScriptTypes(script)}
-        return {startHold, moveHold, releaseHold, activate};
+        return {startHold, moveHold, releaseHold, activate, preventNonNumericInput};
     `)(() => model, () => props, (value: unknown) => value, (callback: () => void) => mounted.push(callback), (callback: () => void) => unmounted.push(callback),
         (callback: () => void, delay: number) => { timers.set(++nextTimer, { at: now + delay, callback }); return nextTimer; }, (id: number) => timers.delete(id), window, document);
     const captures = new Set<number>();
@@ -126,4 +126,36 @@ test('keyboard and assistive activation still apply a single step', () => {
     state.activate(-1, { detail: 0 });
     assert.equal(state.model.value, 28);
     assert.equal(state.timers.size, 0);
+});
+
+test('whole-number answers reject letters, signs, exponents, and decimal separators', () => {
+    const state = numberInput(28);
+
+    for (const value of ['e', 'E', '+', '-', '.', ',', 'abc', '2e3', '28.5']) {
+        let prevented = false;
+        state.preventNonNumericInput({data: value, preventDefault() { prevented = true; }});
+        assert.equal(prevented, true, value);
+    }
+    for (const value of ['0', '28', '', null]) {
+        state.preventNonNumericInput({data: value, preventDefault() { assert.fail(`Rejected ${value}`); }});
+    }
+    assert.equal(state.model.value, 28);
+});
+
+test('decimal measurements accept numeric typing and paste while rejecting nonnumeric paste', () => {
+    const state = numberInput(165, {step: 0.1});
+
+    for (const paste of [false, true]) {
+        for (const value of ['165', '165.5', '165,5', '165.', '.5', '']) {
+            const event = {data: value, preventDefault() { assert.fail(`Rejected ${value}`); }};
+            state.preventNonNumericInput(paste ? {...event, clipboardData: {getData: () => value}} : event);
+        }
+        for (const value of ['165 lb', 'abc', '1e3', '-165', '+165', '165.5.2']) {
+            let prevented = false;
+            const event = {data: value, preventDefault() { prevented = true; }};
+            state.preventNonNumericInput(paste ? {...event, clipboardData: {getData: () => value}} : event);
+            assert.equal(prevented, true, value);
+        }
+    }
+    assert.equal(state.model.value, 165);
 });

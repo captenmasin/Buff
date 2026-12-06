@@ -14,7 +14,7 @@ const emit = defineEmits<{
 </script>
 
 <template>
-    <div class="mx-auto flex w-full max-w-sm flex-1 flex-col gap-4 pt-1">
+    <div class="flex w-full flex-1 flex-col gap-4 pt-1">
         <div class="relative rounded-3xl bg-brand-night p-4 text-brand-white">
             <img :src="publicAssetUrl('/logo-dark.svg')" alt="Buff" class="block h-7 w-auto" />
 

@@ -7,7 +7,55 @@ import {computed, nextTick, ref, watch} from 'vue';
 const source = readFileSync(new URL('../resources/js/Pages/Settings/OfflineBarcodes.vue', import.meta.url), 'utf8');
 const catalogue = {country: 'GB', status: 'ready', version: 'v1', products: 100, snapshot: {bytes: 2000}};
 
-function editor(available = true, initialCountry: string | null = null) {
+test('native downloads stay busy until background completion or failure', async () => {
+    for (const failed of [false, true]) {
+        const state = editor(true, 'GB', true);
+        const downloadId = '60000000-0000-4000-8000-000000000006';
+        state.client.post = async () => ({data: {pending: true, download_id: downloadId}});
+        await state.catalogueAction('download');
+        assert.equal(state.busy.value, 'download');
+        assert.deepEqual(state.notifications, []);
+        state.client.get = async () => ({data: failed
+            ? {stage: 'failed', percent: 0, error: 'Download interrupted'}
+            : {stage: 'finished', percent: 100, manifest: catalogue, catalogues: [catalogue]}});
+        await state.pollDownloadProgress(downloadId);
+        assert.equal(state.busy.value, null);
+        assert.equal(state.timers.size, 0);
+        assert.deepEqual(state.notifications, failed ? [] : ['Items downloaded']);
+        assert.equal(state.error.value, failed ? 'Download interrupted' : '');
+        assert.equal(state.installed.value.length, failed ? 0 : 1);
+    }
+});
+
+test('automatic updates queue the latest value while saving and expose failures for retry', async () => {
+    const state = editor(true, 'GB', true);
+    let finish!: () => void;
+    const saved: boolean[] = [];
+    state.client.patch = async (_url: string, payload: {automatic_updates: boolean}) => {
+        saved.push(payload.automatic_updates);
+        if (saved.length === 1) await new Promise<void>(resolve => { finish = resolve; });
+        return {data: {}};
+    };
+    state.automaticUpdates.value = false;
+    await nextTick();
+    assert.equal(state.preferenceStatus.value, 'saving');
+    state.automaticUpdates.value = true;
+    await nextTick();
+    finish();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(saved, [false, true]);
+    assert.equal(state.preferenceStatus.value, 'saved');
+    assert.deepEqual(state.notifications, []);
+    state.client.patch = async () => { throw new Error('offline'); };
+    state.automaticUpdates.value = false;
+    await nextTick();
+    assert.equal(state.preferenceStatus.value, 'error');
+    state.client.patch = async () => ({data: {}});
+    await state.saveAutomaticUpdates();
+    assert.equal(state.preferenceStatus.value, 'saved');
+});
+
+function editor(available = true, initialCountry: string | null = null, nativeDownloads = false) {
     const script = source.slice(source.indexOf('const country ='), source.indexOf('</script>'));
     const requests: unknown[] = [];
     const notifications: string[] = [];
@@ -21,12 +69,13 @@ function editor(available = true, initialCountry: string | null = null) {
         get: async (url: string) => { progressRequests.push(url); return {data: {stage: 'downloading', percent: 37}}; },
         post: async (url: string, payload: unknown) => { requests.push([url, payload]); return response; },
         delete: async (url: string, options: unknown) => { requests.push([url, options]); return response; },
+        patch: async (url: string, payload: unknown) => { requests.push([url, payload]); return {data: {}}; },
         isAxiosError: (exception: unknown) => Boolean(exception && typeof exception === 'object' && 'response' in exception),
     };
     const state = new Function('props', 'computed', 'ref', 'watch', 'onMounted', 'onBeforeUnmount', 'axios', 'toast', 'crypto', 'document', 'setTimeout', 'clearTimeout', `
         ${stripTypeScriptTypes(script)}
-        return {country, installed, manifest, busy, error, current, canDownload, downloadBytes, downloadProgress, catalogueAction};
-    `)({downloadCountry: initialCountry, installedCatalogues: [], browserDownloadsAvailable: available}, computed, ref, watch, (callback: () => void) => { mount = callback; }, (callback: () => void) => { unmount = callback; }, client, {success: (message: string) => notifications.push(message)}, {randomUUID: () => '60000000-0000-4000-8000-000000000006'}, {visibilityState: 'visible'}, (callback: () => void, delay: number) => { timers.set(++timerId, {callback, delay}); return timerId; }, (id: number) => timers.delete(id));
+        return {country, installed, manifest, busy, error, current, canDownload, downloadBytes, downloadProgress, catalogueAction, pollDownloadProgress, automaticUpdates, preferenceStatus, saveAutomaticUpdates};
+    `)({downloadCountry: initialCountry, installedCatalogues: [], browserDownloadsAvailable: available, nativeDownloads, automaticUpdates: true}, computed, ref, watch, (callback: () => void) => { mount = callback; }, (callback: () => void) => { unmount = callback; }, client, {success: (message: string) => notifications.push(message)}, {randomUUID: () => '60000000-0000-4000-8000-000000000006'}, {visibilityState: 'visible'}, (callback: () => void, delay: number) => { timers.set(++timerId, {callback, delay}); return timerId; }, (id: number) => timers.delete(id));
     return {...state, requests, notifications, response, client, progressRequests, mount, unmount, timers};
 }
 

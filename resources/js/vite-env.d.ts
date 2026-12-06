@@ -3,6 +3,10 @@
 declare module '#nativephp' {
     export function BridgeCall(method: string, params?: Record<string, unknown>): Promise<unknown>;
 
+    export const Device: {
+        getInfo(): Promise<{info: string}>;
+    };
+
     export const Browser: {
         auth(url: string): Promise<boolean>;
         inApp(url: string): Promise<boolean>;
@@ -41,6 +45,7 @@ declare module '#nativephp' {
 interface ImportMetaEnv {
     readonly VITE_REVENUECAT_IOS_PUBLIC_SDK_KEY?: string;
     readonly VITE_REVENUECAT_ANDROID_PUBLIC_SDK_KEY?: string;
+    readonly VITE_REVENUECAT_TEST_PUBLIC_SDK_KEY?: string;
 }
 
 interface Window {

@@ -5,6 +5,7 @@ import {createSSRApp} from 'vue';
 import {parse} from 'vue/compiler-sfc';
 import {renderToString} from 'vue/server-renderer';
 import {publicAssetUrl} from '../resources/js/publicAssetUrl.ts';
+import subscriptionsBridge from '../native-plugins/in-app-purchases/resources/js/in-app-purchases.js';
 import {
     completeSubscriptionConfiguration,
     configureSubscriptions,
@@ -16,6 +17,39 @@ import {
     subscriptionPlatform,
     subscriptionEvents,
 } from '../resources/js/subscriptions.ts';
+
+test('passes a separate optional simulator key without replacing the App Store key', async (context) => {
+    const requests: {method: string; params: Record<string, string>}[] = [];
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    Object.defineProperty(globalThis, 'document', {configurable: true, value: {querySelector: () => null}});
+    context.after(() => {
+        if (previous) Object.defineProperty(globalThis, 'document', previous);
+        else Reflect.deleteProperty(globalThis, 'document');
+    });
+    context.mock.method(globalThis, 'fetch', async (_url, options) => {
+        requests.push(JSON.parse(options!.body as string));
+        return Response.json({data: {configured: true}});
+    });
+
+    await subscriptionsBridge.configure('appl_store', 'qa-account', 'test_simulator');
+    await subscriptionsBridge.configure('appl_store', 'qa-account');
+
+    assert.deepEqual(requests.map(request => request.params), [
+        {api_key: 'appl_store', app_user_id: 'qa-account', test_api_key: 'test_simulator'},
+        {api_key: 'appl_store', app_user_id: 'qa-account'},
+    ]);
+});
+
+test('restricts the Test Store key override to debug iOS simulators', () => {
+    const swift = readFileSync(new URL('../native-plugins/in-app-purchases/resources/ios/Sources/SubscriptionsFunctions.swift', import.meta.url), 'utf8');
+    const override = swift.match(/#if DEBUG && targetEnvironment\(simulator\)([^]*?)#endif/)?.[1];
+
+    assert.ok(override);
+    assert.match(override, /parameters\["test_api_key"\]/);
+    assert.match(override, /resolvedApiKey = testApiKey/);
+    assert.doesNotMatch(swift.replace(override, ''), /resolvedApiKey = testApiKey/);
+    assert.match(swift, /\^appl_\[A-Za-z0-9\]\+\$/);
+});
 
 test('derives access only from a future server expiry', () => {
     const now = Date.parse('2026-08-29T12:00:00Z');

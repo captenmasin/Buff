@@ -7,9 +7,9 @@ it('keeps the native shortcut targets pointed at their add flows', function (): 
 
     expect($config)->toContain("env('NATIVEPHP_DEEPLINK_SCHEME', 'buff')")
         ->and($hook)
-        ->toContain('buff://add')
-        ->toContain('buff://add?mode=food&amp;scan=1')
-        ->toContain('buff://add?mode=workout')
+        ->toContain('buff:///?add=choose')
+        ->toContain('buff:///?add=food&amp;scan=1')
+        ->toContain('buff://workouts?add=workout')
         ->toContain('shortcut_scan_short')
         ->toContain('shortcut_workout_short')
         ->toContain('installAndroidAddShortcut')

@@ -13,6 +13,24 @@ class DailySummaryService
 {
     public function __construct(private NutritionCalculator $calculator) {}
 
+    /** @return array{date: string, consumed: int, goal: int}|null */
+    public function calorieProgressForDate(CarbonInterface $date): ?array
+    {
+        $goal = DailyGoal::query()->latest('updated_at')->first();
+
+        if ($goal === null) {
+            return null;
+        }
+
+        $burned = (int) WorkoutEntry::query()->whereDate('date', $date->toDateString())->sum('calories_burned');
+
+        return [
+            'date' => $date->toDateString(),
+            'consumed' => (int) MealEntry::query()->whereDate('date', $date->toDateString())->sum('calories'),
+            'goal' => $goal->calories + $this->calculator->eatenBackCalories($burned, AppPreference::current()->eatBack()),
+        ];
+    }
+
     public function forDate(CarbonInterface $date): array
     {
         $goal = DailyGoal::query()

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { NumberField, NumberFieldDecrement, NumberFieldIncrement, NumberFieldInput } from './ui/number-field';
+import ActivityLevelPicker from './ActivityLevelPicker.vue';
 import Select from './ui/select/Select.vue';
 import SelectContent from './ui/select/SelectContent.vue';
 import SelectItem from './ui/select/SelectItem.vue';
 import SelectTrigger from './ui/select/SelectTrigger.vue';
 import SelectValue from './ui/select/SelectValue.vue';
 import { computed, ref, watch } from 'vue';
-import { activityLevelOptions, type ActivityLevel, type Sex, sexOptions } from '../bodyProfile';
+import { type ActivityLevel, type Sex, sexOptions } from '../bodyProfile';
 import { feetAndInchesFromInches, inchesFromFeetAndInches, type HeightUnit } from '../bodyUnits';
 
 const age = defineModel<string | number>('age', { required: true });
@@ -20,13 +21,6 @@ const sexSelection = computed({
         sex.value = value === unsetSelection ? '' : value as Sex;
     },
 });
-const activitySelection = computed({
-    get: () => activityLevel.value || unsetSelection,
-    set: (value: string) => {
-        activityLevel.value = value === unsetSelection ? '' : value as ActivityLevel;
-    },
-});
-const selectedActivity = computed(() => activityLevelOptions.find((option) => option.value === activityLevel.value));
 const initialHeight = feetAndInchesFromInches(height.value);
 const heightFeet = ref<string | number>(initialHeight.feet);
 const heightInches = ref<string | number>(initialHeight.inches);
@@ -128,23 +122,11 @@ defineProps<{
             <span v-if="errors?.height_cm" id="profile-height-error" class="text-sm text-destructive" role="alert">{{ errors.height_cm }}</span>
         </div>
         <div class="grid gap-2 border-t border-border/60 pt-6">
-            <label for="profile-activity" class="text-sm font-medium">Activity level</label>
-            <Select v-model="activitySelection" name="activity_level">
-                <SelectTrigger id="profile-activity" class="rounded-xl border-transparent bg-muted/50 dark:bg-muted/50" :aria-invalid="Boolean(errors?.activity_level)" :aria-describedby="errors?.activity_level ? 'profile-activity-error' : selectedActivity ? 'profile-activity-description' : undefined">
-                    <SelectValue placeholder="Not set" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem :value="unsetSelection">Not set</SelectItem>
-                    <SelectItem v-for="option in activityLevelOptions" :key="option.value" :value="option.value">
-                        {{ option.label }}
-                        <template #description>
-                            {{ option.description }}
-                        </template>
-                    </SelectItem>
-                </SelectContent>
-            </Select>
-            <span v-if="selectedActivity" id="profile-activity-description" class="text-xs text-muted-foreground">{{ selectedActivity.description }}</span>
-            <span v-if="errors?.activity_level" id="profile-activity-error" class="text-sm text-destructive" role="alert">{{ errors.activity_level }}</span>
+            <div class="flex items-center justify-between gap-3">
+                <p class="text-sm font-medium">Activity level</p>
+                <button type="button" class="min-h-11 text-sm text-link disabled:opacity-50" :disabled="!activityLevel" aria-label="Clear activity level" @click="activityLevel = ''">Clear</button>
+            </div>
+            <ActivityLevelPicker v-model="activityLevel" :error="errors?.activity_level" />
         </div>
     </div>
 </template>

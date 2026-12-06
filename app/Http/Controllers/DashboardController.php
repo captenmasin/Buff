@@ -21,10 +21,6 @@ class DashboardController extends Controller
             return redirect('/onboarding');
         }
 
-        if ($request->query('add') === '1') {
-            return redirect('/add'.($request->filled('date') ? '?date='.$request->string('date')->toString() : ''));
-        }
-
         $validated = $request->validate(['date' => ['nullable', 'date']]);
         $date = isset($validated['date'])
             ? Carbon::parse($validated['date'])

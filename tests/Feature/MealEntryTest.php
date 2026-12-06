@@ -46,9 +46,9 @@ it('rejects invalid custom food without creating or changing a meal', function (
     $originalMeal = $existingMeal->fresh()->getRawOriginal();
     $payload[$field] = $value;
 
-    $this->from('/add?mode=custom&date=2026-05-19')
+    $this->from('/?add=custom&date=2026-05-19')
         ->post('/meals/custom', $payload)
-        ->assertRedirect('/add?mode=custom&date=2026-05-19')
+        ->assertRedirect('/?add=custom&date=2026-05-19')
         ->assertSessionHasErrors([$field => $message])
         ->assertOnlyInvalid([$field])
         ->assertSessionMissing('message');
@@ -192,11 +192,10 @@ it('creates a barcode meal from a product portion', function (): void {
         ->and($entry->source_type)->toBe(MealEntry::SOURCE_BARCODE);
 });
 
-it('rejects invalid add-screen dates without a server error', function (): void {
-    $this->from('/add')
-        ->get('/add?date=not-a-date')
-        ->assertRedirect('/add')
-        ->assertSessionHasErrors('date');
+it('rejects invalid recent-food dates without a server error', function (): void {
+    $this->getJson('/meals/recent?date=not-a-date')
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['date']);
 });
 
 it('creates a barcode meal from a liquid product portion', function (): void {
@@ -225,48 +224,31 @@ it('creates a barcode meal from a liquid product portion', function (): void {
         ->and($entry->portion_unit)->toBe('ml');
 });
 
-it('passes a selected meal type to the add page', function (): void {
-    $this->get('/add?mode=food&meal=lunch&date=2026-05-19')
-        ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page
-            ->component('Add')
-            ->where('mode', 'food')
-            ->where('meal', 'lunch')
-            ->where('date', '2026-05-19')
-        );
+it('keeps the selected day and meal in food-card links on Today', function (): void {
+    $this->get('/?add=food&meal=lunch&date=2026-05-19&skip_onboarding=1')
+        ->assertOk()->assertInertia(fn (Assert $page) => $page->component('Today')
+        ->url('/?add=food&date=2026-05-19&meal=lunch&skip_onboarding=1')
+        ->where('summary.date', '2026-05-19'));
 });
 
-it('opens the add page in scan mode', function (): void {
-    $this->get('/add?mode=food&scan=1')
-        ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page
-            ->component('Add')
-            ->where('mode', 'food')
-            ->where('autoScan', true)
-        );
+it('keeps barcode-card links on Today', function (): void {
+    $this->get('/?add=food&scan=1&skip_onboarding=1')
+        ->assertOk()->assertInertia(fn (Assert $page) => $page->component('Today')
+        ->url('/?add=food&scan=1&skip_onboarding=1'));
 });
 
-it('ignores an invalid meal deep-link value', function (): void {
-    $this->get('/add?mode=custom&meal=nonsense')
-        ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page
-            ->component('Add')
-            ->where('mode', 'custom')
-            ->where('meal', null)
-        );
+it('does not expose an unvalidated meal value as a page prop', function (): void {
+    $this->get('/?add=custom&meal=nonsense&skip_onboarding=1')
+        ->assertOk()->assertInertia(fn (Assert $page) => $page->component('Today')->missing('meal'));
 });
 
-it('opens the add launcher with its chooser and preserves dates', function (): void {
-    $this->get('/add?date=2026-05-19')
-        ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page
-            ->component('Add')
-            ->where('mode', 'choose')
-            ->where('date', '2026-05-19')
-        );
+it('opens food-card links on Today with the selected date', function (): void {
+    $this->get('/?add=choose&date=2026-05-19&skip_onboarding=1')
+        ->assertOk()->assertInertia(fn (Assert $page) => $page->component('Today')
+        ->where('summary.date', '2026-05-19'));
 });
 
-it('passes unique recent previous food entries to add page', function (): void {
+it('returns unique recent food entries for food cards', function (): void {
     $product = FoodProduct::query()->create([
         'barcode' => '1234567890123',
         'name' => 'Yoghurt',
@@ -310,19 +292,15 @@ it('passes unique recent previous food entries to add page', function (): void {
         'updated_at' => now()->addSecond(),
     ])->save();
 
-    $this->get('/add?mode=food')
-        ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page
-            ->component('Add')
-            ->has('previousFoodEntries', 2)
-            ->where('previousFoodEntries.0.name', 'Overnight oats')
-            ->where('previousFoodEntries.0.source_type', MealEntry::SOURCE_RECIPE)
-            ->where('previousFoodEntries.1.name', 'Yoghurt')
-            ->where('previousFoodEntries.1.image_url', 'https://images.example/yoghurt.jpg')
-        );
+    $this->getJson('/meals/recent')
+        ->assertOk()->assertJsonCount(2, 'previousFoodEntries')
+        ->assertJsonPath('previousFoodEntries.0.name', 'Overnight oats')
+        ->assertJsonPath('previousFoodEntries.0.source_type', MealEntry::SOURCE_RECIPE)
+        ->assertJsonPath('previousFoodEntries.1.name', 'Yoghurt')
+        ->assertJsonPath('previousFoodEntries.1.image_url', 'https://images.example/yoghurt.jpg');
 });
 
-it('passes unique recent previous custom meals to add page', function (): void {
+it('returns unique recent custom meals for the custom-food card', function (): void {
     $olderDuplicate = MealEntry::query()->create([
         'date' => '2026-05-17',
         'meal_type' => 'breakfast',
@@ -364,47 +342,27 @@ it('passes unique recent previous custom meals to add page', function (): void {
         'fat_g' => 4,
     ]);
 
-    $this->get('/add?mode=custom')
-        ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page
-            ->component('Add')
-            ->where('mode', 'custom')
-            ->has('previousCustomMeals', 2)
-            ->where('previousCustomMeals.0.name', 'Protein snack')
-            ->where('previousCustomMeals.0.portion_quantity', 90)
-            ->where('previousCustomMeals.0.portion_unit', 'g')
-            ->where('previousCustomMeals.1.name', 'Chicken bowl')
-            ->where('previousCustomMeals.1.portion_quantity', 350)
-        );
-
-    $this->getJson('/add?mode=custom')
-        ->assertOk()
-        ->assertJsonPath('props.previousCustomMeals.0.name', 'Protein snack')
-        ->assertJsonPath('props.previousCustomMeals.1.name', 'Chicken bowl');
+    $this->getJson('/custom-foods')
+        ->assertOk()->assertJsonCount(2, 'previousCustomMeals')
+        ->assertJsonPath('previousCustomMeals.0.name', 'Protein snack')
+        ->assertJsonPath('previousCustomMeals.0.portion_quantity', 90)
+        ->assertJsonPath('previousCustomMeals.0.portion_unit', 'g')
+        ->assertJsonPath('previousCustomMeals.1.name', 'Chicken bowl')
+        ->assertJsonPath('previousCustomMeals.1.portion_quantity', 350);
 });
 
-it('loads Add drawer data as JSON after an asset update', function (string $mode): void {
-    $this->getJson("/add?mode={$mode}&date=2026-05-19&meal=lunch", [
-        'X-Inertia-Version' => 'previous-assets',
-    ])
-        ->assertOk()
-        ->assertJsonPath('props.date', '2026-05-19')
-        ->assertJsonPath('props.meal', 'lunch')
-        ->assertJsonPath('props.mode', $mode === 'recipe' ? 'custom' : $mode)
-        ->assertJsonPath('props.previousCustomMeals', [])
-        ->assertJsonMissingPath('props.recipes')
-        ->assertJsonPath('props.previousFoodEntries', [])
-        ->assertJsonPath('props.recentMeals', []);
-})->with(['custom', 'recipe', 'food']);
+it('loads card data as JSON after an asset update', function (string $path, array $data): void {
+    $this->getJson($path, ['X-Inertia-Version' => 'previous-assets'])
+        ->assertOk()->assertExactJson($data);
+})->with([
+    ['/custom-foods', ['previousCustomMeals' => []]],
+    ['/meals/recent?date=2026-05-19', ['previousFoodEntries' => [], 'recentMeals' => []]],
+]);
 
-it('opens legacy add food modes on the food page', function (): void {
-    foreach (['barcode', 'search'] as $mode) {
-        $this->get("/add?mode={$mode}")
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->component('Add')
-                ->where('mode', 'food')
-            );
+it('removes standalone add pages and their JSON endpoint', function (): void {
+    foreach (['choose', 'barcode', 'search', 'food', 'custom', 'recipe', 'photo', 'workout'] as $mode) {
+        $this->get("/add?mode={$mode}")->assertNotFound();
+        $this->getJson("/add?mode={$mode}")->assertNotFound();
     }
 });
 

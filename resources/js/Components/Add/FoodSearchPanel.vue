@@ -40,15 +40,15 @@ async function loadPreviousMeals() {
     if (recentLoading.value) return;
     recentLoading.value = true;
     try {
-        const {data} = await axios.get('/add', {
-            params: {mode: 'food', date: props.date},
+        const {data} = await axios.get('/meals/recent', {
+            params: {date: props.date},
             headers: {Accept: 'application/json'},
             signal: recentRequest.signal,
         });
         if (recentRequest.signal.aborted) return;
         recentError.value = '';
-        meals.value = data.props.recentMeals ?? [];
-        recentFoods.value = data.props.previousFoodEntries ?? [];
+        meals.value = data.recentMeals ?? [];
+        recentFoods.value = data.previousFoodEntries ?? [];
     } catch (error) {
         if (recentRequest.signal.aborted) return;
         recentError.value = props.chooser ? 'Couldn’t load recent foods' : 'Couldn’t load previous meals';
@@ -176,7 +176,7 @@ onUnmounted(() => {
             <Button type="button" variant="ghost" class="mt-2" @click="retryFoodSearch">Retry</Button>
         </div>
 
-        <div v-else-if="displayedFoodResults.length" :aria-label="chooser && !foodSearchQuery ? 'Recent foods' : 'Search results'">
+        <div v-else-if="displayedFoodResults.length" class="sm:max-h-[min(28rem,60dvh)] sm:overflow-y-auto sm:overscroll-contain" :aria-label="chooser && !foodSearchQuery ? 'Recent foods' : 'Search results'">
             <h2 v-if="chooser && !foodSearchQuery" class="mb-1 pt-2 text-sm font-medium text-muted-foreground">Recent foods</h2>
             <div>
                 <Button

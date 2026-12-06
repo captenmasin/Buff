@@ -65,8 +65,8 @@ it('converts logged recipe meals while preserving historical nutrition dates and
     expect($outbox->payload['calories'])->toBe(301);
     expect($outbox->payload['recipe_id'])->toBeNull();
 
-    $this->getJson('/add?mode=custom&date=2026-12-03')
-        ->assertOk()->assertJsonPath('props.previousCustomMeals.0.name', 'Oat bowl');
+    $this->getJson('/custom-foods')
+        ->assertOk()->assertJsonPath('previousCustomMeals.0.name', 'Oat bowl');
 });
 
 it('converts fractional yields and recipes without any ingredients', function (float $yield, array $items, int $calories, float $protein): void {
@@ -140,9 +140,6 @@ it('clears converted saved foods when local account data is wiped', function ():
     $this->assertDatabaseEmpty('recipes');
 });
 
-it('opens legacy recipe links as custom food while keeping the selected day and meal', function (): void {
-    $this->getJson('/add?mode=recipe&date=2026-05-19&meal=lunch')
-        ->assertOk()->assertJsonPath('props.mode', 'custom')
-        ->assertJsonPath('props.date', '2026-05-19')->assertJsonPath('props.meal', 'lunch')
-        ->assertJsonMissingPath('props.recipes');
+it('returns converted recipe choices without standalone page data', function (): void {
+    $this->getJson('/custom-foods')->assertOk()->assertExactJson(['previousCustomMeals' => []]);
 });

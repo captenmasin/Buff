@@ -218,7 +218,7 @@ private func reminderRequest(_ setting: ReminderSetting, fire: Date, date: Strin
     content.body = setting.id == "supplements" ? "Time to take \(setting.name)." : "Time to log your \(setting.id) in Buff."
     content.sound = .default
     content.categoryIdentifier = reminderCategory
-    let url = setting.id == "supplements" ? "/settings/reminders" : "/add?mode=food&meal=\(setting.id)&date=\(date)"
+    let url = setting.id == "supplements" ? "/settings/reminders" : "/?add=food&meal=\(setting.id)&date=\(date)"
     content.userInfo = ["notification_url": url, "reminder_id": setting.id, "reminder_date": date]
     let components = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour, .minute], from: fire)
     return UNNotificationRequest(identifier: "\(reminderPrefix)\(setting.id)-\(date)", content: content, trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: false))

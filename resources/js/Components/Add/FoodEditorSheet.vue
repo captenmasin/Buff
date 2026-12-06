@@ -62,17 +62,15 @@ async function loadEditorData() {
     request?.abort();
     const currentRequest = new AbortController();
     request = currentRequest;
-    const {mode, date} = context.value;
     loading.value = true;
     error.value = '';
     try {
-        const {data} = await axios.get('/add', {
-            params: {mode, date},
+        const {data} = await axios.get('/custom-foods', {
             headers: {Accept: 'application/json'},
             signal: currentRequest.signal,
         });
         if (currentRequest.signal.aborted) return;
-        previousCustomMeals.value = data.props.previousCustomMeals ?? [];
+        previousCustomMeals.value = data.previousCustomMeals ?? [];
         loaded.value = true;
     } catch {
         if (!currentRequest.signal.aborted) error.value = 'Could not load custom food. Please try again.';

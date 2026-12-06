@@ -235,8 +235,12 @@
 
 html,
 body {
-    background: var(--background);
+    background: var(--brand-acid);
     touch-action: manipulation;
+}
+
+#app {
+    background: var(--brand-acid);
 }
 
 body {
@@ -356,6 +360,20 @@ html[data-native-platform='ios'] {
     --app-inset-bottom: var(--inset-bottom, env(safe-area-inset-bottom, 0px));
 }
 
+html[data-native-platform='ios'] [data-slot='input']:is([type='date'], [type='time'], [type='datetime-local']) {
+    appearance: none;
+    display: block;
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+    line-height: 1.5;
+}
+
+html[data-native-platform='ios'] [data-slot='input']::-webkit-date-and-time-value {
+    height: 1.5em;
+    text-align: inherit;
+}
+
 #app::before,
 html[data-native-platform='ios'] body::before {
     content: '';
@@ -377,16 +395,12 @@ html[data-native-platform='ios'] #app::before {
     padding-left: var(--app-navigation-width);
 }
 
-body:has(#app[data-drawer-background]) {
-    background: var(--brand-night);
-}
-
 #app[data-drawer-background] {
     position: fixed;
     inset: 0;
     height: 100dvh;
     overflow: clip;
-    background: var(--background);
+    background: var(--brand-acid);
     transform-origin: center bottom;
     transform: translateY(0) scale(1);
     transition: transform var(--duration-drawer-background) var(--ease-drawer), border-radius var(--duration-drawer-background) var(--ease-drawer);
@@ -408,7 +422,12 @@ body:has(#app[data-drawer-background]) {
     padding-bottom: calc(var(--app-inset-bottom) + var(--bottom-nav-space) + 1rem + var(--ad-banner-height, 0px));
 }
 
+:root {
+    view-transition-name: none;
+}
+
 .app-route-frame {
+    view-transition-name: page-content;
     position: relative;
 }
 
@@ -424,100 +443,103 @@ body:has(#app[data-drawer-background]) {
     flex-direction: column;
 }
 
-@media (min-width: 64rem) {
-    .app-shell.settings-split.without-bottom-nav .app-page-content {
-        padding-block: 0;
-    }
+.app-shell.settings-columns.without-bottom-nav .app-page-content {
+    padding-block: 0;
+}
 
-    .settings-split .app-page-content > div {
-        max-width: 80rem;
-    }
+.settings-columns .app-page-content > div {
+    max-width: 80rem;
+}
 
-    .settings-split .app-page-layout {
-        position: relative;
-        display: grid;
-        flex: 1;
-        grid-template-columns: 15rem minmax(0, 1fr);
-        gap: clamp(2rem, 4vw, 4rem);
-        align-items: start;
-    }
+.settings-columns .app-page-layout {
+    position: relative;
+    display: grid;
+    flex: 1;
+    grid-template-columns: 15rem minmax(0, 1fr);
+    gap: clamp(2rem, 4vw, 4rem);
+    align-items: start;
+}
 
-    .settings-split .app-page-layout::before {
-        position: absolute;
-        inset-block: 0;
-        inset-inline-start: 15rem;
-        border-inline-start: 1px solid var(--border);
-        content: '';
-        pointer-events: none;
-    }
+.settings-columns .app-page-layout::before {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 15rem;
+    border-inline-start: 1px solid var(--border);
+    content: '';
+    pointer-events: none;
+}
 
-    .settings-sidebar {
-        display: block;
-        position: sticky;
-        inset-block-start: 0;
-        block-size: calc(100dvh - 0.75rem);
-        padding-inline: 0.5rem;
-        padding-inline-end: 1rem;
-        padding-block-start: 1.5rem;
-    }
+.settings-columns .settings-sidebar {
+    display: block;
+    position: sticky;
+    inset-block-start: 0;
+    block-size: calc(100dvh - 0.75rem);
+    padding-inline: 0.5rem;
+    padding-inline-end: 1rem;
+    padding-block-start: 1.5rem;
+}
 
-    .settings-menu {
-        display: flex;
-        flex-direction: column;
-        block-size: 100%;
-        gap: 1.5rem;
-    }
+.settings-columns .settings-menu {
+    display: flex;
+    flex-direction: column;
+    block-size: 100%;
+    gap: 1.5rem;
+}
 
-    .settings-menu > h2 {
-        flex-shrink: 0;
-    }
+.settings-columns .settings-menu > header {
+    flex-shrink: 0;
+}
 
-    .settings-menu-items {
-        min-block-size: 0;
-        overflow-y: auto;
-        overscroll-behavior: contain;
-        padding-inline: 0.5rem;
-        margin-inline: -0.5rem;
-    }
+.settings-columns .settings-menu-items {
+    min-block-size: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-inline: 0.5rem;
+    margin-inline: -0.5rem;
+}
 
-    .settings-menu a[aria-current="page"] {
-        background: var(--brand-acid);
-        color: var(--brand-night);
-        font-weight: 600;
-    }
+.settings-columns .settings-menu .settings-rows > * {
+    padding-inline-start: 1rem;
+}
 
-    .settings-menu a[aria-current="page"] > svg {
-        color: inherit;
-    }
+.settings-columns .settings-menu a[aria-current="page"] {
+    background: var(--brand-acid);
+    color: var(--brand-night);
+    font-weight: 600;
+}
 
-    .settings-menu .settings-rows > *::after {
-        display: none;
-    }
+.settings-columns .settings-menu a[aria-current="page"] > svg {
+    color: inherit;
+}
 
-    .settings-menu .border-t {
-        border-top: 0;
-        padding-top: 0;
-    }
+.settings-columns .settings-menu .settings-rows > *::after {
+    display: none;
+}
 
-    .settings-menu .settings-row-detail,
-    .settings-menu .settings-row-supporting,
-    .settings-menu a > svg:last-child,
-    .settings-editor > header .settings-back {
-        display: none;
-    }
+.settings-columns .settings-menu .border-t {
+    border-top: 0;
+    padding-top: 0;
+}
 
-    .settings-split .app-route-frame {
-        min-inline-size: 0;
-        align-self: stretch;
-    }
+.settings-columns .settings-menu .settings-row-detail,
+.settings-columns .settings-menu .settings-row-supporting,
+.settings-columns .settings-menu a > svg:last-child,
+.settings-columns .settings-menu > header .settings-back,
+.settings-columns .settings-editor > header .settings-back {
+    display: none;
+}
 
-    .settings-split .app-route-content {
-        padding-block-start: 1.5rem;
-    }
+.settings-columns .app-route-frame {
+    min-inline-size: 0;
+    align-self: stretch;
+}
 
-    .settings-split .settings-editor {
-        min-block-size: calc(100dvh - 4rem);
-    }
+.settings-columns .app-route-content {
+    padding-block-start: 1.5rem;
+}
+
+.settings-columns .settings-editor {
+    min-block-size: calc(100dvh - 4rem);
 }
 
 .app-page-content:has(.settings-editor),
@@ -529,40 +551,95 @@ body:has(#app[data-drawer-background]) {
     flex-direction: column;
 }
 
-.page-slide-enter-active,
-.page-slide-leave-active {
-    transition:
-        opacity var(--page-slide-dur) var(--page-slide-ease),
-        transform var(--page-slide-dur) var(--page-slide-ease);
+.tablet-landscape-layout.settings-columns {
+    --settings-navigation-clearance: calc(var(--app-inset-bottom) + var(--bottom-nav-space) + var(--ad-banner-height, 0px));
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
 }
 
-.page-slide-leave-active {
-    position: absolute;
-    inset: 0 0 auto;
-    pointer-events: none;
+.tablet-landscape-layout.settings-columns :is(.app-main, .pull-refresh-content, .app-page-content, .app-page-content > div, .app-page-layout, .app-route-frame) {
+    min-height: 0;
 }
 
-.page-slide-enter-from {
-    opacity: 0;
-    transform: translateX(calc(var(--page-slide-distance) * var(--page-slide-direction)));
+.tablet-landscape-layout.settings-columns .app-header-frame {
+    flex-shrink: 0;
 }
 
-.page-slide-leave-to {
-    opacity: 0;
-    transform: translateX(calc(-1 * var(--page-slide-distance) * var(--page-slide-direction)));
+.app-shell.native-tabs.tablet-landscape-layout.settings-columns .app-page-content {
+    overflow: hidden;
+    padding-block: 0;
 }
 
-html[data-reduce-motion] .app-route-content {
-    transition: none !important;
-    transform: none !important;
-    filter: none !important;
+.tablet-landscape-layout.settings-columns .app-page-content > div {
+    display: flex;
+    flex-direction: column;
+}
+
+.tablet-landscape-layout.settings-columns .app-page-layout {
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+}
+
+.tablet-landscape-layout.settings-columns .settings-sidebar {
+    position: static;
+    block-size: 100%;
+    min-block-size: 0;
+}
+
+.tablet-landscape-layout.settings-columns :is(.settings-menu-items, .app-route-frame) {
+    overscroll-behavior-x: none;
+    padding-block-end: var(--settings-navigation-clearance);
+    scroll-padding-block-end: var(--settings-navigation-clearance);
+}
+
+.tablet-landscape-layout.settings-columns .app-route-frame {
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scroll-padding-block-start: 1.5rem;
+}
+
+.tablet-landscape-layout.settings-columns .settings-editor {
+    min-block-size: 100%;
+    padding-block-end: 1rem;
+}
+
+@keyframes page-slide-in {
+    from {
+        opacity: 0;
+        transform: translateX(calc(var(--page-slide-distance) * var(--page-slide-direction, 1)));
+    }
+}
+
+@keyframes page-slide-out {
+    to {
+        opacity: 0;
+        transform: translateX(calc(-1 * var(--page-slide-distance) * var(--page-slide-direction, 1)));
+    }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+    animation: none;
+}
+
+::view-transition-old(page-content) {
+    animation: page-slide-out var(--page-slide-dur) var(--page-slide-ease) both;
+}
+
+::view-transition-new(page-content) {
+    animation: page-slide-in var(--page-slide-dur) var(--page-slide-ease) both;
+}
+
+html[data-reduce-motion]::view-transition-old(page-content),
+html[data-reduce-motion]::view-transition-new(page-content) {
+    animation: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .app-route-content {
-        transition: none !important;
-        transform: none !important;
-        filter: none !important;
+    ::view-transition-old(page-content),
+    ::view-transition-new(page-content) {
+        animation: none !important;
     }
 }
 
@@ -572,6 +649,20 @@ html[data-reduce-motion] .app-route-content {
 
 :root .tst-viewport[data-position^=bottom] .tst-slot {
     bottom: calc(max(calc(var(--app-inset-bottom) + var(--toast-bottom-offset, 0px)), var(--toast-actions-offset, 0px)) + 1rem);
+}
+
+html:has(.expanded-phone-layout) .tst-viewport {
+    left: 50%;
+    right: var(--app-right-rail-width);
+    container-type: inline-size;
+}
+
+html:has(.expanded-phone-layout) .tst-viewport .tst-body {
+    max-width: calc(100cqi - 2 * var(--tst-pad) - var(--tst-size) + 1px);
+}
+
+html:has(.expanded-phone-layout) .tst-viewport .tst-copy {
+    max-width: min(340px, calc(100cqi - 176px));
 }
 
 html[data-reduce-motion] .tst-viewport .tst {
@@ -628,27 +719,21 @@ html[data-reduce-motion] .tst-viewport :is(.tst-ghost, .tst-timer) {
     background: var(--background);
 }
 
-@keyframes app-header-parallax {
-    to {
-        transform: translateY(-25%);
-    }
+.settings-form-actions::before {
+    content: '';
+    position: absolute;
+    inset: -1.5rem 0 auto;
+    height: 1.5rem;
+    background: linear-gradient(to bottom, transparent, var(--background));
+    pointer-events: none;
 }
 
-@supports ((animation-timeline: scroll()) and (animation-range: entry)) {
-    @media (prefers-reduced-motion: no-preference) {
-        html:not([data-reduce-motion]) .app-header {
-            animation: app-header-parallax linear both;
-            animation-timeline: scroll(root block);
-            animation-range: 0px 120px;
-        }
-    }
+.app-shell:not(.without-bottom-nav):not(.right-rail-navigation, .expanded-phone-layout, .unfolded-phone-layout) .settings-form-actions {
+    position: relative;
+    inset-block-end: auto;
 }
 
-.app-shell.native-navigation {
-    padding-left: 0;
-}
-
-.app-shell.native-tabs:not(.without-bottom-nav) .app-page-content {
+.app-shell.native-tabs:not(.without-bottom-nav, .right-rail-navigation, .expanded-phone-layout, .unfolded-phone-layout) .app-page-content {
     padding-bottom: calc(var(--app-inset-bottom) + var(--bottom-nav-space) + 1rem + var(--ad-banner-height, 0px));
 }
 
@@ -724,7 +809,7 @@ html[data-reduce-motion] .tst-viewport :is(.tst-ghost, .tst-timer) {
 }
 
 html[data-native-platform='android']:has(.bottom-nav:not([data-hidden='true'])),
-html[data-native-platform='ios']:has(.native-tabs:not(.without-bottom-nav)) {
+html[data-native-platform='ios']:has(.native-tabs:not(.without-bottom-nav, .right-rail-navigation, .expanded-phone-layout, .unfolded-phone-layout)) {
     scroll-padding-bottom: calc(var(--app-inset-bottom) + var(--bottom-nav-space));
 }
 
@@ -734,27 +819,20 @@ html[data-native-platform='ios']:has(.native-tabs:not(.without-bottom-nav)) {
     padding-bottom: 0;
 }
 
-.add-navigation-drawer:has(.barcode-scanner-drawer) {
+/* Reserve the handle space throughout the food flow, including camera returns. */
+.add-navigation-drawer {
     padding-top: 0;
 }
 
-/* Preserve header space on regular pages while an entering or leaving camera overlays the handle. */
-.add-navigation-drawer:has(.barcode-scanner-drawer) [data-add-chooser],
-.add-navigation-drawer:has(.photo-camera) [data-add-chooser],
-.add-navigation-drawer:has(.photo-analysis-loading) [data-add-chooser],
-.add-navigation-drawer:has(.barcode-scanner-drawer, .photo-camera, .photo-analysis-loading)
-    .drawer-page:not(.barcode-scanner-drawer):not(:has(.photo-camera, .photo-analysis-loading)) {
-    padding-top: 2rem;
+.add-navigation-drawer > [data-drawer-handle] {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 20;
 }
 
-@media (width >= 40rem) {
-    .add-navigation-drawer:has(.barcode-scanner-drawer) [data-add-chooser],
-    .add-navigation-drawer:has(.photo-camera) [data-add-chooser],
-    .add-navigation-drawer:has(.photo-analysis-loading) [data-add-chooser],
-    .add-navigation-drawer:has(.barcode-scanner-drawer, .photo-camera, .photo-analysis-loading)
-        .drawer-page:not(.barcode-scanner-drawer):not(:has(.photo-camera, .photo-analysis-loading)) {
-        padding-top: 1rem;
-    }
+.add-navigation-drawer [data-add-chooser],
+.add-navigation-drawer .drawer-page:not(.barcode-scanner-drawer):not(:has(.photo-camera, .photo-analysis-loading)) {
+    padding-top: 2rem;
 }
 
 .nutrition-label-drawer:has(.photo-analysis-loading),
@@ -819,9 +897,14 @@ html[data-native-platform='ios']:has(.native-tabs:not(.without-bottom-nav)) {
     background: rgb(255 255 255 / 0.5);
 }
 
+.add-navigation-drawer,
 .food-search-drawer,
 .food-editor-drawer {
     height: min(40rem, 88dvh);
+}
+
+.measurement-drawer {
+    height: min(46rem, 88dvh);
 }
 
 .drawer-page {
@@ -883,7 +966,7 @@ html[data-reduce-motion] .drawer-page-leave-to {
 }
 
 .barcode-scanner-drawer[data-manual-barcode] {
-    height: auto;
+    height: fit-content;
     background: var(--popover);
     color: var(--popover-foreground);
 }
@@ -897,7 +980,7 @@ html[data-reduce-motion] .drawer-page-leave-to {
 /* Inline pages must contribute their content height to the shared Add drawer. */
 @layer utilities {
     .add-navigation-drawer:has([data-manual-barcode]) {
-        height: auto !important;
+        height: fit-content !important;
     }
 }
 
@@ -932,6 +1015,453 @@ html[data-reduce-motion] .drawer-page-leave-to {
     overscroll-behavior: contain;
     padding-top: calc(var(--app-inset-top) + 1.625rem);
     padding-bottom: calc(var(--app-inset-bottom) + 1.25rem);
+}
+
+:root:has(.app-shell:is(.right-rail-navigation, .unfolded-phone-layout)) {
+    --app-right-rail-width: max(5.5rem, var(--inset-right, 0px));
+}
+
+.native-phone-layout .swipe-actions [data-slot='dropdown-menu-trigger'] {
+    display: none;
+}
+
+:is(.right-rail-navigation, .unfolded-phone-layout) .app-main {
+    margin-right: var(--app-right-rail-width);
+}
+
+.right-rail-navigation .app-page-content {
+    border-top-left-radius: 0;
+    padding-bottom: calc(var(--app-inset-bottom) + 1rem + var(--ad-banner-height, 0px));
+}
+
+.right-rail-navigation.settings-split:not(.settings-subpage) .settings-back {
+    display: none;
+}
+
+.native-tablet-layout {
+    --app-inset-top: max(1.5rem, var(--inset-top, env(safe-area-inset-top, 0px)));
+}
+
+.native-tablet-layout .app-header {
+    max-width: none;
+    padding-block: calc(var(--app-inset-top) + 1rem) 1rem;
+}
+
+.native-tablet-layout:not(.tablet-settings-navigation) .app-header {
+    padding-block: calc(var(--app-inset-top) + 1rem) 1rem;
+}
+
+.native-tablet-layout:not(.tablet-settings-navigation) .app-header-logo {
+    gap: 0.4rem;
+}
+
+.native-tablet-layout:not(.tablet-settings-navigation) .app-header-logo > span:first-child {
+    inline-size: 4rem;
+}
+
+.native-tablet-layout:not(.tablet-settings-navigation) .app-header-logo > span:last-child:not(:first-child) {
+    min-block-size: 1rem;
+    padding: 0.1rem 0.3rem;
+    font-size: 0.6rem;
+}
+
+.app-shell:is(.right-rail-navigation, .expanded-phone-layout, .unfolded-phone-layout) .app-header {
+    padding-block: calc(var(--app-inset-top) + 1rem) 1rem;
+}
+
+.app-shell:is(.right-rail-navigation, .expanded-phone-layout, .unfolded-phone-layout) .app-header-logo > span:first-child {
+    inline-size: 4.5rem;
+}
+
+@media (width >= 40rem) {
+    .app-shell:is(.right-rail-navigation, .expanded-phone-layout, .unfolded-phone-layout) .app-header-logo > span:first-child {
+        inline-size: 5.5rem;
+    }
+}
+
+.app-shell:is(.expanded-phone-layout, .unfolded-phone-layout) .app-header {
+    padding-block: calc(var(--app-inset-top) + 0.5rem) 0.5rem;
+}
+
+.app-shell:is(.expanded-phone-layout, .unfolded-phone-layout) .app-header > a:first-child {
+    translate: 0 6px;
+}
+
+.app-shell:is(.expanded-phone-layout, .unfolded-phone-layout) .app-header-logo {
+    gap: 0.4rem;
+}
+
+.app-shell:is(.expanded-phone-layout, .unfolded-phone-layout) .app-header-logo > span:first-child {
+    inline-size: 4.4rem;
+}
+
+.app-shell:is(.expanded-phone-layout, .unfolded-phone-layout) .app-header-logo > span:last-child:not(:first-child) {
+    min-block-size: 1rem;
+    padding: 0.1rem 0.3rem;
+    border-radius: 0.3rem;
+    font-size: 0.6rem;
+}
+
+:is(.expanded-phone-layout, .unfolded-phone-layout) :is(.app-header, .app-page-content > div) {
+    max-width: none;
+}
+
+:root:has(.app-shell.expanded-phone-layout) {
+    --app-right-rail-width: max(5.5rem, var(--inset-right, 0px));
+}
+
+.expanded-phone-layout .app-main {
+    margin-right: var(--app-right-rail-width);
+}
+
+.expanded-phone-layout.settings-columns .app-page-layout {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2rem;
+    margin-inline-end: calc(-1 * var(--app-right-rail-width));
+}
+
+.expanded-phone-layout.settings-columns .app-page-layout::before {
+    inset-inline-start: 50%;
+}
+
+.expanded-phone-layout.settings-columns .app-route-frame {
+    padding-inline-end: var(--app-right-rail-width);
+}
+
+.app-shell:is(.expanded-phone-layout, .unfolded-phone-layout) .app-page-content {
+    padding-top: 1.5rem;
+    padding-bottom: calc(var(--app-inset-bottom) + 1rem + var(--ad-banner-height, 0px));
+}
+
+.app-shell:is(.right-rail-navigation, .expanded-phone-layout, .unfolded-phone-layout) {
+    --settings-action-gutter: 1rem;
+    --settings-bottom-spacing: calc(1.5rem + var(--app-inset-bottom));
+}
+
+.app-shell:is(.right-rail-navigation, .expanded-phone-layout, .unfolded-phone-layout).settings-split .app-page-content {
+    padding-block-end: var(--ad-banner-height, 0px);
+}
+
+.app-shell:is(.right-rail-navigation, .expanded-phone-layout, .unfolded-phone-layout) .settings-editor:not(:has(.settings-form-actions)),
+.app-shell.right-rail-navigation.settings-split:not(.settings-subpage) .settings-menu-items {
+    padding-block-end: var(--settings-bottom-spacing);
+}
+
+.app-shell:is(.right-rail-navigation, .expanded-phone-layout, .unfolded-phone-layout) :is(.settings-editor, .settings-editor > form) {
+    max-inline-size: none;
+}
+
+.app-shell:is(.right-rail-navigation, .expanded-phone-layout, .unfolded-phone-layout) .settings-form-actions {
+    inline-size: auto;
+    max-inline-size: none;
+    align-self: stretch;
+    margin-inline: calc(-1 * var(--settings-action-gutter));
+    padding-inline: 1rem;
+    padding-block-end: var(--settings-bottom-spacing);
+}
+
+.app-shell:is(.expanded-phone-layout, .unfolded-phone-layout).settings-columns .settings-form-actions {
+    margin-inline-start: -2rem;
+}
+
+.app-shell:is(.expanded-phone-layout, .unfolded-phone-layout).settings-columns .settings-sidebar {
+    inset-block-start: var(--app-header-height, 0px);
+    block-size: calc(100dvh - var(--app-header-height, 0px) - var(--ad-banner-height, 0px));
+    padding-block-end: var(--settings-bottom-spacing);
+}
+
+.app-shell:is(.expanded-phone-layout, .unfolded-phone-layout).settings-columns .app-page-layout::before {
+    z-index: 11;
+}
+
+@property --settings-menu-fade-end {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0px;
+}
+
+@keyframes settings-menu-end-fade {
+    from {
+        --settings-menu-fade-end: 1.5rem;
+    }
+    to {
+        --settings-menu-fade-end: 0px;
+    }
+}
+
+@supports ((animation-timeline: scroll()) and (mask-composite: subtract)) {
+    .app-shell:is(.expanded-phone-layout, .unfolded-phone-layout).settings-columns .settings-menu-items {
+        scroll-padding-block-end: 1.5rem;
+        mask:
+            linear-gradient(black, black) no-clip subtract,
+            linear-gradient(to bottom, transparent, black) 0 100% / 100% var(--settings-menu-fade-end) no-repeat no-clip;
+        animation: settings-menu-end-fade linear both;
+        animation-timeline: scroll(self block);
+        animation-range: calc(100% - 1.5rem) 100%;
+    }
+}
+
+@media (width >= 40rem) {
+    .app-shell:is(.right-rail-navigation, .expanded-phone-layout, .unfolded-phone-layout) {
+        --settings-action-gutter: 1.5rem;
+    }
+}
+
+@media (width >= 64rem) {
+    .app-shell:is(.right-rail-navigation, .expanded-phone-layout, .unfolded-phone-layout) {
+        --settings-action-gutter: 2rem;
+    }
+}
+
+.expanded-phone-layout .today-overview:has(.today-diary) {
+    /* Include the rail in the right pane so the column gap stays over the fold. */
+    margin-right: calc(-1 * var(--app-right-rail-width));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto 1fr;
+    column-gap: 2rem;
+}
+
+.expanded-phone-layout .today-overview > [aria-label='Daily summary'] {
+    grid-column: 1;
+    grid-row: 1;
+}
+
+.expanded-phone-layout .today-diary {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    padding-right: var(--app-right-rail-width);
+}
+
+.expanded-phone-layout .today-roundup {
+    grid-column: 1;
+    grid-row: 2;
+}
+
+.app-shell:is(.expanded-phone-layout, .unfolded-phone-layout.settings-columns) {
+    height: 100dvh;
+    min-height: 0;
+    overflow: clip;
+}
+
+:is(.expanded-phone-layout, .unfolded-phone-layout.settings-columns) :is(.app-main, .pull-refresh-content, .app-page-content, .app-page-content > div, .app-page-layout, .app-route-frame, .app-route-content) {
+    min-height: 0;
+    min-width: 0;
+}
+
+:is(.expanded-phone-layout, .unfolded-phone-layout.settings-columns) .app-header-frame {
+    flex-shrink: 0;
+}
+
+.app-shell:is(.expanded-phone-layout, .unfolded-phone-layout.settings-columns) .app-page-content {
+    display: flex;
+    flex-direction: column;
+    overflow: clip;
+    padding-bottom: 0;
+}
+
+:is(.expanded-phone-layout, .unfolded-phone-layout.settings-columns) .app-page-content > div,
+:is(.expanded-phone-layout, .unfolded-phone-layout.settings-columns) .app-page-layout {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+}
+
+:is(.expanded-phone-layout, .unfolded-phone-layout.settings-columns) .app-route-frame {
+    flex: 1;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    overscroll-behavior-x: none;
+    padding-bottom: 1rem;
+}
+
+.expanded-phone-layout .app-route-frame:is(:has(.today-page), :has(.progress-page)) {
+    display: flex;
+    flex-direction: column;
+    overflow: clip;
+}
+
+.expanded-phone-layout :is(.app-route-content:has(.today-page), .app-route-content:has(.progress-page), [data-quick-log-page], .today-page, .today-page-body, .progress-page) {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+}
+
+.expanded-phone-layout .today-page-body > header {
+    flex-shrink: 0;
+}
+
+.expanded-phone-layout .today-body-region {
+    min-height: 0;
+    flex: 1;
+}
+
+.expanded-phone-layout .today-overview {
+    height: 100%;
+    min-height: 0;
+}
+
+.expanded-phone-layout .today-diary {
+    height: 100%;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-bottom: 1rem;
+}
+
+.expanded-phone-layout .workouts-overview {
+    display: grid;
+    min-height: 0;
+    height: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 1.5rem 2rem;
+    margin-right: calc(-1 * var(--app-right-rail-width));
+}
+
+.expanded-phone-layout .workouts-overview > dl {
+    grid-column: 1;
+    grid-row: 1;
+}
+
+.expanded-phone-layout #today-workout-details {
+    display: contents;
+}
+
+.expanded-phone-layout #today-workout-details > div {
+    margin: 0;
+    grid-column: 1;
+    grid-row: 2;
+    align-self: start;
+}
+
+.expanded-phone-layout #today-workout-details > .today-workout-list {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    align-self: stretch;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-top: 0;
+    padding: 0 var(--app-right-rail-width) 1rem 0;
+}
+
+.expanded-phone-layout .progress-page {
+    max-width: none;
+}
+
+.expanded-phone-layout .progress-page > header {
+    flex-shrink: 0;
+}
+
+.expanded-phone-layout .progress-page-content {
+    min-height: 0;
+    flex: 1;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: none;
+}
+
+.expanded-phone-layout .progress-columns {
+    display: grid;
+    height: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
+    column-gap: 2rem;
+    margin-inline-end: calc(-1 * var(--app-right-rail-width));
+    overflow: clip;
+}
+
+.expanded-phone-layout .progress-column {
+    min-width: 0;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: none;
+    padding-bottom: 1rem;
+}
+
+.expanded-phone-layout .progress-column:last-child {
+    padding-inline-end: var(--app-right-rail-width);
+}
+
+.app-shell:is(.expanded-phone-layout, .unfolded-phone-layout).settings-columns .app-page-layout {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+}
+
+.app-shell:is(.expanded-phone-layout, .unfolded-phone-layout).settings-columns .settings-sidebar {
+    position: static;
+    block-size: 100%;
+    min-block-size: 0;
+}
+
+.app-shell:is(.expanded-phone-layout, .unfolded-phone-layout).settings-columns .app-route-frame {
+    padding-block-end: 0;
+}
+
+.app-shell:is(.expanded-phone-layout, .unfolded-phone-layout).settings-columns .app-route-content {
+    flex: 1 0 auto;
+    min-height: auto;
+    padding-inline-start: 0.5rem;
+}
+
+:is(.expanded-phone-layout, .unfolded-phone-layout).settings-columns .settings-editor {
+    min-block-size: 100%;
+}
+
+.app-shell:is(.expanded-phone-layout, .unfolded-phone-layout).settings-columns .settings-form-actions {
+    margin-inline: 0;
+    padding-inline: 0;
+}
+
+@media (width >= 48rem) {
+    .unfolded-phone-layout :is(.today-overview:has(.today-diary), .workouts-overview, .progress-overview),
+    .unfolded-phone-layout.settings-columns .app-page-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+        gap: 2rem;
+        align-items: start;
+    }
+
+    .unfolded-phone-layout .today-overview:has(.today-diary) {
+        grid-template-rows: auto 1fr;
+    }
+
+    .unfolded-phone-layout .today-overview > [aria-label='Daily summary'] {
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    .unfolded-phone-layout .today-diary {
+        grid-column: 2;
+        grid-row: 1 / span 2;
+    }
+
+    .unfolded-phone-layout .today-roundup {
+        grid-column: 1;
+        grid-row: 2;
+    }
+
+    .unfolded-phone-layout .workouts-overview > * {
+        margin-block: 0;
+    }
+
+    .unfolded-phone-layout .workouts-overview > [aria-label='Daily workout summary'] {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .unfolded-phone-layout .workouts-overview > [aria-label='Daily workout summary'] > div + div {
+        border-inline-start: 0;
+        padding-inline-start: 0;
+    }
+
+    .unfolded-phone-layout.settings-columns .app-page-layout::before {
+        inset-inline-start: calc((100% - 2rem) * 0.4);
+    }
+
 }
 
 .app-rail-link {
@@ -1039,19 +1569,19 @@ html[data-reduce-motion] .drawer-page-leave-to {
 }
 
 @media (width >= 40rem) {
-    :root:has(.app-shell:not(.native-navigation)) {
+    :root:has(.app-shell.sidebar-navigation) {
         --app-navigation-width: 6.5rem;
     }
 
-    .app-shell:not(.native-navigation) {
+    .app-shell.sidebar-navigation {
         --app-navigation-width: 6.5rem;
     }
 
-    .app-shell:not(.native-navigation) .app-main {
+    .app-shell.sidebar-navigation .app-main {
         padding-top: calc(var(--app-inset-top) + 0.75rem);
     }
 
-    .app-shell:not(.native-navigation) .app-page-content {
+    .app-shell.sidebar-navigation .app-page-content {
         border-top-left-radius: 2.25rem;
         border-top-right-radius: 2.25rem;
     }
@@ -1069,7 +1599,23 @@ html[data-reduce-motion] .drawer-page-leave-to {
         clip-path: inset(0 round 24px);
     }
 
+    .viewport-drawer {
+        max-height: calc(100dvh - 2rem);
+    }
+
+    .add-navigation-drawer {
+        height: min(40rem, calc(100dvh - 2rem));
+    }
+
+    .add-navigation-drawer:has(.photo-camera, .photo-analysis-loading, .barcode-scanner-drawer:not([data-manual-barcode])) {
+        height: min(48rem, calc(100dvh - 2rem));
+    }
+
     :where(html:not([data-native-platform='android'])) .bottom-drawer {
+        --tw-enter-translate-y: 0;
+        --tw-exit-translate-y: 0;
+        --tw-enter-scale: 0.97;
+        --tw-exit-scale: 0.97;
         inset: 1rem 0 1rem var(--app-navigation-width, 0rem);
         width: calc(100% - var(--app-navigation-width, 0rem) - 2rem);
         height: fit-content;
@@ -1115,13 +1661,170 @@ html[data-reduce-motion] .drawer-page-leave-to {
     }
 }
 
+@media (width >= 40rem) {
+    html[data-native-platform='ios'] [data-app-sheet][data-slot='sheet-content'] {
+        --drawer-bottom-padding: 1rem;
+    }
+
+    html[data-native-platform='ios'] .bottom-drawer {
+        padding-block: 24px;
+    }
+}
+
+html:has(:is(.right-rail-navigation, .expanded-phone-layout)) [data-slot='sheet-content'][data-side='bottom'] {
+    --duration-sheet: 280ms;
+    --drawer-bottom-padding: 1rem;
+    inset: auto calc(var(--app-right-rail-width) + 8px) 8px 8px;
+    width: calc(100% - var(--app-right-rail-width) - 16px);
+    max-width: none;
+    min-height: 0;
+    max-height: calc(100dvh - 16px);
+    margin: 0;
+    padding-top: 1.25rem;
+    border-radius: 24px;
+    clip-path: none;
+    translate: none;
+    opacity: 1;
+}
+
+@layer utilities {
+    html:has(:is(.right-rail-navigation, .expanded-phone-layout)) [data-slot='sheet-content'][data-side='bottom'].viewport-drawer {
+        height: min(46rem, calc(100dvh - 16px)) !important;
+    }
+
+    html:has(:is(.right-rail-navigation, .expanded-phone-layout)) [data-slot='sheet-content'].add-navigation-drawer {
+        height: min(40rem, calc(100dvh - 16px)) !important;
+    }
+
+    html:has(:is(.right-rail-navigation, .expanded-phone-layout)) [data-slot='sheet-content'][data-side='bottom']:is(
+        .progress-photo-camera,
+        .barcode-scanner-drawer:not([data-manual-barcode]),
+        .nutrition-label-drawer:has(.photo-camera, .photo-analysis-loading),
+        .add-navigation-drawer:has(.photo-camera, .photo-analysis-loading, .barcode-scanner-drawer:not([data-manual-barcode]))
+    ) {
+        height: calc(100dvh - 16px) !important;
+    }
+}
+
+html:has(:is(.right-rail-navigation, .expanded-phone-layout)) .workout-number-field {
+    grid-column: 1 / -1;
+}
+
+html:has(:is(.right-rail-navigation, .expanded-phone-layout)) [data-slot='sheet-content'][data-side='bottom'][data-state='open'] {
+    animation: duo-card-enter var(--duration-sheet) var(--ease-drawer) backwards;
+}
+
+html:has(:is(.right-rail-navigation, .expanded-phone-layout)) [data-slot='sheet-content'][data-side='bottom'][data-state='closed'] {
+    animation: duo-card-exit 220ms var(--ease-out) forwards;
+}
+
+@keyframes duo-card-enter {
+    from { transform: translateY(calc(100% + 8px)); }
+    to { transform: none; }
+}
+
+@keyframes duo-card-exit {
+    to { transform: translateY(calc(100% + 8px)); }
+}
+
+html:has(:is(.right-rail-navigation, .expanded-phone-layout)) [data-slot='sheet-content'].add-navigation-drawer {
+    padding-top: 0;
+    padding-right: 0;
+}
+
+html:has(.right-rail-navigation) .add-navigation-drawer :is([data-add-chooser], .drawer-page:not(.barcode-scanner-drawer):not(:has(.photo-camera, .photo-analysis-loading))) {
+    padding-top: 1.25rem;
+}
+
+html:has(:is(.right-rail-navigation, .expanded-phone-layout)) [data-slot='sheet-content'][data-side='bottom']:is(
+    .progress-photo-camera,
+    .barcode-scanner-drawer:not([data-manual-barcode]),
+    .nutrition-label-drawer:has(.photo-camera, .photo-analysis-loading),
+    .add-navigation-drawer:has(.photo-camera, .photo-analysis-loading, .barcode-scanner-drawer:not([data-manual-barcode]))
+) {
+    padding: 0;
+}
+
+html:has(:is(.right-rail-navigation, .expanded-phone-layout)) .add-navigation-drawer .drawer-page:is(
+    .barcode-scanner-drawer:not([data-manual-barcode]),
+    .nutrition-label-drawer:has(.photo-camera, .photo-analysis-loading)
+) {
+    height: 100%;
+    max-height: 100%;
+}
+
+html:has(:is(.right-rail-navigation, .expanded-phone-layout)) :is(.progress-photo-camera, .barcode-scanner-drawer:not([data-manual-barcode])) > header {
+    padding-right: 1.25rem;
+}
+
+html:has(:is(.right-rail-navigation, .expanded-phone-layout)) .progress-photo-camera > footer {
+    padding-bottom: var(--drawer-bottom-padding);
+}
+
+html:has(:is(.right-rail-navigation, .expanded-phone-layout)) .nutrition-label-drawer:has(.photo-camera, .photo-analysis-loading) [data-photo-header] {
+    right: 1.25rem;
+}
+
+html:has(:is(.right-rail-navigation, .expanded-phone-layout)) [data-slot='sheet-content'][data-side='bottom'] > [data-drawer-handle] {
+    display: none;
+}
+
+html:has(:is(.right-rail-navigation, .expanded-phone-layout)) :is([data-slot='dialog-content'], [data-slot='alert-dialog-content']) {
+    inset: auto calc(var(--app-right-rail-width) + 8px) 8px 8px;
+    display: flex;
+    flex-direction: column;
+    width: calc(100% - var(--app-right-rail-width) - 16px);
+    height: fit-content;
+    max-width: none;
+    max-height: calc(100dvh - 16px);
+    margin: 0;
+    padding: 1.5rem;
+    overflow-y: auto;
+    translate: none;
+    border-radius: 24px;
+}
+
+html:has(:is(.right-rail-navigation, .expanded-phone-layout)) [data-slot='dialog-content'] > [data-slot='card'] {
+    flex: 1 0 auto;
+    padding: 0;
+}
+
+html:has(:is(.right-rail-navigation, .expanded-phone-layout)) [data-slot='dialog-content'] [data-dialog-layout] {
+    flex: 1 0 auto;
+}
+
+html:has(:is(.right-rail-navigation, .expanded-phone-layout)) :is([data-slot='dialog-content'], [data-slot='alert-dialog-content']) :is([data-dialog-actions], [data-slot='alert-dialog-footer']) {
+    flex-shrink: 0;
+    margin-top: auto;
+}
+
+html:has(.right-rail-navigation) :is([data-slot='sheet-content'][data-side='bottom'], [data-slot='dialog-content'], [data-slot='alert-dialog-content']) {
+    border-bottom-left-radius: 4px;
+}
+
+html:has(.right-rail-navigation) :is([data-slot='sheet-content'][data-side='bottom'], [data-slot='dialog-content'], [data-slot='alert-dialog-content'])[data-window-top] {
+    border-top-left-radius: 4px;
+    border-top-right-radius: 32px;
+}
+
+html:has(.expanded-phone-layout) [data-slot='sheet-content'][data-side='bottom'] {
+    left: calc(50% + 8px);
+    width: calc(50% - var(--app-right-rail-width) - 16px);
+    border-top-left-radius: 24px;
+}
+
+html:has(.expanded-phone-layout) :is([data-slot='dialog-content'], [data-slot='alert-dialog-content']) {
+    left: calc(50% + 8px);
+    width: calc(50% - var(--app-right-rail-width) - 16px);
+}
+
 @media (prefers-reduced-motion: reduce) {
     html {
         scroll-behavior: auto;
     }
 
-    html::view-transition-old(root),
-    html::view-transition-new(root) {
+    html::view-transition-old(page-content),
+    html::view-transition-new(page-content) {
         animation: none !important;
     }
 
@@ -1173,8 +1876,8 @@ html[data-reduce-motion] [data-motion-transform] {
     transition-timing-function: var(--ease-out) !important;
 }
 
-html[data-reduce-motion]::view-transition-old(root),
-html[data-reduce-motion]::view-transition-new(root) {
+html[data-reduce-motion]::view-transition-old(page-content),
+html[data-reduce-motion]::view-transition-new(page-content) {
     animation: none !important;
 }
 

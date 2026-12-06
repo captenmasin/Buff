@@ -279,7 +279,7 @@ private func schedule(_ reminders: [MealReminder], using notificationCenter: UNU
         content.body = "Time to log your \(reminder.id) in Buff."
         content.sound = .default
         content.userInfo = [
-            "notification_url": "/add?mode=food&meal=\(reminder.id)"
+            "notification_url": "/?add=food&meal=\(reminder.id)"
         ]
 
         var components = DateComponents()

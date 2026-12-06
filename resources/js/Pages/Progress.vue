@@ -4,13 +4,15 @@ import CloseButton from '../Components/CloseButton.vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import axios from 'axios';
 import {useMediaQuery} from '@vueuse/core';
+import {parseDate} from '@internationalized/date';
 import MobileProgressPhotos from '../Components/MobileProgressPhotos.vue';
-import { computed, defineAsyncComponent, nextTick, onUnmounted, ref, watch, type ObjectDirective } from 'vue';
+import { computed, defineAsyncComponent, inject, nextTick, onUnmounted, ref, watch, type ObjectDirective } from 'vue';
 import {PhCamera as Camera, PhCaretDown as CaretDown, PhImage as ImageIcon, PhPencilSimple as Pencil, PhPlus as Plus, PhSpinnerGap as LoaderCircle, PhTrash as Trash2} from '@phosphor-icons/vue';
 import AppSheet from '../Components/AppSheet.vue';
 import ProgressDetailsSheet from '../Components/ProgressDetailsSheet.vue';
 import ConfirmSheet from '../Components/ConfirmSheet.vue';
 import PageHeader from '../Components/PageHeader.vue';
+import ProgressColumns from './ProgressColumns.vue';
 import Tabs from '../Components/Tabs.vue';
 import SwipeActions from '../Components/SwipeActions.vue';
 import {DropdownMenuItem} from '../Components/ui/dropdown-menu';
@@ -18,7 +20,8 @@ import BodyMeasurements from '../Components/BodyMeasurements.vue';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../Components/ui/select';
 import Button from '../Components/ui/button/Button.vue';
 import type { ChartConfig } from '../Components/ui/chart';
-import Input from '../Components/ui/input/Input.vue';
+import {Calendar} from '../Components/ui/calendar';
+import {Popover, PopoverContent, PopoverTrigger} from '../Components/ui/popover';
 import { NumberField, NumberFieldDecrement, NumberFieldIncrement, NumberFieldInput } from '../Components/ui/number-field';
 import Textarea from '../Components/ui/textarea/Textarea.vue';
 import {
@@ -90,8 +93,10 @@ const props = withDefaults(defineProps<{
 }>(), { latest: null, goals: null, energy: null, trend: null, delta: null });
 
 const isMobile = useMediaQuery('(width < 40rem)');
+const progressColumns = inject('progressColumns', ref(false));
 const pendingMetricAction = ref<string | null>(null);
-const metricDateInputKey = ref(0);
+const metricDatePickerOpen = ref(false);
+const metricDateFormatter = new Intl.DateTimeFormat('en-GB', {day: 'numeric', month: 'short', year: 'numeric'});
 const mobilePhotos = ref<InstanceType<typeof MobileProgressPhotos> | null>(null);
 const metricDrawerOpen = ref(false);
 const viewedMetric = ref<BodyMetric | null>(null);
@@ -252,10 +257,10 @@ const mobileFormPhotos = computed(() => sortProgressPhotos([
 
 function requestMetricDate(value: string | number): void {
     const date = String(value);
+    metricDatePickerOpen.value = false;
     if (date === metricForm.date || metricBusy.value) return;
     if (isMobile.value && (metricForm.isDirty || selectedPhotoCount.value > 0)) {
         pendingMetricAction.value = date;
-        metricDateInputKey.value++;
         return;
     }
     metricForm.date = date;
@@ -831,7 +836,7 @@ onUnmounted(() => {
 
 <template>
     <Head title="Progress" />
-    <section class="space-y-6">
+    <section class="progress-page @container mx-auto w-full max-w-4xl space-y-6">
         <PageHeader>
             Progress
             <template #actions>
@@ -841,158 +846,164 @@ onUnmounted(() => {
             </template>
         </PageHeader>
 
-        <template v-if="latest">
-            <section aria-label="Latest measurements" class="space-y-4">
-                <h2 class="text-sm font-medium">Latest measurements</h2>
-                <dl class="grid grid-cols-2 gap-5">
-                    <div class="min-w-0" :class="{'col-span-2': preferences.weight_unit === 'st_lb'}">
-                        <dt class="text-xs text-muted-foreground">Weight</dt>
-                        <dd class="mt-1 text-4xl font-semibold tracking-tight tabular-nums">{{ preferences.weight_unit === 'st_lb' ? formatWeight(latestWeight, preferences.weight_unit) : formatBodyValue(latestWeight) }}<span v-if="preferences.weight_unit !== 'st_lb'" class="ml-1 text-sm font-normal text-muted-foreground">{{ preferences.weight_unit }}</span></dd>
-                        <p v-if="isMobile && mobileWeightChange !== null" class="mt-2 text-xs tabular-nums text-muted-foreground">{{ mobileWeightChange > 0 ? '+' : '' }}{{ formatWeight(mobileWeightChange, preferences.weight_unit) }} · {{ range === 'all' ? 'all time' : `${range} days` }}</p>
-                    </div>
-                    <div class="min-w-0" :class="preferences.weight_unit === 'st_lb' ? 'col-span-2' : 'border-l border-border pl-5'">
-                        <dt class="text-xs text-muted-foreground">Body fat</dt>
-                        <dd class="mt-1 text-4xl font-semibold tracking-tight tabular-nums">{{ latest.body_fat_percent ?? '—' }}<span v-if="latest.body_fat_percent !== null" class="ml-1 text-sm font-normal text-muted-foreground">%</span></dd>
-                    </div>
-                </dl>
-                <div class="-mx-4 flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 pt-3 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
-                    <p class="text-xs text-muted-foreground">{{ formatDisplayDate(latest.date, {weekday: 'short'}) }}</p>
-                    <Link href="/settings/goals" class="inline-flex min-h-11 items-center text-xs font-medium">
-                        <template v-if="displayTargetWeight !== null">Target {{ formatWeight(displayTargetWeight, preferences.weight_unit) }}</template>
-                        <template v-else>Set target weight</template>
-                    </Link>
-                </div>
-            </section>
-
-            <section class="space-y-4" aria-label="Trends">
-                <div class="flex flex-wrap items-center justify-between gap-3">
-                    <Tabs
-                        v-if="hasBodyFatChart"
-                        :model-value="activeChart"
-                        :options="[{value: 0, label: 'Weight'}, {value: 1, label: 'Body fat'}]"
-                        label="Trend chart"
-                        @update:model-value="showChart"
-                    />
-                    <h2 v-else class="card-title">Weight</h2>
-                    <Select :model-value="range" name="range" class="w-32 shrink-0" @update:model-value="value => visitRange(String(value))">
-                        <SelectTrigger aria-label="Trend date range" class="data-[size=default]:h-11 gap-2 rounded-xl border-0 bg-muted px-3 text-sm dark:bg-muted">
-                            <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent align="end">
-                            <SelectItem v-for="option in rangeOptions" :key="option.key" :value="option.key">{{ option.label }}</SelectItem>
-                        </SelectContent>
-                    </Select>
-                </div>
-                <p v-if="!hasHistory" class="py-10 text-center text-sm text-muted-foreground">No measurements in this period. Choose a longer date range to see earlier entries.</p>
-                <div v-else-if="activeChart === 0 || !hasBodyFatChart" class="min-h-56" role="group" aria-label="Weight chart">
-                    <ProgressTrendChart
-                        :key="`weight-${range}`"
-                        :data="weightChartData"
-                        :config="weightChartConfig"
-                        :x-domain="chartDomain"
-                        :lines="weightChartLines"
-                        :dashed="['goal']"
-                        :value-suffix="preferences.weight_unit === 'st_lb' ? '' : ` ${preferences.weight_unit}`"
-                        :value-formatter="preferences.weight_unit === 'st_lb' ? value => formatWeight(value, preferences.weight_unit) : undefined"
-                    />
-                </div>
-                <div v-else class="min-h-56" role="group" aria-label="Body fat chart">
-                    <ProgressTrendChart
-                        :key="`body-fat-${range}`"
-                        :data="bodyFatChartData"
-                        :config="bodyFatChartConfig"
-                        :x-domain="chartDomain"
-                        :lines="bodyFatChartLines"
-                        :dashed="['goal']"
-                        value-suffix="%"
-                    />
-                </div>
-            </section>
-
-            <div class="-mx-4 flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 pt-4 text-sm sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
-                <p class="text-muted-foreground">BMI <span class="ml-1 font-semibold tabular-nums text-foreground">{{ currentBmi ?? '—' }}</span></p>
-                <Link v-if="!displayHeight" href="/settings/body-profile" class="inline-flex min-h-11 items-center text-xs underline underline-offset-2">Set height</Link>
-                <p v-else class="text-xs text-muted-foreground">Height {{ formatBodyValue(displayHeight) }} {{ preferences.height_unit }}</p>
-            </div>
-            <p v-if="energy" class="text-xs leading-relaxed text-muted-foreground">
-                Estimated daily energy <span class="font-medium tabular-nums text-foreground">{{ energy.tdee.toLocaleString() }} kcal</span> · BMR {{ energy.bmr.toLocaleString() }} kcal
-            </p>
-        </template>
-        <div v-else class="space-y-2 py-10 text-center">
-            <h2 class="text-lg font-semibold tracking-tight">No measurements yet</h2>
-            <p class="text-sm text-muted-foreground">Log your weight to start tracking changes.</p>
-        </div>
-
-        <MobileProgressPhotos v-if="isMobile" ref="mobilePhotos" :today="today" />
-
-        <BodyMeasurements
-            v-if="hasMeasurements"
-            :history="history"
-            :measurements="measurements"
-            :unit="preferences.measurement_unit"
-            :range="range"
-            :x-domain="chartDomain"
-        />
-
-        <section v-if="hasHistory" class="space-y-5">
-            <h2 class="card-title">History</h2>
-            <section v-for="month in historyMonths" :key="month.key" class="t-acc" :data-open="!collapsedHistoryMonths.has(month.key)" :aria-labelledby="`history-${month.key}`">
-                <h3 :id="`history-${month.key}`" class="text-sm font-semibold">
-                    <button type="button" class="flex min-h-11 w-full items-center justify-between gap-3 text-left" :aria-expanded="!collapsedHistoryMonths.has(month.key)" :aria-controls="`history-entries-${month.key}`" @click="toggleHistoryMonth(month.key)">
-                        <span>{{ month.label }}</span>
-                        <CaretDown weight="regular" :size="16" class="t-acc-chevron shrink-0 text-muted-foreground" aria-hidden="true" />
-                    </button>
-                </h3>
-                <div :id="`history-entries-${month.key}`" class="t-acc-panel -mx-4" :inert="collapsedHistoryMonths.has(month.key)" :aria-hidden="collapsedHistoryMonths.has(month.key)">
-                    <div class="t-acc-panel-inner">
-                        <div class="divide-y divide-border border-t border-border">
-                            <SwipeActions v-for="metric in month.metrics" :key="metric.id" :label="`measurements on ${metric.date}`" class="sm:rounded-none">
-                                <template #default>
-                                    <div v-history-photos="metric.id" class="flex min-w-0 flex-1 items-center gap-3 px-4 py-3">
-                                        <button type="button" class="min-h-12 min-w-0 flex-1 text-left" :aria-label="`View progress update from ${metric.date}`" aria-haspopup="dialog" @click="openMetricDetails(metric, $event.currentTarget)">
-                                            <span class="block text-xs text-muted-foreground">{{ formatDisplayDate(metric.date, {weekday: 'short', year: false}) }}</span>
-                                            <span class="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 tabular-nums">
-                                                <span class="text-base font-semibold">{{ preferences.weight_unit === 'st_lb' ? formatWeight(weightFromKg(metric.weight_kg, preferences.weight_unit), preferences.weight_unit) : formatBodyValue(weightFromKg(metric.weight_kg, preferences.weight_unit)) }}<span v-if="preferences.weight_unit !== 'st_lb'" class="ml-1 text-xs font-normal text-muted-foreground">{{ preferences.weight_unit }}</span></span>
-                                                <span v-if="metric.body_fat_percent !== null" class="text-xs text-muted-foreground">{{ metric.body_fat_percent }}% body fat</span>
-                                            </span>
-                                        </button>
-                                        <button
-                                            v-if="photoCache[metric.id]?.length"
-                                            type="button"
-                                            class="relative size-12 shrink-0 overflow-hidden rounded-lg bg-muted"
-                                            :aria-label="`View ${photoCache[metric.id].length} progress ${photoCache[metric.id].length === 1 ? 'photo' : 'photos'} from ${metric.date}`"
-                                            @click.stop="openPhotos(metric, $event)"
-                                        >
-                                            <img :src="photoCache[metric.id][0].url" :alt="photoPoseLabel(photoCache[metric.id][0].pose)" width="48" height="48" loading="lazy" class="size-full object-cover">
-                                            <span v-if="photoCache[metric.id].length > 1" class="absolute right-0 bottom-0 rounded-tl-md bg-foreground/80 px-1.5 text-[10px] leading-4 font-medium text-background" aria-hidden="true">{{ photoCache[metric.id].length }}</span>
-                                        </button>
-                                    </div>
-                                </template>
-                                <template #menu="{ trigger, close, run }">
-                                    <DropdownMenuItem @select="run(() => openMetricDrawer(metric.date, trigger))"><Pencil weight="regular" :size="20" aria-hidden="true" />Edit measurements</DropdownMenuItem>
-                                    <DropdownMenuItem @select="run(() => { openPhotos(metric, undefined, trigger); close(); })"><ImageIcon weight="regular" :size="20" aria-hidden="true" />View progress photos</DropdownMenuItem>
-                                    <DropdownMenuItem variant="destructive" @select="run(() => requestDelete(metric))"><Trash2 weight="regular" :size="20" aria-hidden="true" />Delete</DropdownMenuItem>
-                                </template>
-                                <template #actions="{ trigger, close, drawer, run }">
-                                    <Button type="button" variant="surface" :size="drawer ? 'default' : 'icon'" :class="drawer ? 'w-full justify-start' : ''" :aria-label="`Edit measurements for ${metric.date}`" aria-haspopup="dialog" @click="run(() => openMetricDrawer(metric.date, trigger))">
-                                        <Pencil weight="regular" :size="20" aria-hidden="true" />
-                                        <span v-if="drawer">Edit measurements</span>
-                                    </Button>
-                                    <Button type="button" variant="surface" :size="drawer ? 'default' : 'icon'" :class="drawer ? 'w-full justify-start' : ''" :aria-label="`View progress photos for ${metric.date}`" @click="run(() => { openPhotos(metric, $event, trigger); close(); })">
-                                        <ImageIcon weight="regular" :size="20" aria-hidden="true" />
-                                        <span v-if="drawer">View progress photos</span>
-                                    </Button>
-                                    <Button type="button" variant="destructive" :size="drawer ? 'default' : 'icon'" :class="drawer ? 'w-full justify-start' : ''" :aria-label="`Remove progress item from ${metric.date}`" @click="run(() => requestDelete(metric))">
-                                        <Trash2 weight="regular" :size="20" aria-hidden="true" />
-                                        <span v-if="drawer">Delete</span>
-                                    </Button>
-                                </template>
-                            </SwipeActions>
+        <ProgressColumns :columns="progressColumns" :has-latest="Boolean(latest)">
+            <template #summary>
+                <section v-if="latest" aria-label="Latest measurements" class="min-w-0 space-y-4">
+                    <h2 class="text-sm font-medium">Latest measurements</h2>
+                    <dl class="grid grid-cols-2 gap-5">
+                        <div class="min-w-0" :class="{'col-span-2': preferences.weight_unit === 'st_lb'}">
+                            <dt class="text-xs text-muted-foreground">Weight</dt>
+                            <dd class="mt-1 text-4xl font-semibold tracking-tight tabular-nums">{{ preferences.weight_unit === 'st_lb' ? formatWeight(latestWeight, preferences.weight_unit) : formatBodyValue(latestWeight) }}<span v-if="preferences.weight_unit !== 'st_lb'" class="ml-1 text-sm font-normal text-muted-foreground">{{ preferences.weight_unit }}</span></dd>
+                            <p v-if="isMobile && mobileWeightChange !== null" class="mt-2 text-xs tabular-nums text-muted-foreground">{{ mobileWeightChange > 0 ? '+' : '' }}{{ formatWeight(mobileWeightChange, preferences.weight_unit) }} · {{ range === 'all' ? 'all time' : `${range} days` }}</p>
                         </div>
+                        <div class="min-w-0" :class="preferences.weight_unit === 'st_lb' ? 'col-span-2' : 'border-l border-border pl-5'">
+                            <dt class="text-xs text-muted-foreground">Body fat</dt>
+                            <dd class="mt-1 text-4xl font-semibold tracking-tight tabular-nums">{{ latest.body_fat_percent ?? '—' }}<span v-if="latest.body_fat_percent !== null" class="ml-1 text-sm font-normal text-muted-foreground">%</span></dd>
+                        </div>
+                    </dl>
+                    <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+                        <p class="text-xs text-muted-foreground">{{ formatDisplayDate(latest.date, {weekday: 'short'}) }}</p>
+                        <Link href="/settings/goals" class="inline-flex min-h-11 items-center text-xs font-medium">
+                            <template v-if="displayTargetWeight !== null">Target {{ formatWeight(displayTargetWeight, preferences.weight_unit) }}</template>
+                            <template v-else>Set target weight</template>
+                        </Link>
                     </div>
+                </section>
+                <div v-else class="space-y-2 py-10 text-center">
+                    <h2 class="text-lg font-semibold tracking-tight">No measurements yet</h2>
+                    <p class="text-sm text-muted-foreground">Log your weight to start tracking changes.</p>
                 </div>
-            </section>
-        </section>
+            </template>
+            <template #trends>
+                <section v-if="latest" class="min-w-0 space-y-4 @3xl:rounded-2xl @3xl:bg-muted/40 @3xl:p-5" aria-label="Trends">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <Tabs
+                            v-if="hasBodyFatChart"
+                            :model-value="activeChart"
+                            :options="[{value: 0, label: 'Weight'}, {value: 1, label: 'Body fat'}]"
+                            label="Trend chart"
+                            @update:model-value="showChart"
+                        />
+                        <h2 v-else class="card-title">Weight</h2>
+                        <Select :model-value="range" name="range" class="w-32 shrink-0" @update:model-value="value => visitRange(String(value))">
+                            <SelectTrigger aria-label="Trend date range" class="data-[size=default]:h-11 gap-2 rounded-xl border-0 bg-muted px-3 text-sm dark:bg-muted">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent align="end">
+                                <SelectItem v-for="option in rangeOptions" :key="option.key" :value="option.key">{{ option.label }}</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
+                    <p v-if="!hasHistory" class="py-10 text-center text-sm text-muted-foreground">No measurements in this period. Choose a longer date range to see earlier entries.</p>
+                    <div v-else-if="activeChart === 0 || !hasBodyFatChart" class="min-h-56" role="group" aria-label="Weight chart">
+                        <ProgressTrendChart
+                            :key="`weight-${range}`"
+                            :data="weightChartData"
+                            :config="weightChartConfig"
+                            :x-domain="chartDomain"
+                            :lines="weightChartLines"
+                            :dashed="['goal']"
+                            :value-suffix="preferences.weight_unit === 'st_lb' ? '' : ` ${preferences.weight_unit}`"
+                            :value-formatter="preferences.weight_unit === 'st_lb' ? value => formatWeight(value, preferences.weight_unit) : undefined"
+                        />
+                    </div>
+                    <div v-else class="min-h-56" role="group" aria-label="Body fat chart">
+                        <ProgressTrendChart
+                            :key="`body-fat-${range}`"
+                            :data="bodyFatChartData"
+                            :config="bodyFatChartConfig"
+                            :x-domain="chartDomain"
+                            :lines="bodyFatChartLines"
+                            :dashed="['goal']"
+                            value-suffix="%"
+                        />
+                    </div>
+                </section>
+            </template>
+            <template #details>
+                <template v-if="latest">
+                    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 text-sm">
+                        <p class="text-muted-foreground">BMI <span class="ml-1 font-semibold tabular-nums text-foreground">{{ currentBmi ?? '—' }}</span></p>
+                        <Link v-if="!displayHeight" href="/settings/body-profile" class="inline-flex min-h-11 items-center text-xs underline underline-offset-2">Set height</Link>
+                        <p v-else class="text-xs text-muted-foreground">Height {{ formatBodyValue(displayHeight) }} {{ preferences.height_unit }}</p>
+                    </div>
+                    <p v-if="energy" class="text-xs leading-relaxed text-muted-foreground">
+                        Estimated daily energy <span class="font-medium tabular-nums text-foreground">{{ energy.tdee.toLocaleString() }} kcal</span> · BMR {{ energy.bmr.toLocaleString() }} kcal
+                    </p>
+                </template>
+                <MobileProgressPhotos v-if="isMobile" ref="mobilePhotos" :today="today" />
+
+                <BodyMeasurements
+                    v-if="hasMeasurements"
+                    :history="history"
+                    :measurements="measurements"
+                    :unit="preferences.measurement_unit"
+                    :range="range"
+                    :x-domain="chartDomain"
+                />
+            </template>
+            <template #history>
+                <section v-if="hasHistory" class="space-y-5">
+                    <h2 class="card-title">History</h2>
+                    <section v-for="month in historyMonths" :key="month.key" class="t-acc" :data-open="!collapsedHistoryMonths.has(month.key)" :aria-labelledby="`history-${month.key}`">
+                        <h3 :id="`history-${month.key}`" class="text-sm font-semibold">
+                            <button type="button" class="flex min-h-11 w-full items-center justify-between gap-3 text-left" :aria-expanded="!collapsedHistoryMonths.has(month.key)" :aria-controls="`history-entries-${month.key}`" @click="toggleHistoryMonth(month.key)">
+                                <span>{{ month.label }}</span>
+                                <CaretDown weight="regular" :size="16" class="t-acc-chevron shrink-0 text-muted-foreground" aria-hidden="true" />
+                            </button>
+                        </h3>
+                        <div :id="`history-entries-${month.key}`" class="t-acc-panel -mx-4" :inert="collapsedHistoryMonths.has(month.key)" :aria-hidden="collapsedHistoryMonths.has(month.key)">
+                            <div class="t-acc-panel-inner">
+                                <div class="divide-y divide-border border-t border-border">
+                                    <SwipeActions v-for="metric in month.metrics" :key="metric.id" :label="`measurements on ${metric.date}`" class="sm:rounded-none">
+                                        <template #default>
+                                            <div v-history-photos="metric.id" class="flex min-w-0 flex-1 items-center gap-3 px-4 py-3">
+                                                <button type="button" class="min-h-12 min-w-0 flex-1 text-left" :aria-label="`View progress update from ${metric.date}`" aria-haspopup="dialog" @click="openMetricDetails(metric, $event.currentTarget)">
+                                                    <span class="block text-xs text-muted-foreground">{{ formatDisplayDate(metric.date, {weekday: 'short', year: false}) }}</span>
+                                                    <span class="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 tabular-nums">
+                                                        <span class="text-base font-semibold">{{ preferences.weight_unit === 'st_lb' ? formatWeight(weightFromKg(metric.weight_kg, preferences.weight_unit), preferences.weight_unit) : formatBodyValue(weightFromKg(metric.weight_kg, preferences.weight_unit)) }}<span v-if="preferences.weight_unit !== 'st_lb'" class="ml-1 text-xs font-normal text-muted-foreground">{{ preferences.weight_unit }}</span></span>
+                                                        <span v-if="metric.body_fat_percent !== null" class="text-xs text-muted-foreground">{{ metric.body_fat_percent }}% body fat</span>
+                                                    </span>
+                                                </button>
+                                                <button
+                                                    v-if="photoCache[metric.id]?.length"
+                                                    type="button"
+                                                    class="relative size-12 shrink-0 overflow-hidden rounded-lg bg-muted"
+                                                    :aria-label="`View ${photoCache[metric.id].length} progress ${photoCache[metric.id].length === 1 ? 'photo' : 'photos'} from ${metric.date}`"
+                                                    @click.stop="openPhotos(metric, $event)"
+                                                >
+                                                    <img :src="photoCache[metric.id][0].url" :alt="photoPoseLabel(photoCache[metric.id][0].pose)" width="48" height="48" loading="lazy" class="size-full object-cover">
+                                                    <span v-if="photoCache[metric.id].length > 1" class="absolute right-0 bottom-0 rounded-tl-md bg-foreground/80 px-1.5 text-[10px] leading-4 font-medium text-background" aria-hidden="true">{{ photoCache[metric.id].length }}</span>
+                                                </button>
+                                            </div>
+                                        </template>
+                                        <template #menu="{ trigger, close, run }">
+                                            <DropdownMenuItem @select="run(() => openMetricDrawer(metric.date, trigger))"><Pencil weight="regular" :size="20" aria-hidden="true" />Edit measurements</DropdownMenuItem>
+                                            <DropdownMenuItem @select="run(() => { openPhotos(metric, undefined, trigger); close(); })"><ImageIcon weight="regular" :size="20" aria-hidden="true" />View progress photos</DropdownMenuItem>
+                                            <DropdownMenuItem variant="destructive" @select="run(() => requestDelete(metric))"><Trash2 weight="regular" :size="20" aria-hidden="true" />Delete</DropdownMenuItem>
+                                        </template>
+                                        <template #actions="{ trigger, close, drawer, run }">
+                                            <Button type="button" variant="surface" :size="drawer ? 'default' : 'icon'" :class="drawer ? 'w-full justify-start' : ''" :aria-label="`Edit measurements for ${metric.date}`" aria-haspopup="dialog" @click="run(() => openMetricDrawer(metric.date, trigger))">
+                                                <Pencil weight="regular" :size="20" aria-hidden="true" />
+                                                <span v-if="drawer">Edit measurements</span>
+                                            </Button>
+                                            <Button type="button" variant="surface" :size="drawer ? 'default' : 'icon'" :class="drawer ? 'w-full justify-start' : ''" :aria-label="`View progress photos for ${metric.date}`" @click="run(() => { openPhotos(metric, $event, trigger); close(); })">
+                                                <ImageIcon weight="regular" :size="20" aria-hidden="true" />
+                                                <span v-if="drawer">View progress photos</span>
+                                            </Button>
+                                            <Button type="button" variant="destructive" :size="drawer ? 'default' : 'icon'" :class="drawer ? 'w-full justify-start' : ''" :aria-label="`Remove progress item from ${metric.date}`" @click="run(() => requestDelete(metric))">
+                                                <Trash2 weight="regular" :size="20" aria-hidden="true" />
+                                                <span v-if="drawer">Delete</span>
+                                            </Button>
+                                        </template>
+                                    </SwipeActions>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+                </section>
+            </template>
+        </ProgressColumns>
 
         <ProgressDetailsSheet
             :metric="viewedMetric"
@@ -1013,7 +1024,7 @@ onUnmounted(() => {
             :title="metricTitle"
             description="Record weight, body measurements, and progress photos."
             :dismissible="!metricBusy && pendingMetricAction === null"
-            class="h-[min(46rem,88dvh)]! px-5"
+            class="measurement-drawer px-5 sm:max-w-2xl"
             @close="closeMetricDrawer"
             @close-auto-focus="restoreMetricFocus"
         >
@@ -1021,14 +1032,21 @@ onUnmounted(() => {
                 <h2 id="log-measurement-title" class="text-xl font-semibold tracking-tight outline-none" tabindex="-1">{{ metricTitle }}</h2>
                 <CloseButton :aria-label="`Close ${metricTitle.toLowerCase()}`" :disabled="metricBusy" @click="closeMetricDrawer" />
             </header>
-            <form class="flex min-h-0 flex-1 flex-col" aria-label="Measurement" @submit.prevent="saveMetric" v-form-feedback="metricForm">
-                <div data-measurement-scroll class="-mx-5 min-h-0 flex-1 overflow-y-auto overscroll-contain px-5">
+            <form class="-mx-5 grid h-0 min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto] overflow-hidden" aria-label="Measurement" @submit.prevent="saveMetric" v-form-feedback="metricForm">
+                <div data-measurement-scroll class="min-h-0 overflow-y-auto overscroll-contain px-5">
                     <div class="mb-5">
                         <div class="flex items-center justify-between gap-3">
-                            <label for="metric-date" class="text-sm font-medium">Date</label>
-                            <div class="w-48" :class="{'rounded-xl bg-muted pr-3': isMobile}">
-                                <Input id="metric-date" :key="metricDateInputKey" :model-value="metricForm.date" @update:model-value="requestMetricDate" type="date" :max="today" class="h-11 rounded-xl border-0" :class="isMobile ? 'bg-transparent pr-0 dark:bg-transparent' : 'bg-muted'" :disabled="metricBusy" :aria-invalid="Boolean(metricForm.errors.date)" :aria-describedby="metricForm.errors.date ? 'metric-date-error' : undefined" name="date" />
-                            </div>
+                            <span id="metric-date-label" class="text-sm font-medium">Date</span>
+                            <Popover v-model:open="metricDatePickerOpen">
+                                <PopoverTrigger as-child>
+                                    <Button id="metric-date" type="button" variant="surface" class="h-11 w-48 justify-center rounded-xl text-center font-normal" :disabled="metricBusy" aria-labelledby="metric-date-label metric-date" :aria-invalid="Boolean(metricForm.errors.date)" :aria-describedby="metricForm.errors.date ? 'metric-date-error' : undefined">
+                                        {{ metricDateFormatter.format(parseLocalDate(metricForm.date)) }}
+                                    </Button>
+                                </PopoverTrigger>
+                                <PopoverContent align="end" class="w-auto p-2">
+                                    <Calendar :model-value="parseDate(metricForm.date)" :max-value="parseDate(today)" layout="month-and-year" @update:model-value="value => value && requestMetricDate(value.toString())" />
+                                </PopoverContent>
+                            </Popover>
                         </div>
                         <p v-if="metricForm.errors.date" id="metric-date-error" class="mt-1 text-sm text-destructive" role="alert">{{ metricForm.errors.date }}</p>
                     </div>
@@ -1069,12 +1087,13 @@ onUnmounted(() => {
                                 <span v-if="metricForm.errors.body_fat_percent" id="metric-body-fat-error" class="mt-1 block text-sm text-destructive" role="alert">{{ metricForm.errors.body_fat_percent }}</span>
                             </div>
                         </div>
-                        <section aria-labelledby="metric-measurements-title">
+                        <section class="@container" aria-labelledby="metric-measurements-title">
                             <div class="mb-1 flex items-center justify-between gap-3">
                                 <h3 id="metric-measurements-title" class="text-sm font-semibold">Body measurements</h3>
                                 <span class="text-xs text-muted-foreground">{{ preferences.measurement_unit }}</span>
                             </div>
-                            <div v-for="field in measurementFields" :key="field.key" class="py-1.5">
+                            <div class="grid gap-x-6 @lg:grid-cols-2">
+                            <div v-for="field in measurementFields" :key="field.key" class="min-w-0 py-1.5">
                                 <div class="flex min-h-12 items-center justify-between gap-4">
                                     <div class="min-w-0"><label :for="`metric-${field.key}`" class="field-label text-foreground">{{ field.label }}</label></div>
                                     <NumberField
@@ -1088,7 +1107,7 @@ onUnmounted(() => {
                                         :format-options="{useGrouping: false, maximumFractionDigits: 1}"
                                         :focus-on-change="false"
                                         disable-wheel-change
-                                        class="w-44 shrink-0 sm:w-48"
+                                        class="w-44 shrink-0 sm:w-40"
                                         :name="field.key"
                                         @update:model-value="value => updateMetricNumber(field.key, value)"
                                     >
@@ -1100,6 +1119,7 @@ onUnmounted(() => {
                                     </NumberField>
                                 </div>
                                 <p v-if="metricForm.errors[field.key]" :id="`metric-${field.key}-error`" class="mt-1 text-sm text-destructive" role="alert">{{ metricForm.errors[field.key] }}</p>
+                            </div>
                             </div>
                         </section>
                         <div v-if="!isMobile" class="t-acc -mx-5 mt-4 border-t border-border px-5" :data-open="photosExpanded">
@@ -1153,19 +1173,8 @@ onUnmounted(() => {
                         </div>
                         <p v-if="metricForm.errors.notes" id="metric-notes-error" class="text-sm text-destructive" role="alert">{{ metricForm.errors.notes }}</p>
                     </fieldset>
-                    <footer v-if="!isMobile" data-measurement-footer class="pt-3 pb-(--drawer-bottom-padding)">
-                        <Button
-                            type="submit"
-                            class="w-full"
-                            :disabled="metricDateLoading || Boolean(metricLoadError) || Boolean(metricForm.errors.date)"
-                            :loading="metricBusy"
-                            :loading-label="photoUploading ? 'Uploading photos…' : 'Saving measurement…'"
-                        >
-                            {{ editingMetric ? 'Save changes' : 'Add measurement' }}
-                        </Button>
-                    </footer>
                 </div>
-                <footer v-if="isMobile" data-mobile-measurement-footer class="-mx-5 shrink-0 border-t border-border bg-popover px-5 pt-3 pb-(--drawer-bottom-padding)">
+                <footer data-measurement-footer :data-mobile-measurement-footer="isMobile || undefined" class="shrink-0 border-t border-border bg-popover px-5 pt-3 pb-(--drawer-bottom-padding)">
                     <Button type="submit" class="w-full" :disabled="metricDateLoading || Boolean(metricLoadError) || Boolean(metricForm.errors.date)" :loading="metricBusy" :loading-label="photoUploading ? 'Uploading photos…' : 'Saving measurement…'">{{ editingMetric ? 'Save changes' : 'Add measurement' }}</Button>
                 </footer>
             </form>

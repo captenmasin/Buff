@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { BridgeCall } from '#nativephp';
+import { parseDate, type DateValue } from '@internationalized/date';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { PhArrowCounterClockwise as RetakeIcon, PhCamera as Camera, PhCameraRotate as SwitchCamera, PhCheck as Check, PhImage as ImageIcon, PhIntersectSquare as OverlayIcon, PhSpinnerGap as Spinner, PhTimer as TimerIcon, PhX as RemoveIcon } from '@phosphor-icons/vue';
 import AppSheet from './AppSheet.vue';
@@ -7,8 +8,9 @@ import CloseButton from './CloseButton.vue';
 import BackButton from './BackButton.vue';
 import ConfirmSheet from './ConfirmSheet.vue';
 import Button from './ui/button/Button.vue';
-import Input from './ui/input/Input.vue';
-import { formatDisplayDate } from '../dateFormat';
+import { Calendar } from './ui/calendar';
+import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
+import { formatDisplayDate, parseLocalDate } from '../dateFormat';
 import { hapticImpact } from '../haptics';
 import { resizePhoto } from '../photoResize';
 import { nextProgressPhotoPose, progressPhotoLabels, progressPhotoPoses, type ProgressPhotoPose, type SelectedProgressPhoto } from '../progressPhotos';
@@ -32,6 +34,16 @@ const emit = defineEmits<{
     updateDate: [date: string];
     save: [photos: Partial<Record<ProgressPhotoPose, SelectedProgressPhoto>>];
 }>();
+
+const datePickerOpen = ref(false);
+const dateFormatter = new Intl.DateTimeFormat('en-GB', {day: 'numeric', month: 'short', year: 'numeric'});
+const selectedDate = computed(() => parseDate(props.date && !dateInvalid.value ? props.date : props.today));
+
+function selectDate(value: DateValue | undefined): void {
+    if (!value || value.toString() > props.today) return;
+    emit('updateDate', value.toString());
+    datePickerOpen.value = false;
+}
 
 const pose = ref(props.initialPose);
 const stage = ref<'choose' | 'capture' | 'review' | 'summary'>(props.mobile ? props.startAtPose ? 'choose' : 'summary' : 'capture');
@@ -374,10 +386,17 @@ onUnmounted(() => {
         </header>
 
         <div v-if="dateEditable && stage === 'summary'" class="flex shrink-0 items-center justify-between gap-3 px-5 pb-3">
-            <label for="progress-photo-date" class="text-sm font-medium">Date</label>
-            <div class="w-48 rounded-xl bg-muted pr-3">
-                <Input id="progress-photo-date" type="date" :model-value="date" :max="today" :disabled="busy" :aria-invalid="Boolean(dateInvalid)" class="h-11 border-0 bg-transparent pr-0 dark:bg-transparent" @update:model-value="emit('updateDate', String($event))" />
-            </div>
+            <span id="progress-photo-date-label" class="text-sm font-medium">Date</span>
+            <Popover v-model:open="datePickerOpen">
+                <PopoverTrigger as-child>
+                    <Button id="progress-photo-date" type="button" variant="surface" class="h-11 w-48 justify-center rounded-xl text-center font-normal" :disabled="busy" aria-labelledby="progress-photo-date-label progress-photo-date">
+                        {{ dateFormatter.format(parseLocalDate(selectedDate.toString())) }}
+                    </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" class="w-auto p-2">
+                    <Calendar :model-value="selectedDate" :max-value="parseDate(today)" layout="month-and-year" @update:model-value="selectDate" />
+                </PopoverContent>
+            </Popover>
         </div>
 
         <div v-if="cameraStage && !mobile" class="relative z-10 mx-5 mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2">

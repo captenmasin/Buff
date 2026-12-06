@@ -4,6 +4,7 @@ import {stripTypeScriptTypes} from 'node:module';
 import test from 'node:test';
 import {computed, createSSRApp, nextTick, reactive, ref, watch} from 'vue';
 import {renderToString} from 'vue/server-renderer';
+import {NumberFieldRoot as NumberField, NumberFieldDecrement, NumberFieldIncrement, NumberFieldInput} from 'reka-ui';
 
 const source = readFileSync(new URL('../resources/js/Components/Add/MealEditor.vue', import.meta.url), 'utf8');
 
@@ -78,6 +79,7 @@ test('opens nutrition editing for validation errors and keeps it open while they
             template,
             components: {
                 Input: {template: '<input />'},
+                NumberField, NumberFieldDecrement, NumberFieldIncrement, NumberFieldInput,
             },
             setup: () => ({
                 analysisContext: {id: 'draft'},

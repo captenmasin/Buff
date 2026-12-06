@@ -9,8 +9,9 @@ import OnboardingDisclosure from '../Components/OnboardingDisclosure.vue';
 import OnboardingFlow from '../Components/OnboardingFlow.vue';
 import OnboardingNumberInput from '../Components/OnboardingNumberInput.vue';
 import OnboardingRuler from '../Components/OnboardingRuler.vue';
-import { PhArmchair, PhArrowsHorizontal, PhBarbell, PhBicycle, PhCalendarBlank, PhCheck, PhPersonSimple, PhPersonSimpleRun, PhPersonSimpleWalk, PhPercent, PhRuler, PhScales, PhSlidersHorizontal, PhTarget, PhTimer, PhTrendDown, PhTrendUp } from '@phosphor-icons/vue';
-import { activityLevelOptions, sexOptions, type ActivityLevel, type Sex } from '../bodyProfile';
+import ActivityLevelPicker from '../Components/ActivityLevelPicker.vue';
+import { PhArrowsHorizontal, PhCalendarBlank, PhCheck, PhPersonSimple, PhPersonSimpleRun, PhPercent, PhRuler, PhScales, PhSlidersHorizontal, PhTarget, PhTimer, PhTrendDown, PhTrendUp } from '@phosphor-icons/vue';
+import { sexOptions, type ActivityLevel, type Sex } from '../bodyProfile';
 import {
     feetAndInchesFromInches,
     heightFromCm,
@@ -441,19 +442,11 @@ const stepDetails = computed(() => ({
     body_fat: { title: 'Have a body-fat target?', note: 'Optional. This won’t change your calorie estimate.', icon: PhPercent },
     plan: { title: 'Your daily targets', note: '', icon: PhCheck },
 }[currentStep.value]));
-const activityIcons = {
-    sedentary: PhArmchair,
-    light: PhPersonSimpleWalk,
-    moderate: PhBicycle,
-    active: PhPersonSimpleRun,
-    very_active: PhBarbell,
-};
 const choiceOptions = computed(() => {
     if (currentStep.value === 'sex') return [
         ...sexOptions.map(option => ({ value: option.value, title: option.label, note: '', icon: null })),
         { value: 'not_specified', title: 'Prefer not to say', note: '', icon: null },
     ];
-    if (currentStep.value === 'activity') return activityLevelOptions.map(option => ({ value: option.value, title: option.label, note: option.description, icon: activityIcons[option.value] }));
     if (currentStep.value === 'pace') return paceOptions.value.map(option => ({ value: option.value, title: option.title, note: option.label, icon: null }));
     return [
         { value: 'lose', title: 'Lose weight', note: 'Work toward a lower weight', icon: PhTrendDown },
@@ -463,14 +456,12 @@ const choiceOptions = computed(() => {
 });
 const selectedChoice = computed(() => {
     if (currentStep.value === 'sex') return form.sex === null ? 'not_specified' : form.sex;
-    if (currentStep.value === 'activity') return form.activity_level;
     if (currentStep.value === 'pace') return form.weekly_goal_kg === '' ? '' : Number(form.weekly_goal_kg);
     return form.goal;
 });
 function selectChoice(value: string | number): void {
     form.clearErrors();
     if (currentStep.value === 'sex') form.sex = value === 'not_specified' ? null : value as Sex;
-    else if (currentStep.value === 'activity') form.activity_level = value as ActivityLevel;
     else if (currentStep.value === 'pace') form.weekly_goal_kg = value;
     else selectGoal(value as Goal);
 }
@@ -587,7 +578,8 @@ onMounted(() => {
                         </dl>
                     </OnboardingDisclosure>
                 </template>
-                <fieldset v-else class="space-y-2.5">
+                <ActivityLevelPicker v-else-if="currentStep === 'activity'" v-model="form.activity_level" name="activity" :error="form.errors.activity_level" @update:model-value="form.clearErrors()" />
+                <fieldset v-else class="choice-list">
                     <legend class="sr-only">{{ stepDetails.title }}</legend>
                     <label v-for="option in choiceOptions" :key="option.value" class="answer-choice" :class="{ selected: selectedChoice === option.value }">
                         <input type="radio" :name="currentStep" :value="option.value" :checked="selectedChoice === option.value" class="sr-only" @change="selectChoice(option.value)" />
@@ -608,7 +600,8 @@ onMounted(() => {
 .question-symbol > * { transform: rotate(6deg); }
 .question-title { font-size: clamp(28px, 7.5vw, 36px); letter-spacing: -1.2px; line-height: 1.12; font-weight: 600; text-wrap: balance; outline: none; }
 .question-note { font-size: 15px; line-height: 1.5; color: var(--muted-foreground); margin-top: 12px; max-width: 340px; }
-.answer-area { margin-top: 24px; }
+.answer-area { margin-top: 24px; container-type: inline-size; }
+.choice-list { display: grid; gap: 10px; }
 .plan-title { font-size: 28px; letter-spacing: -.9px; line-height: 1.15; }
 .plan-answer { margin-top: 0; }
 .plan-profile dd { color: var(--foreground); }

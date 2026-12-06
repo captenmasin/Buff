@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { Link, router, usePage } from '@inertiajs/vue3';
-import {useMediaQuery} from '@vueuse/core';
+import {useCssVar, useElementSize, useMediaQuery} from '@vueuse/core';
 import axios from 'axios';
 import { toast } from '@yusufceng1z/ding-vue';
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, ref, shallowRef, watch } from 'vue';
-import {PhHouse as Home, PhPlus as Plus, PhScales as Scale, PhGearSix as Settings, PhBarbell as Dumbbell, PhFlask as Flask} from '@phosphor-icons/vue';
+import {PhHouse as Home, PhPlus as Plus, PhScales as Scale, PhGearSix as Settings, PhBarbell as Dumbbell} from '@phosphor-icons/vue';
 import { hapticImpact } from '../haptics';
 import AppSheet from '../Components/AppSheet.vue';
 import CloseButton from '../Components/CloseButton.vue';
@@ -17,6 +17,8 @@ import BuffLogo from '../Components/BuffLogo.vue';
 import OfflineStatus from '../Components/OfflineStatus.vue';
 import PullToRefresh from '../Components/PullToRefresh.vue';
 import PageTransition from '../Components/PageTransition.vue';
+import SettingsPageHeader from '../Components/SettingsPageHeader.vue';
+import HeaderCalorieProgress from '../Components/HeaderCalorieProgress.vue';
 import Button from '../Components/ui/button/Button.vue';
 import {createAdCoordinator, type AdAudience} from '../ads';
 import {applyReducedMotion} from '../appearance';
@@ -35,21 +37,26 @@ const MealEditor = defineAsyncComponent(() => import('../Components/Add/MealEdit
 const WorkoutEditor = defineAsyncComponent(() => import('../Components/Add/WorkoutEditor.vue'));
 
 const page = usePage<{
-    summary?: { date: string };
+    settingsLoadingTitle?: string;
+    summary?: { date: string; goal?: {calories: number} | null; totals?: {calories: number} };
     date?: string;
     meal?: MealType | null;
     mealTypes?: MealType[];
     flash?: { message?: string };
     buff: {
-        dev_url?: string | null;
         needs_sign_in: boolean;
         native_navigation?: boolean;
+        calorie_progress?: {date: string; consumed: number; goal: number} | null;
         account?: SubscriptionAccount | null;
         ad_audience?: AdAudience;
         sync?: BuffSyncState | null;
     };
 }>();
 const addDrawerOpen = ref(false);
+const addSearchAutoFocus = ref(false);
+watch(addDrawerOpen, open => {
+    if (!open) addSearchAutoFocus.value = false;
+});
 const addDrawerMeal = ref<MealType | null>(null);
 const selectedAddMeal = computed(() => addDrawerOpen.value ? addDrawerMeal.value : page.props.meal ?? null);
 const barcodeScanner = ref<InstanceType<typeof FoodEntrySheetComponent> | null>(null);
@@ -73,6 +80,8 @@ let foodEditorReturn: (() => void) | null = null;
 let photoReturn: (() => void) | null = null;
 const drawerHistoryActive = ref(false);
 const adBannerHeight = ref(0);
+const appHeaderFrame = ref<HTMLElement | null>(null);
+const {height: appHeaderHeight} = useElementSize(appHeaderFrame);
 const mobileNavContent = ref<HTMLElement | null>(null);
 const mobileNavOffset = ref<number | null>(null);
 const stickyActionsHeight = ref(0);
@@ -92,6 +101,7 @@ let adOverlayObserver: MutationObserver | null = null;
 let drawerBackground: ReturnType<typeof createDrawerBackground> | null = null;
 let layoutFrame: number | null = null;
 const syncInProgress = ref(false);
+let activeSync: Promise<void> | undefined;
 const online = ref(isNavigatorOnline());
 let removeNetworkListener: (() => void) | null = null;
 let adOverlayOpen = false;
@@ -110,12 +120,57 @@ const navItems = [
 const path = computed(() => new URL(page.url, window.location.origin).pathname);
 
 const isSettingsSubpage = computed(() => path.value.startsWith('/settings/'));
-const wideSettings = useMediaQuery('(min-width: 64rem)');
-const hideBottomNavigation = computed(() => path.value === '/settings' || isSettingsSubpage.value || path.value === '/account/forgot-password' || path.value === '/weekly' || path.value.startsWith('/macros/'));
+const desktopSettings = useMediaQuery('(min-width: 64rem)');
+const hideBottomNavigation = computed(() => ((path.value === '/settings' || isSettingsSubpage.value) && !usesTabletSettingsNavigation.value) || path.value === '/account/forgot-password' || (path.value === '/weekly' && !usesTabletSettingsNavigation.value) || path.value.startsWith('/macros/'));
 const isNativeAndroid = document.documentElement.dataset.nativePlatform === 'android';
-const usesNativeTabs = computed(() => page.props.buff.native_navigation && !isNativeAndroid);
+const isNativeIos = document.documentElement.dataset.nativePlatform === 'ios';
+const wideLandscape = useMediaQuery('(min-width: 64rem) and (orientation: landscape)');
+const portrait = useMediaQuery('(orientation: portrait)');
+const rightSafeArea = useCssVar('--inset-right', undefined, {observe: true});
+const usesRightRail = computed(() => page.props.buff.native_navigation && isNativeIos && !usesUnfoldedPhone.value && portrait.value && Number.parseFloat(rightSafeArea.value ?? '0') > 0);
+const usesTabletLandscape = computed(() => page.props.buff.native_navigation && isNativeIos && wideLandscape.value && !usesExpandedPhone.value && !usesUnfoldedPhone.value);
+const usesNativeTabs = computed(() => page.props.buff.native_navigation && !isNativeAndroid && !usesRightRail.value);
 const subscriptionActive = computed(() => isSubscriptionActive(page.props.buff.account?.subscription));
+const nativePhone = ref(false);
+const nativeTablet = ref(false);
+const tabletNavigationViewport = useMediaQuery('(width > 500px)');
+const usesTabletSettingsNavigation = computed(() => nativeTablet.value && tabletNavigationViewport.value);
+const nativeDuoLayout = ref(document.documentElement.dataset.nativeDuoLayout);
+const usesUnfoldedPhone = computed(() => page.props.buff.native_navigation && isNativeIos && nativePhone.value && nativeDuoLayout.value === 'unfolded');
+const expandedPhoneViewport = useMediaQuery('(min-width: 40rem) and (min-height: 32rem) and (orientation: landscape)');
+const usesExpandedPhone = computed(() => page.props.buff.native_navigation && isNativeIos && nativePhone.value && expandedPhoneViewport.value && !usesRightRail.value && !usesUnfoldedPhone.value);
+const wideSettings = computed(() => desktopSettings.value || usesExpandedPhone.value || usesUnfoldedPhone.value);
+provide('settingsColumns', wideSettings);
+provide('progressColumns', usesExpandedPhone);
+const showsHeaderSettings = computed(() => !usesTabletSettingsNavigation.value && !usesRightRail.value && !usesExpandedPhone.value && !usesUnfoldedPhone.value);
+const headerCalorieProgress = computed(() => {
+    const summary = page.props.summary;
+    if (summary?.totals && summary.goal) {
+        return {consumed: summary.totals.calories, goal: summary.goal.calories};
+    }
+
+    return page.props.buff.calorie_progress;
+});
 const syncStatus = computed(() => buffSyncStatus(page.props.buff.sync, syncInProgress.value, online.value));
+
+function handleDeviceLayoutChange() {
+    nativeDuoLayout.value = document.documentElement.dataset.nativeDuoLayout;
+}
+
+async function detectNativePhone() {
+    if (!page.props.buff.native_navigation || !isNativeIos) return;
+
+    try {
+        const {Device} = await import('#nativephp');
+        const result = await Device.getInfo();
+        const model = JSON.parse(result.info).model;
+        nativePhone.value = model === 'iPhone';
+        nativeTablet.value = model === 'iPad';
+    } catch {
+        nativePhone.value = false;
+        nativeTablet.value = false;
+    }
+}
 
 function isActive(match: string) {
     if (match === '/') {
@@ -131,7 +186,7 @@ function openAddDrawer(meal: MealType | null = page.props.meal ?? null, pushHist
     }
 
     hapticImpact();
-    void adCoordinator.beforeNavigation('/add');
+    void adCoordinator.beforeNavigation('/overlay');
 
     if (pushHistory) {
         window.history.pushState({ ...(window.history.state || {}), buffAddDrawer: true }, '');
@@ -140,6 +195,14 @@ function openAddDrawer(meal: MealType | null = page.props.meal ?? null, pushHist
 
     addDrawerMeal.value = meal;
     addDrawerOpen.value = true;
+}
+
+function handleNativeAdd(event: Event) {
+    const detail = (event as CustomEvent<{event: string; payload: {viewId: number}}>).detail;
+    if (detail?.event !== 'App\\Events\\OpenAddDrawer'
+        || detail.payload?.viewId !== Number(document.documentElement.dataset.nativeView ?? 0)) return;
+
+    openAddDrawer();
 }
 
 provide<(meal?: MealType | null) => void>('openAddDrawer', openAddDrawer);
@@ -330,30 +393,48 @@ function openAddMode(mode: string, extra?: Record<string, string>) {
         return;
     }
 
-    hapticImpact();
-    const replace = drawerHistoryActive.value;
-    closeDrawerImmediately();
-
-    const params = new URLSearchParams({ mode, ...(extra ?? {}) });
-    const selectedDate = page.props.summary?.date ?? page.props.date;
-
-    if (selectedDate) {
-        params.set('date', selectedDate);
-    }
-
-    if (page.props.meal && mode !== 'workout' && !params.has('meal')) {
-        params.set('meal', page.props.meal);
-    }
-
-    router.visit(`/add?${params.toString()}`, {replace});
+    openAddDrawer(extra?.meal as MealType | undefined);
 }
+
+async function openAddFromUrl(url: string): Promise<void> {
+    const destination = new URL(url, window.location.origin);
+    const mode = destination.searchParams.get('add');
+    if (!['/', '/workouts'].includes(destination.pathname) || !mode) return;
+    if (!['1', 'choose', 'food', 'custom', 'recipe', 'photo', 'workout'].includes(mode)) return;
+
+    const mealValue = destination.searchParams.get('meal');
+    const meal = ['breakfast', 'lunch', 'dinner', 'snacks'].includes(mealValue ?? '') ? mealValue as MealType : null;
+    const scan = destination.searchParams.get('scan') === '1';
+    const kind = destination.searchParams.get('kind');
+    addSearchAutoFocus.value = mode === 'food' && !scan && destination.searchParams.get('focus') === 'search';
+
+    for (const parameter of ['add', 'meal', 'scan', 'focus', 'kind']) destination.searchParams.delete(parameter);
+    await router.replace({url: `${destination.pathname}${destination.search}${destination.hash}`, preserveState: true, preserveScroll: true});
+
+    if (mode === 'workout') {
+        openWorkout();
+        return;
+    }
+
+    openAddDrawer(meal);
+    if (['custom', 'recipe', 'photo'].includes(mode) || scan) {
+        await nextTick();
+        openAddMode(mode === 'recipe' ? 'custom' : mode, {
+            ...(meal ? {meal} : {}),
+            ...(scan ? {scan: '1'} : {}),
+            ...(kind === 'nutrition_label' ? {kind: 'nutrition_label'} : {}),
+        });
+    }
+}
+
+watch(() => page.url, url => { void openAddFromUrl(url); });
 
 function handleToast(event: Event) {
     showFlashToast((event as CustomEvent<string>).detail);
 }
 
 function updateMobileNavOffset() {
-    if (hideBottomNavigation.value) {
+    if (hideBottomNavigation.value || usesRightRail.value || usesExpandedPhone.value || usesUnfoldedPhone.value) {
         mobileNavOffset.value = 0;
 
         return;
@@ -377,12 +458,15 @@ watch(mobileNavContent, (content) => {
 }, {flush: 'post'});
 
 function updateStickyActionsHeight() {
-    stickyActionsHeight.value = Math.ceil(stickyActions?.getBoundingClientRect().height ?? 0);
+    stickyActionsHeight.value = stickyActions && window.getComputedStyle(stickyActions).position === 'sticky'
+        ? Math.ceil(stickyActions.getBoundingClientRect().height)
+        : 0;
 }
 
 function syncStickyActions() {
     const actions = document.querySelector<HTMLElement>('.app-page-content .settings-form-actions');
     if (actions === stickyActions) {
+        updateStickyActionsHeight();
         return;
     }
 
@@ -450,26 +534,33 @@ async function syncOnResume() {
         void axios.post('/settings/reminders/refresh').catch(() => {});
     }
 
-    if (page.props.buff.needs_sign_in || !navigator.onLine || syncInProgress.value) {
+    if (page.props.buff.needs_sign_in || !navigator.onLine) {
         return;
     }
+
+    if (activeSync) return activeSync;
 
     const syncUrl = page.url;
     syncInProgress.value = true;
 
-    try {
-        await resumeSync(document.documentElement.hasAttribute('data-native-navigation') ? await import('#nativephp') : undefined);
-    } catch {
-        // Reload local data and the retryable sync status even when cloud sync fails.
-    }
-
-    try {
-        if (page.url === syncUrl && !navigationPending) {
-            await new Promise<void>((resolve) => router.reload({onFinish: () => resolve()}));
+    activeSync = (async () => {
+        try {
+            await resumeSync(document.documentElement.hasAttribute('data-native-navigation') ? await import('#nativephp') : undefined);
+        } catch {
+            // Reload local data and the retryable sync status even when cloud sync fails.
         }
-    } finally {
-        syncInProgress.value = false;
-    }
+
+        try {
+            if (page.url === syncUrl && !navigationPending) {
+                await new Promise<void>((resolve) => router.reload({onFinish: () => resolve()}));
+            }
+        } finally {
+            syncInProgress.value = false;
+            activeSync = undefined;
+        }
+    })();
+
+    return activeSync;
 }
 
 async function configureCurrentAccount(account?: SubscriptionAccount | null) {
@@ -491,16 +582,21 @@ function showFlashToast(message?: string) {
         return;
     }
 
-    toast.success(message, {duration: 4000});
+    toast.success(message, {id: `message:${message}`, duration: 4000});
 }
 
 onMounted(() => {
+    handleDeviceLayoutChange();
+    window.addEventListener('buff:device-layout-changed', handleDeviceLayoutChange);
+    void detectNativePhone();
+    void openAddFromUrl(page.url);
     online.value = isNavigatorOnline();
     removeNetworkListener = subscribeToNetworkStatus((value) => { online.value = value; });
     window.addEventListener('popstate', handlePopState);
+    document.addEventListener('native-event', handleNativeAdd);
     window.__buffHandleAndroidBack = handleNativeAndroidBack;
     const appRoot = document.getElementById('app');
-    if (appRoot) drawerBackground = createDrawerBackground(appRoot);
+    if (appRoot && !isNativeIos) drawerBackground = createDrawerBackground(appRoot);
     adOverlayObserver = new MutationObserver(syncAdOverlayVisibility);
     adOverlayObserver.observe(document.body, {childList: true, subtree: true, attributes: true, attributeFilter: ['data-state']});
     syncAdOverlayVisibility();
@@ -558,8 +654,10 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+    window.removeEventListener('buff:device-layout-changed', handleDeviceLayoutChange);
     removeNetworkListener?.();
     window.removeEventListener('popstate', handlePopState);
+    document.removeEventListener('native-event', handleNativeAdd);
     window.removeEventListener('focus', syncOnResume);
     window.removeEventListener('online', syncOnResume);
     window.removeEventListener('resize', handleViewportChange);
@@ -610,8 +708,8 @@ onUnmounted(() => {
 <template>
     <div
         class="app-shell flex bg-brand-acid"
-        :class="{'settings-subpage': isSettingsSubpage, 'settings-split': path === '/settings' || isSettingsSubpage, 'without-bottom-nav': hideBottomNavigation, 'native-navigation': page.props.buff.native_navigation, 'native-tabs': usesNativeTabs, 'custom-native-navigation': isNativeAndroid}"
-        :style="{'--ad-banner-height': `${adBannerHeight}px`}"
+        :class="{'settings-subpage': isSettingsSubpage, 'settings-split': path === '/settings' || isSettingsSubpage, 'settings-columns': wideSettings && (path === '/settings' || isSettingsSubpage), 'without-bottom-nav': hideBottomNavigation, 'native-navigation': page.props.buff.native_navigation, 'native-phone-layout': nativePhone, 'native-tablet-layout': nativeTablet, 'native-tabs': usesNativeTabs, 'sidebar-navigation': !page.props.buff.native_navigation, 'tablet-landscape-layout': usesTabletLandscape, 'tablet-settings-navigation': usesTabletSettingsNavigation, 'right-rail-navigation': usesRightRail, 'expanded-phone-layout': usesExpandedPhone, 'unfolded-phone-layout': usesUnfoldedPhone, 'custom-native-navigation': isNativeAndroid}"
+        :style="{'--ad-banner-height': `${adBannerHeight}px`, '--app-header-height': `${appHeaderHeight}px`}"
     >
         <aside v-if="!page.props.buff.native_navigation" class="app-sidebar fixed inset-y-0 left-0 z-20 hidden w-26 flex-col items-center bg-brand-acid px-3 text-brand-night sm:flex">
             <Link href="/" class="mb-9 flex min-h-14 items-center" :aria-label="subscriptionActive ? 'Buff Plus home' : 'Buff home'">
@@ -645,14 +743,6 @@ onUnmounted(() => {
             <div class="mt-auto flex w-full flex-col items-center gap-2 pt-8">
                 <OfflineStatus />
                 <Link
-                    v-if="page.props.buff.dev_url"
-                    :href="page.props.buff.dev_url"
-                    aria-label="Developer tools"
-                    class="grid size-11 place-items-center rounded-xl hover:bg-brand-night/10"
-                >
-                    <Flask :size="20" aria-hidden="true" />
-                </Link>
-                <Link
                     href="/settings"
                     :aria-current="path === '/settings' || isSettingsSubpage ? 'page' : undefined"
                     class="app-rail-link flex min-h-[4.625rem] w-full flex-col items-center justify-center gap-1.5 rounded-2xl text-xs"
@@ -665,33 +755,27 @@ onUnmounted(() => {
 
         <PullToRefresh
             class="app-main flex min-w-0 flex-1 flex-col"
-            :disabled="syncInProgress || page.props.buff.needs_sign_in || addDrawerOpen || workoutDrawerOpen"
+            :disabled="page.props.buff.needs_sign_in || addDrawerOpen || workoutDrawerOpen"
             :refreshing="syncInProgress"
             :refresh="syncOnResume"
         >
             <template #header>
-                <div class="app-header-frame sticky top-0 z-0 bg-brand-acid" :class="{'sm:hidden': !page.props.buff.native_navigation}">
-                    <header class="app-header mx-auto flex w-full max-w-md items-center gap-3 px-4 pt-[calc(var(--app-inset-top)+0.75rem)] pb-3 text-brand-night sm:max-w-3xl sm:px-6 lg:max-w-5xl lg:px-8">
+                <div ref="appHeaderFrame" class="app-header-frame sticky top-0 z-0 bg-brand-acid" :class="{'sm:hidden': !page.props.buff.native_navigation}">
+                    <header class="app-header mx-auto flex w-full max-w-md items-center gap-3 pr-4 pl-[max(1rem,var(--window-header-inset-left,0px))] pt-[calc(var(--app-inset-top)+0.75rem)] pb-3 text-brand-night sm:max-w-3xl sm:pr-6 sm:pl-[max(1.5rem,var(--window-header-inset-left,0px))] lg:max-w-5xl lg:pr-8 lg:pl-[max(2rem,var(--window-header-inset-left,0px))]">
                         <Link href="/" class="inline-flex min-h-11 items-center rounded-lg" :aria-label="subscriptionActive ? 'Buff Plus home' : 'Buff home'">
-                            <BuffLogo :subscription-active="subscriptionActive" on-accent class="sm:[&>span:first-child]:w-24" />
+                            <BuffLogo :subscription-active="subscriptionActive" on-accent class="app-header-logo sm:[&>span:first-child]:w-24" />
                         </Link>
                         <div class="ml-auto flex items-center gap-1">
                             <OfflineStatus />
                             <Link
-                                v-if="page.props.buff.dev_url"
-                                :href="page.props.buff.dev_url"
-                                aria-label="Developer tools"
-                                class="grid size-11 shrink-0 place-items-center rounded-full hover:bg-brand-night/10"
-                            >
-                                <Flask :size="20" aria-hidden="true" />
-                            </Link>
-                            <Link
+                                v-if="showsHeaderSettings"
                                 href="/settings"
                                 aria-label="Settings"
                                 class="grid size-11 shrink-0 place-items-center rounded-full hover:bg-brand-night/10"
                             >
                                 <Settings :size="20" aria-hidden="true" />
                             </Link>
+                            <HeaderCalorieProgress v-else-if="headerCalorieProgress" :consumed="headerCalorieProgress.consumed" :goal="headerCalorieProgress.goal" />
                         </div>
                     </header>
                 </div>
@@ -721,8 +805,16 @@ onUnmounted(() => {
                         <aside v-if="wideSettings && (path === '/settings' || isSettingsSubpage)" class="settings-sidebar hidden" aria-label="Settings">
                             <SettingsMenu embedded />
                         </aside>
-                        <PageTransition :path="path">
-                            <slot />
+                        <PageTransition :path="path" :scroll-region="usesExpandedPhone || (usesTabletLandscape || usesUnfoldedPhone) && wideSettings && (path === '/settings' || isSettingsSubpage) || undefined">
+                            <section v-if="page.props.settingsLoadingTitle" class="settings-editor flex flex-1 flex-col gap-6" aria-busy="true" aria-label="Loading settings">
+                                <SettingsPageHeader>{{ page.props.settingsLoadingTitle }}</SettingsPageHeader>
+                                <div class="grid w-full max-w-xl gap-6 motion-safe:animate-pulse" aria-hidden="true">
+                                    <div class="h-12 rounded-xl bg-muted/50" />
+                                    <div class="h-32 rounded-2xl bg-muted/50" />
+                                    <div class="h-12 rounded-xl bg-muted/50" />
+                                </div>
+                            </section>
+                            <slot v-else />
                         </PageTransition>
                     </div>
                 </div>
@@ -816,7 +908,7 @@ onUnmounted(() => {
             variant="drawer"
             viewport
             :dismissible="!addPagesBusy"
-            class="add-navigation-drawer tablet-centered-drawer h-[min(40rem,88dvh)]! px-0 pb-0"
+            class="add-navigation-drawer tablet-centered-drawer px-0 pb-0"
             @close="closeAddDrawer"
         >
             <div ref="addDrawerContent" class="relative min-h-0 flex-1 overflow-hidden">
@@ -826,13 +918,13 @@ onUnmounted(() => {
                         <CloseButton aria-label="Close add food" @click="closeAddDrawer" />
                     </div>
 
-                    <AddChooser :date="barcodeDate" :meal="selectedAddMeal" :subscription-active="subscriptionActive" @select="openAddMode" @select-food="selectAddFood" />
+                    <AddChooser :date="barcodeDate" :meal="selectedAddMeal" :subscription-active="subscriptionActive" :auto-focus="addSearchAutoFocus" @select="openAddMode" @select-food="selectAddFood" />
                 </div>
             </div>
         </AppSheet>
 
         <div
-            v-if="!usesNativeTabs"
+            v-if="!usesNativeTabs && !usesRightRail"
             class="bottom-nav fixed inset-x-0 bottom-0 z-20"
             :class="{'sm:hidden': !isNativeAndroid}"
             :data-hidden="hideBottomNavigation"
@@ -861,7 +953,7 @@ onUnmounted(() => {
                     aria-label="Add"
                     aria-haspopup="dialog"
                     :aria-expanded="addDrawerOpen"
-                    :data-active="addDrawerOpen || isActive('/add')"
+                    :data-active="addDrawerOpen"
                     @click="openAddDrawer()"
                 >
                     <Plus weight="regular" :size="24" aria-hidden="true" />

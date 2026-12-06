@@ -126,39 +126,42 @@ function finishDateDrawerClose(event: Event): void {
 </script>
 
 <template>
-    <section class="space-y-6">
+    <section class="@container mx-auto w-full max-w-4xl space-y-8">
         <Head title="Weekly roundup" />
-        <PageHeader>
-            Weekly roundup
-            <template #leading>
-                <Button :as="Link" :href="`/?date=${selectedDate}`" variant="ghost" size="icon" class="-ml-2" aria-label="Back to today">
-                    <ChevronLeft weight="regular" :size="26" aria-hidden="true" />
+        <div class="flex flex-col gap-6 @2xl:flex-row @2xl:items-center @2xl:justify-between">
+            <PageHeader class="min-w-0">
+                Weekly roundup
+                <template #leading>
+                    <Button :as="Link" :href="`/?date=${selectedDate}`" variant="ghost" size="icon" class="-ml-2" aria-label="Back to today">
+                        <ChevronLeft weight="regular" :size="26" aria-hidden="true" />
+                    </Button>
+                </template>
+            </PageHeader>
+
+            <nav class="flex items-center gap-2 @2xl:shrink-0" aria-label="Roundup dates">
+                <Button v-if="mode === 'week'" variant="secondary" size="sm" class="size-11 shrink-0 p-0" aria-label="Previous week" @click="shiftWeek(-1)">
+                    <ChevronLeft weight="regular" :size="18" aria-hidden="true" />
                 </Button>
-            </template>
-        </PageHeader>
+                <Button
+                    variant="secondary"
+                    size="sm"
+                    class="min-w-0 flex-1 gap-2 whitespace-normal py-2 leading-snug"
+                    :aria-label="`Change dates, ${periodLabel}`"
+                    aria-haspopup="dialog"
+                    :aria-expanded="dateDrawerOpen"
+                    @click="dateDrawerOpen = true"
+                >
+                    <CalendarIcon :size="18" aria-hidden="true" />
+                    {{ periodLabel }}
+                </Button>
+                <Button v-if="mode === 'week'" variant="secondary" size="sm" class="size-11 shrink-0 p-0" aria-label="Next week" @click="shiftWeek(1)">
+                    <ChevronRight weight="regular" :size="18" aria-hidden="true" />
+                </Button>
+            </nav>
+        </div>
 
-        <nav class="flex items-center gap-2" aria-label="Roundup dates">
-            <Button v-if="mode === 'week'" variant="secondary" size="sm" class="size-11 shrink-0 p-0" aria-label="Previous week" @click="shiftWeek(-1)">
-                <ChevronLeft weight="regular" :size="18" aria-hidden="true" />
-            </Button>
-            <Button
-                variant="secondary"
-                size="sm"
-                class="min-w-0 flex-1 gap-2 whitespace-normal py-2 leading-snug"
-                :aria-label="`Change dates, ${periodLabel}`"
-                aria-haspopup="dialog"
-                :aria-expanded="dateDrawerOpen"
-                @click="dateDrawerOpen = true"
-            >
-                <CalendarIcon :size="18" aria-hidden="true" />
-                {{ periodLabel }}
-            </Button>
-            <Button v-if="mode === 'week'" variant="secondary" size="sm" class="size-11 shrink-0 p-0" aria-label="Next week" @click="shiftWeek(1)">
-                <ChevronRight weight="regular" :size="18" aria-hidden="true" />
-            </Button>
-        </nav>
-
-        <section aria-label="Nutrition summary" class="space-y-5">
+        <div class="grid gap-6 @3xl:gap-10 @3xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] @3xl:items-start">
+        <section aria-label="Nutrition summary" class="min-w-0 space-y-5">
             <div class="flex flex-wrap items-end justify-between gap-3">
                 <div>
                     <h2 class="text-sm text-muted-foreground">Daily calorie average</h2>
@@ -209,7 +212,7 @@ function finishDateDrawerClose(event: Event): void {
             </dl>
         </section>
 
-        <section aria-labelledby="weekly-macros-title">
+        <section aria-labelledby="weekly-macros-title" class="min-w-0">
             <h2 id="weekly-macros-title" class="card-title">Daily macro averages</h2>
             <div class="mt-4 grid grid-cols-3 gap-3">
                 <div v-for="macro in macroCards" :key="macro.label" class="min-w-0">
@@ -222,6 +225,7 @@ function finishDateDrawerClose(event: Event): void {
             <p class="mt-4 text-xs leading-relaxed text-muted-foreground">Averages include days with food logged. Targets use your current goal and update when that goal changes.</p>
         </section>
 
+        </div>
         <section v-if="insights.length" class="border-t border-border pt-5">
             <h2 class="card-title">Insights</h2>
             <div class="mt-1 divide-y divide-border/60">

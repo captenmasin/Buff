@@ -18,8 +18,8 @@ async function bridgeCall(method, params = {}) {
     return result.data;
 }
 
-export function configure(apiKey, appUserId) {
-    return bridgeCall('Subscriptions.Configure', {api_key: apiKey, app_user_id: appUserId});
+export function configure(apiKey, appUserId, testApiKey) {
+    return bridgeCall('Subscriptions.Configure', {api_key: apiKey, app_user_id: appUserId, test_api_key: testApiKey});
 }
 
 export function loadOffering() {

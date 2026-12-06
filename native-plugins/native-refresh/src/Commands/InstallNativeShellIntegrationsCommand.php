@@ -27,17 +27,213 @@ class InstallNativeShellIntegrationsCommand extends NativePluginHookCommand
             $this->syncIosBuildMetadata();
             $this->installIosIcon();
             $this->installIosPrivacyManifest();
-            $this->installIosRefresh();
+            $this->installIosWebViewSurface();
+            $this->installIosDeviceLayout();
+            $this->installIosAsyncWebEvents();
             $this->installIosToastPosition();
             $this->installIosTabBarMotion();
             $this->installIosRootPathNormalization();
             $this->installIosSchemeTaskDelivery();
+            $this->installIosSplashSizing();
+            $this->installIosStartup();
             $this->installIosShortcuts();
             $this->installIosStatusBarStyle();
             $this->installIosSimulatorEntitlements();
         }
 
         return self::SUCCESS;
+    }
+
+    private function installIosSplashSizing(): void
+    {
+        $background = ltrim((string) config('enhanced-splash.ios.background'), '#');
+        $red = hexdec(substr($background, 0, 2)) / 255;
+        $green = hexdec(substr($background, 2, 2)) / 255;
+        $blue = hexdec(substr($background, 4, 2)) / 255;
+
+        $this->patchFile($this->buildPath().'/NativePHP/SplashView.swift', fn (string $content): string => str_replace(
+            ['Color.white', '.aspectRatio(contentMode: .fill)', '.frame(width: geometry.size.width, height: geometry.size.height)'],
+            ["Color(red: {$red}, green: {$green}, blue: {$blue})", '.aspectRatio(contentMode: .fit)', '.frame(width: min(geometry.size.width, 420), height: geometry.size.height)'],
+            $content,
+        ));
+
+        $this->patchFile($this->buildPath().'/NativePHP/LaunchScreen.storyboard', function (string $content) use ($red, $green, $blue): string {
+            $content = str_replace('contentMode="scaleAspectFill"', 'contentMode="scaleAspectFit"', $content);
+            $content = str_replace('red="1" green="1" blue="1"', "red=\"{$red}\" green=\"{$green}\" blue=\"{$blue}\"", $content);
+            $content = str_replace(
+                '<constraint firstItem="splash-image" firstAttribute="leading" secondItem="Ze5-6b-2t3" secondAttribute="leading" id="leading"/>',
+                '<constraint firstItem="splash-image" firstAttribute="centerX" secondItem="Ze5-6b-2t3" secondAttribute="centerX" id="logo-center"/>',
+                $content,
+            );
+
+            return str_replace(
+                '<constraint firstItem="splash-image" firstAttribute="trailing" secondItem="Ze5-6b-2t3" secondAttribute="trailing" id="trailing"/>',
+                '<constraint firstItem="splash-image" firstAttribute="width" relation="lessThanOrEqual" constant="420" id="logo-max-width"/>'."\n".
+                '                            <constraint firstItem="splash-image" firstAttribute="width" secondItem="Ze5-6b-2t3" secondAttribute="width" priority="750" id="logo-width"/>',
+                $content,
+            );
+        });
+    }
+
+    private function installIosAsyncWebEvents(): void
+    {
+        $this->patchFile(
+            $this->buildPath().'/NativePHP/Bridge/Functions/AsyncFunctions.swift',
+            fn (string $content): string => str_replace(
+                'NativeElementBridge.sendNativeEvent(eventName: event, payloadJson: bridgeJsonString(payload))',
+                'LaravelBridge.shared.localSend(event, payload)',
+                $content,
+            ),
+        );
+    }
+
+    private function installIosStartup(): void
+    {
+        $this->patchFile($this->buildPath().'/NativePHP/AppUpdateManager.swift', function (string $content): string {
+            if (str_contains($content, 'bundledDebugFingerprint')) {
+                return $content;
+            }
+
+            $content = str_replace('import Foundation', "import Foundation\nimport CryptoKit", $content);
+            $content = str_replace('    private var appReady = false', <<<'SWIFT'
+    private var appReady = false
+    private lazy var bundledDebugFingerprint: String? = {
+        guard let url = Bundle.main.url(forResource: "app", withExtension: "zip"),
+              let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }()
+SWIFT, $content);
+            $content = str_replace(<<<'SWIFT'
+            NativeLog.debug("🚧 DEBUG version detected, updating from bundle")
+            return true
+SWIFT, <<<'SWIFT'
+            // Reuse only the exact payload last extracted; every changed build still installs.
+            guard let fingerprint = bundledDebugFingerprint else { return true }
+            let installed = try? String(contentsOfFile: appPath + "/installed.debug-sha256", encoding: .utf8)
+            return installed != fingerprint
+SWIFT, $content);
+
+            return str_replace('            try id.write(toFile: installedVersionPath, atomically: true, encoding: .utf8)', <<<'SWIFT'
+            try id.write(toFile: installedVersionPath, atomically: true, encoding: .utf8)
+            if isDebugIdentity(id), let fingerprint = bundledDebugFingerprint {
+                try fingerprint.write(toFile: appPath + "/installed.debug-sha256", atomically: true, encoding: .utf8)
+            }
+SWIFT, $content);
+        });
+
+        $this->patchFile($this->buildPath().'/NativePHP/ContentView.swift', fn (string $content): string => str_replace(
+            ['if active && !AppState.shared.isInitialized {', 'if nativeUIBridge.isActive && !AppState.shared.isInitialized {'],
+            ['if active && !AppState.shared.isInitialized && NativePHPApp.getStartURL() != "/native" {', 'if nativeUIBridge.isActive && !AppState.shared.isInitialized && NativePHPApp.getStartURL() != "/native" {'],
+            $content,
+        ));
+
+        $this->patchFile($this->buildPath().'/NativePHP/Bridge/Plugins/NativeUI/NativeUIWebviewRenderer.swift', function (string $content): string {
+            $content = str_replace(
+                'content.ignoresSafeArea(.container, edges: .all)',
+                'content.ignoresSafeArea(.all, edges: .all)',
+                $content,
+            );
+
+            if (str_contains($content, 'buffContentReady')) {
+                return $content;
+            }
+
+            $content = str_replace('        config.websiteDataStore = WebView.dataStore', "        config.websiteDataStore = WebView.dataStore\n        config.userContentController.add(context.coordinator, name: \"buffContentReady\")", $content);
+            $content = str_replace('final class Coordinator: NSObject, WKNavigationDelegate {', 'final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {', $content);
+
+            return str_replace('        var navigatedCallbackId: Int', <<<'SWIFT'
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.name == "buffContentReady", message.frameInfo.isMainFrame else { return }
+            AppState.shared.markInitialized()
+        }
+
+        var navigatedCallbackId: Int
+SWIFT, $content);
+        });
+
+        $this->patchFile($this->buildPath().'/NativePHP/Bridge/Plugins/NativeUI/NativeUIWebviewRenderer.swift', function (string $content): string {
+            [$phpWebView, $sandboxedWebView] = explode('private struct WebViewContainer: UIViewRepresentable {', $content, 2);
+            $overlayStart = strpos($phpWebView, 'private final class BuffWebViewLoadingOverlay');
+
+            if ($overlayStart !== false) {
+                $phpWebView = substr($phpWebView, 0, $overlayStart);
+            } else {
+                $phpWebView = str_replace('        webView.isOpaque = false', <<<'SWIFT'
+            webView.isOpaque = false
+            let loadingOverlay = BuffWebViewLoadingOverlay { [weak webView] in webView?.reload() }
+            loadingOverlay.translatesAutoresizingMaskIntoConstraints = false
+            webView.addSubview(loadingOverlay)
+            NSLayoutConstraint.activate([
+                loadingOverlay.leadingAnchor.constraint(equalTo: webView.leadingAnchor),
+                loadingOverlay.trailingAnchor.constraint(equalTo: webView.trailingAnchor),
+                loadingOverlay.topAnchor.constraint(equalTo: webView.topAnchor),
+                loadingOverlay.bottomAnchor.constraint(equalTo: webView.bottomAnchor)
+            ])
+            context.coordinator.loadingOverlay = loadingOverlay
+    SWIFT, $phpWebView);
+                $phpWebView = str_replace('        var phpRuntime: WebviewPHPRuntime?', "        weak var loadingOverlay: BuffWebViewLoadingOverlay?\n        var phpRuntime: WebviewPHPRuntime?", $phpWebView);
+                $phpWebView = str_replace('            AppState.shared.markInitialized()', "            loadingOverlay?.removeFromSuperview()\n            AppState.shared.markInitialized()", $phpWebView);
+                $phpWebView = str_replace('            print("[NativePHP] webview(php): provisional navigation started', "            loadingOverlay?.showLoading()\n            print(\"[NativePHP] webview(php): provisional navigation started", $phpWebView);
+                foreach (['provisional load failed', 'load failed'] as $failure) {
+                    $phpWebView = str_replace('            print("[NativePHP] webview(php): '.$failure, "            if (error as NSError).code != NSURLErrorCancelled {\n                loadingOverlay?.showFailure()\n                AppState.shared.markInitialized()\n            }\n            print(\"[NativePHP] webview(php): ".$failure, $phpWebView);
+                }
+            }
+
+            return $phpWebView.<<<'SWIFT'
+private final class BuffWebViewLoadingOverlay: UIView {
+    private let splash = UIHostingController(rootView: SplashView())
+    private let errorStack = UIStackView()
+    private let label = UILabel()
+    private let retry = UIButton(type: .system)
+
+    init(onRetry: @escaping () -> Void) {
+        super.init(frame: .zero)
+        backgroundColor = .systemBackground
+        label.font = .preferredFont(forTextStyle: .body)
+        label.textColor = .secondaryLabel
+        label.textAlignment = .center
+        label.numberOfLines = 0
+        retry.setTitle("Retry", for: .normal)
+        retry.addAction(UIAction { _ in onRetry() }, for: .touchUpInside)
+        splash.view.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(splash.view)
+        errorStack.addArrangedSubview(label)
+        errorStack.addArrangedSubview(retry)
+        errorStack.axis = .vertical
+        errorStack.alignment = .center
+        errorStack.spacing = 12
+        errorStack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(errorStack)
+        NSLayoutConstraint.activate([
+            splash.view.leadingAnchor.constraint(equalTo: leadingAnchor),
+            splash.view.trailingAnchor.constraint(equalTo: trailingAnchor),
+            splash.view.topAnchor.constraint(equalTo: topAnchor),
+            splash.view.bottomAnchor.constraint(equalTo: bottomAnchor),
+            errorStack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            errorStack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            errorStack.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -48),
+            retry.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
+        ])
+        showLoading()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func showLoading() {
+        splash.view.isHidden = false
+        errorStack.isHidden = true
+    }
+
+    func showFailure() {
+        label.text = "Couldn’t load this screen."
+        splash.view.isHidden = true
+        errorStack.isHidden = false
+    }
+}
+
+private struct WebViewContainer: UIViewRepresentable {
+SWIFT.$sandboxedWebView;
+        });
     }
 
     private function syncAndroidBuildMetadata(): void
@@ -175,64 +371,102 @@ class InstallNativeShellIntegrationsCommand extends NativePluginHookCommand
         );
     }
 
-    private function installIosRefresh(): void
+    private function installIosDeviceLayout(): void
     {
+        $this->patchFile($this->buildPath().'/NativePHP/Bridge/Plugins/NativeUI/NativeUIWebviewRenderer.swift', function (string $content): string {
+            if (str_contains($content, 'BuffLayoutWebView(frame:')) {
+                return $content;
+            }
+
+            [$phpWebView, $sandboxedWebView] = explode('private struct WebViewContainer: UIViewRepresentable {', $content, 2);
+            $phpWebView = str_replace('let webView = WKWebView(frame: .zero, configuration: config)', 'let webView = BuffLayoutWebView(frame: .zero, configuration: config)', $phpWebView, $webViewCount);
+            $phpWebView = str_replace('        func injectSafeAreaInsets(_ webView: WKWebView) {', <<<'SWIFT'
+        func injectSafeAreaInsets(_ webView: WKWebView) {
+            (webView as? BuffLayoutWebView)?.updateDeviceLayout(force: true)
+SWIFT, $phpWebView, $injectionCount);
+
+            if ($webViewCount !== 1 || $injectionCount !== 1) {
+                throw new RuntimeException('Unable to install iOS device layout detection: the web view renderer has changed.');
+            }
+
+            return $phpWebView.'private struct WebViewContainer: UIViewRepresentable {'.$sandboxedWebView;
+        });
+    }
+
+    private function installIosWebViewSurface(): void
+    {
+        $background = ltrim((string) config('enhanced-splash.ios.background'), '#');
+        $red = hexdec(substr($background, 0, 2)) / 255;
+        $green = hexdec(substr($background, 2, 2)) / 255;
+        $blue = hexdec(substr($background, 4, 2)) / 255;
+        $surface = <<<SWIFT
+        let buffBackground = UIColor(red: {$red}, green: {$green}, blue: {$blue}, alpha: 1)
+        webView.backgroundColor = buffBackground
+        webView.underPageBackgroundColor = buffBackground
+        webView.scrollView.backgroundColor = buffBackground
+        // The web content owns pull-to-refresh and its gesture feedback.
+        webView.scrollView.bounces = false
+        webView.scrollView.alwaysBounceVertical = false
+        webView.scrollView.refreshControl = nil
+SWIFT;
+
+        $this->patchFile(
+            $this->buildPath().'/NativePHP/Bridge/Plugins/NativeUI/NativeUIWebviewRenderer.swift',
+            function (string $content) use ($surface): string {
+                $content = str_replace(
+                    <<<'SWIFT'
+        webView.scrollView.alwaysBounceVertical = true
+        let refreshControl = UIRefreshControl()
+        refreshControl.addAction(UIAction { [weak webView] _ in
+            webView?.reload()
+        }, for: .valueChanged)
+        webView.scrollView.refreshControl = refreshControl
+SWIFT,
+                    '',
+                    $content,
+                );
+                $content = str_replace("            webView.scrollView.refreshControl?.endRefreshing()\n", '', $content);
+
+                if (str_contains($content, 'let buffBackground = UIColor(')) {
+                    return $content;
+                }
+
+                [$phpWebView, $sandboxedWebView] = explode('private struct WebViewContainer: UIViewRepresentable {', $content, 2);
+                $phpWebView = str_replace('        webView.backgroundColor = .clear', $surface, $phpWebView);
+
+                return $phpWebView.'private struct WebViewContainer: UIViewRepresentable {'.$sandboxedWebView;
+            },
+        );
+
         $this->patchFile(
             $this->buildPath().'/NativePHP/ContentView.swift',
-            function (string $content): string {
-                if (str_contains($content, 'func addPullToRefresh(')) {
+            function (string $content) use ($surface): string {
+                $content = str_replace(
+                    <<<'SWIFT'
+        @objc func refreshWebView(_ refreshControl: UIRefreshControl) {
+            webView?.reload()
+        }
+SWIFT,
+                    '',
+                    $content,
+                );
+                $content = preg_replace('/^ +addPullToRefresh\(webView: .*\n/m', '', $content);
+                $content = preg_replace('/\n    func addPullToRefresh\([\s\S]*?(?=\n    func addSwipeGestureSupport)/', '', $content);
+                $content = str_replace("            webView.scrollView.refreshControl?.endRefreshing()\n", '', $content);
+
+                if (str_contains($content, 'let buffBackground = UIColor(')) {
                     return $content;
                 }
 
                 $content = str_replace(
-                    "        var hasCompletedInitialLoad = false\n",
-                    <<<'SWIFT'
-        var hasCompletedInitialLoad = false
-
-        @objc func refreshWebView(_ refreshControl: UIRefreshControl) {
-            webView?.reload()
-        }
-SWIFT."\n",
-                    $content,
-                );
-
-                $content = str_replace(
                     "            existingWebView.alpha = 1.0\n",
-                    "            existingWebView.alpha = 1.0\n            addPullToRefresh(webView: existingWebView, context: context)\n",
-                    $content,
-                );
-
-                $content = str_replace(
-                    "        addSwipeGestureSupport(webView: webView, context: context)\n",
-                    "        addSwipeGestureSupport(webView: webView, context: context)\n        addPullToRefresh(webView: webView, context: context)\n",
-                    $content,
-                );
-
-                $content = str_replace(
-                    "            // Re-inject safe area insets to ensure they're set (like Android does)\n",
-                    "            webView.scrollView.refreshControl?.endRefreshing()\n\n            // Re-inject safe area insets to ensure they're set (like Android does)\n",
+                    "            existingWebView.alpha = 1.0\n".preg_replace('/^/m', '    ', str_replace('webView.', 'existingWebView.', $surface))."\n",
                     $content,
                 );
 
                 return str_replace(
-                    "    func addSwipeGestureSupport(webView: WKWebView, context: Context) {\n",
-                    <<<'SWIFT'
-    func addPullToRefresh(webView: WKWebView, context: Context) {
-        guard webView.scrollView.refreshControl == nil else {
-            return
-        }
-
-        let refreshControl = UIRefreshControl()
-        refreshControl.addTarget(
-            context.coordinator,
-            action: #selector(Coordinator.refreshWebView(_:)),
-            for: .valueChanged
-        )
-        webView.scrollView.refreshControl = refreshControl
-    }
-
-    func addSwipeGestureSupport(webView: WKWebView, context: Context) {
-SWIFT."\n",
+                    '        webView.scrollView.contentInsetAdjustmentBehavior = .never',
+                    '        webView.scrollView.contentInsetAdjustmentBehavior = .never'."\n".$surface,
                     $content,
                 );
             }
@@ -264,6 +498,48 @@ SWIFT."\n",
         $this->patchFile(
             $this->buildPath().'/NativePHP/NativeRender/NativeRootTabsRenderer.swift',
             function (string $content): string {
+                if (! str_contains($content, 'let buffSingleSurface')) {
+                    $replacements = [
+                        '        let owningIdx = highlightedIdx' => <<<'SWIFT'
+        // Buff's tabs navigate within one persistent Inertia surface.
+        let buffSingleSurface = node.props.getString("tab_presentation_id", default: "") == "buff:glass"
+        let owningIdx = buffSingleSurface ? 0 : highlightedIdx
+SWIFT,
+                        '                    selectedSourceIdentifier: selection,' => '                    selectedSourceIdentifier: buffSingleSurface ? tabHighlight : selection,',
+                        '                    requestTabActivation(at: entry.index, tabs: tabs, owningId: owningId)' => <<<'SWIFT'
+                    if buffSingleSurface {
+                        let tab = tabs[entry.index]
+                        NativeElementBridge.sendPressEvent(tab.onPress, nodeId: tab.id)
+                    } else {
+                        requestTabActivation(at: entry.index, tabs: tabs, owningId: owningId)
+                    }
+SWIFT,
+                    ];
+
+                    foreach ($replacements as $search => $replacement) {
+                        $content = str_replace($search, $replacement, $content, $count);
+                        if ($count !== 1) {
+                            throw new RuntimeException('Could not install iOS tab bar motion: the NativePHP tab bar renderer has changed.');
+                        }
+                    }
+                }
+
+                $content = str_replace(
+                    "if let presenter, let context {\n            content\n                .safeAreaInset(edge: .bottom, spacing: 0) {",
+                    "if let presenter, let context {\n            content\n                .overlay(alignment: .bottom) {",
+                    $content,
+                );
+                $content = str_replace(
+                    ".tint(activeColor)\n        .modifier(ExplicitBarBackgroundModifier(",
+                    ".tint(activeColor)\n        .ignoresSafeArea(.container, edges: .horizontal)\n        .modifier(ExplicitBarBackgroundModifier(",
+                    $content,
+                );
+                $content = str_replace(
+                    ".toolbar(.hidden, for: .tabBar)\n                .ignoresSafeArea(.container, edges: .bottom)",
+                    ".toolbar(.hidden, for: .tabBar)\n                .ignoresSafeArea(.container, edges: [.horizontal, .bottom])",
+                    $content,
+                );
+
                 if (str_contains($content, 'private var buffTabBarHidden: Bool')) {
                     return $content;
                 }
@@ -389,7 +665,7 @@ SWIFT."\n",
 	<array>
 		<dict>
 			<key>UIApplicationShortcutItemType</key>
-			<string>buff://add</string>
+			<string>buff:///?add=choose</string>
 			<key>UIApplicationShortcutItemTitle</key>
 			<string>Add</string>
 			<key>UIApplicationShortcutItemIconType</key>
@@ -397,7 +673,7 @@ SWIFT."\n",
 		</dict>
 		<dict>
 			<key>UIApplicationShortcutItemType</key>
-			<string>buff://add?mode=food&amp;scan=1</string>
+			<string>buff:///?add=food&amp;scan=1</string>
 			<key>UIApplicationShortcutItemTitle</key>
 			<string>Scan</string>
 			<key>UIApplicationShortcutItemIconType</key>
@@ -405,7 +681,7 @@ SWIFT."\n",
 		</dict>
 		<dict>
 			<key>UIApplicationShortcutItemType</key>
-			<string>buff://add?mode=workout</string>
+			<string>buff://workouts?add=workout</string>
 			<key>UIApplicationShortcutItemTitle</key>
 			<string>Add workout</string>
 			<key>UIApplicationShortcutItemIconType</key>
@@ -646,7 +922,7 @@ KOTLIN,
         android:shortcutLongLabel="@string/shortcut_add_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:data="buff://add" />
+            android:data="buff:///?add=choose" />
     </shortcut>
     <shortcut
         android:shortcutId="scan"
@@ -656,7 +932,7 @@ KOTLIN,
         android:shortcutLongLabel="@string/shortcut_scan_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:data="buff://add?mode=food&amp;scan=1" />
+            android:data="buff:///?add=food&amp;scan=1" />
     </shortcut>
     <shortcut
         android:shortcutId="workout"
@@ -666,7 +942,7 @@ KOTLIN,
         android:shortcutLongLabel="@string/shortcut_workout_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:data="buff://add?mode=workout" />
+            android:data="buff://workouts?add=workout" />
     </shortcut>
 </shortcuts>
 XML

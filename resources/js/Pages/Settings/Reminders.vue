@@ -90,14 +90,6 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', refreshSt
         <SettingsPageHeader>Reminders</SettingsPageHeader>
         <form class="flex w-full max-w-xl flex-1 flex-col gap-8" @submit.prevent="saveReminders" v-form-feedback="form">
             <div class="grid gap-6">
-                <div v-if="nativeSupported" class="grid gap-3">
-                    <p class="text-sm" :class="notificationStatus === 'notifications_disabled' || notificationStatus === 'error' ? 'text-destructive' : 'text-muted-foreground'">{{ notificationMessage }}</p>
-                    <div class="flex flex-wrap gap-2">
-                        <Button type="button" variant="surface" size="sm" :loading="notificationBusy" loading-label="Please wait…" @click="notificationAction('test')">Send test</Button>
-                        <Button v-if="notificationStatus === 'notifications_disabled'" type="button" variant="surface" size="sm" :disabled="notificationBusy" @click="notificationAction('notification-settings')">Open settings</Button>
-                        <Button v-if="notificationStatus === 'error'" type="button" variant="surface" size="sm" @click="refreshStatus">Check again</Button>
-                    </div>
-                </div>
                 <p v-if="(form.errors as Record<string, string>).reminders" class="text-sm text-destructive" role="alert">{{ (form.errors as Record<string, string>).reminders }}</p>
                 <div class="-mx-4 divide-y divide-border/60 border-y border-border/60">
                     <section v-for="reminder in reminderOptions" :key="reminder.id" class="grid gap-4 px-4 py-5" :aria-labelledby="`${reminder.id}-label`">
@@ -123,6 +115,14 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', refreshSt
                             <Button type="button" variant="ghost" size="sm" :disabled="form.isDirty || form.processing || actionBusy !== null" @click="reminderAction(reminder.id, 'skip')">Skip today</Button>
                         </div>
                     </section>
+                </div>
+                <div v-if="nativeSupported" class="grid gap-3">
+                    <p class="text-sm" :class="notificationStatus === 'notifications_disabled' || notificationStatus === 'error' ? 'text-destructive' : 'text-muted-foreground'">{{ notificationMessage }}</p>
+                    <div class="flex flex-wrap gap-2">
+                        <Button type="button" variant="surface" size="sm" :loading="notificationBusy" loading-label="Please wait…" @click="notificationAction('test')">Send test</Button>
+                        <Button v-if="notificationStatus === 'notifications_disabled'" type="button" variant="surface" size="sm" :disabled="notificationBusy" @click="notificationAction('notification-settings')">Open settings</Button>
+                        <Button v-if="notificationStatus === 'error'" type="button" variant="surface" size="sm" @click="refreshStatus">Check again</Button>
+                    </div>
                 </div>
             </div>
             <div data-form-actions class="settings-form-actions mt-auto grid grid-cols-2 gap-3">

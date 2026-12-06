@@ -120,7 +120,7 @@ it('records recipe saves, edits, and deletion after persistence', function (): v
         ]],
     ];
 
-    $this->post('/recipes', $payload)->assertRedirect('/add?mode=recipe&date=2026-05-19');
+    $this->post('/recipes', $payload)->assertRedirect('/?add=custom&date=2026-05-19');
     $recipe = Recipe::query()->sole();
     $this->put("/recipes/{$recipe->id}", [...$payload, 'name' => 'Overnight oats'])
         ->assertRedirect();

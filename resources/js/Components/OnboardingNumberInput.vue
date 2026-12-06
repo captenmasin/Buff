@@ -25,6 +25,15 @@ let repeatCount = 0;
 let startX = 0;
 let startY = 0;
 
+function preventNonNumericInput(event: InputEvent | ClipboardEvent): void {
+    const value = 'clipboardData' in event ? event.clipboardData?.getData('text') : event.data;
+    const pattern = props.step < 1 ? /^[0-9]*[.,]?[0-9]*$/ : /^[0-9]*$/;
+
+    if (value && !pattern.test(value)) {
+        event.preventDefault();
+    }
+}
+
 function adjust(direction: number): boolean {
     const current = model.value === '' ? props.startingValue : Number(model.value);
     const next = Number(Math.max(props.min, Math.min(props.max, current + direction * props.step)).toFixed(1));
@@ -93,7 +102,7 @@ onBeforeUnmount(() => {
     <div class="onboarding-number" :class="{ compact }">
         <label :for="id" class="sr-only">{{ label }}</label>
         <div class="number-value">
-            <Input :id="id" v-model="model" :name="id" type="number" :inputmode="step < 1 ? 'decimal' : 'numeric'" :min="min" :max="max" :step="step" :placeholder="String(startingValue)" :aria-invalid="invalid || undefined" :aria-describedby="describedBy" enterkeyhint="next" class="number-input dark:bg-transparent" />
+            <Input :id="id" v-model="model" :name="id" type="number" :inputmode="step < 1 ? 'decimal' : 'numeric'" :min="min" :max="max" :step="step" :placeholder="String(startingValue)" :aria-invalid="invalid || undefined" :aria-describedby="describedBy" enterkeyhint="next" class="number-input dark:bg-transparent" @beforeinput="preventNonNumericInput" @paste="preventNonNumericInput" />
             <span class="number-unit">{{ unit }}</span>
         </div>
         <OnboardingRuler v-model="model" :label="label" :unit="unit" :min="min" :max="max" :step="step" :starting-value="startingValue" class="mt-4.5" />

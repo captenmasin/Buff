@@ -34,7 +34,7 @@ it('schedules Android meal reminders while the device is idle', function (): voi
         ->toContain('NotificationCompat.Builder(context, MEAL_NOTIFICATION_CHANNEL_ID)')
         ->toContain('R.drawable.buff_notification')
         ->not->toContain('android.R.drawable.ic_dialog_info')
-        ->toContain('"notification_url", "/add?mode=food&meal=$mealId"')
+        ->toContain('"notification_url", "/?add=food&meal=$mealId"')
         ->toContain('MEAL_TIME_PATTERN.matches(time)')
         ->and($notificationIcon)
         ->toContain('<vector')
@@ -56,7 +56,7 @@ it('registers daily iOS meal notifications', function (): void {
         ->toContain('UNUserNotificationCenter.current().requestAuthorization')
         ->toContain('UNCalendarNotificationTrigger(dateMatching: components, repeats: true)')
         ->toContain('removePendingNotificationRequests(withIdentifiers: reminderIdentifiers)')
-        ->toContain('"notification_url": "/add?mode=food&meal=\(reminder.id)"')
+        ->toContain('"notification_url": "/?add=food&meal=\(reminder.id)"')
         ->toContain('UNUserNotificationCenterDelegate')
         ->toContain('DeepLinkRouter.shared.handle(url: url)');
 });

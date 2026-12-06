@@ -12,6 +12,53 @@ use Native\Mobile\Support\Lane;
 use Native\Mobile\Testing\Native;
 use Symfony\Component\Process\PhpProcess;
 
+it('uses matching custom glass tabs on iPad and opens Add in the selected destination', function (string $label, string $path): void {
+    Native::fakeBridge()->respondTo('Device.GetInfo', ['info' => json_encode(['model' => 'iPad'])]);
+
+    Native::test(NavigationShell::class, layout: AppLayout::class, platform: 'ios')
+        ->assertElement('native_root_tabs', fn (array $node): bool => $node['props']['tab_presentation_id'] === 'buff:glass'
+            && json_decode($node['props']['tab_presentation_configuration'], true)['selectedColor'] === '#0F1125'
+            && json_decode($node['props']['tab_presentation_configuration'], true)['selectedBackgroundColor'] === '#B6FF51')
+        ->assertHasTab('Home')->assertHasTab('Workouts')->assertHasTab('Progress')
+        ->assertHasTab('Add')
+        ->assertElement('bottom_nav_item', fn (array $node): bool => $node['props']['label'] === $label
+            && $node['props']['icon'] === 'custom:'.strtolower($label))
+        ->assertMissingNavAction('add')
+        ->emitNative(NativeNavigationChanged::class, ['path' => '/', 'visible' => true, 'dark' => false])
+        ->assertTabBarVisible()
+        ->tap($label)
+        ->tap('Add')
+        ->assertTabActive($label)
+        ->assertNativeCalled('BuffNavigation.Navigate', fn (array $parameters): bool => $parameters === ['path' => $path, 'viewId' => 0])
+        ->assertSet('source', '/?native_shell=1&native_view=0')
+        ->assertNativeCalled('BuffNavigation.OpenAdd', fn (array $parameters): bool => $parameters['viewId'] === 0)
+        ->assertAccessible();
+})->with(['Home' => ['Home', '/'], 'Workouts' => ['Workouts', '/workouts'], 'Progress' => ['Progress', '/progress']]);
+
+it('hides the iPad glass navigation on settings and overlays and restores it on return', function (): void {
+    Native::fakeBridge()->respondTo('Device.GetInfo', ['info' => json_encode(['model' => 'iPad'])]);
+
+    Native::test(NavigationShell::class, layout: AppLayout::class, platform: 'ios')
+        ->assertTabBarHidden()
+        ->emitNative(NativeNavigationChanged::class, ['path' => '/workouts', 'visible' => true, 'dark' => false])
+        ->assertTabBarVisible()->assertTabActive('Workouts')
+        ->emitNative(NativeNavigationChanged::class, ['path' => '/settings', 'visible' => false, 'dark' => false, 'viewId' => 0])
+        ->assertTabBarHidden()
+        ->emitNative(NativeNavigationChanged::class, ['path' => '/workouts', 'visible' => false, 'dark' => false, 'viewId' => 0])
+        ->assertTabBarHidden()
+        ->emitNative(NativeNavigationChanged::class, ['path' => '/workouts', 'visible' => true, 'dark' => false, 'viewId' => 0])
+        ->assertTabBarVisible()->assertTabActive('Workouts');
+});
+
+it('keeps the custom iPhone navigation when device information identifies a phone or is unavailable', function (?string $info): void {
+    Native::fakeBridge()->respondTo('Device.GetInfo', ['info' => $info]);
+
+    Native::test(NavigationShell::class, layout: AppLayout::class, platform: 'ios')
+        ->assertElement('native_root_tabs', fn (array $node): bool => $node['props']['tab_presentation_id'] === 'buff:glass')
+        ->assertHasTab('Add')
+        ->assertMissingNavAction('add');
+})->with([json_encode(['model' => 'iPhone']), null]);
+
 it('renders iOS tabs and keeps the web content inside the native shell', function (): void {
     Native::test(NavigationShell::class, layout: AppLayout::class, platform: 'ios')
         ->assertHasTabBar()
@@ -19,13 +66,15 @@ it('renders iOS tabs and keeps the web content inside the native shell', functio
         ->assertElement('bottom_nav_item', fn (array $node): bool => $node['props']['label'] === 'Add'
             && $node['props']['url'] === '' && ! $node['props']['active'])
         ->assertMissingElement('pressable')
-        ->assertMissingElement('bottom_nav_item', fn (array $node): bool => ($node['props']['label'] ?? null) === 'Settings')
+        ->assertElement('bottom_nav_item', fn (array $node): bool => $node['props']['label'] === 'Settings'
+            && $node['props']['url'] === '' && ! $node['props']['active'])
         ->assertTabBarHidden()
         ->assertElement('webview', fn (array $node): bool => $node['props']['php']
             && $node['props']['fullscreen']
             && $node['props']['src'] === '/?native_shell=1&native_view=0')
         ->assertElement('native_root_tabs', fn (array $node): bool => $node['props']['tab_presentation_id'] === 'buff:glass'
             && json_decode($node['props']['tab_presentation_configuration'], true)['selectedColor'] === '#0F1125'
+            && json_decode($node['props']['tab_presentation_configuration'], true)['selectedBackgroundColor'] === '#B6FF51'
             && $node['props']['active_color'] === '#0F1125'
             && $node['props']['edge_blur'] === 'none'
             && ! isset($node['props']['background_color']));
@@ -52,40 +101,44 @@ it('uses bundled Phosphor icons for iOS navigation and the separate add button',
     'Progress' => ['Progress', 'progress'],
     'Workouts' => ['Workouts', 'workouts'],
     'Add' => ['Add', 'add'],
+    'Settings' => ['Settings', 'settings'],
 ]);
 
-it('tints the selected iOS tab acid green in dark mode', function (): void {
+it('uses an acid green selected iOS tab with dark text in either appearance', function (bool $dark): void {
     Native::test(NavigationShell::class, layout: AppLayout::class, platform: 'ios')
-        ->emitNative(NativeNavigationChanged::class, ['path' => '/', 'visible' => true, 'dark' => true])
-        ->assertElement('native_root_tabs', fn (array $node): bool => $node['props']['active_color'] === '#B6FF51'
-            && json_decode($node['props']['tab_presentation_configuration'], true)['selectedColor'] === '#B6FF51');
-});
+        ->emitNative(NativeNavigationChanged::class, ['path' => '/', 'visible' => true, 'dark' => $dark])
+        ->assertElement('native_root_tabs', fn (array $node): bool => $node['props']['active_color'] === '#0F1125'
+            && json_decode($node['props']['tab_presentation_configuration'], true)['selectedColor'] === '#0F1125'
+            && json_decode($node['props']['tab_presentation_configuration'], true)['selectedBackgroundColor'] === '#B6FF51');
+})->with([false, true]);
 
 it('keeps native tab selection and visibility aligned with the web page and overlays', function (): void {
     Native::test(NavigationShell::class, layout: AppLayout::class)
         ->emitNative(NativeNavigationChanged::class, ['path' => '/progress', 'visible' => true, 'dark' => true, 'date' => '2026-11-30', 'view_id' => 0])
         ->assertTabBarVisible()->assertTabActive('Progress')->assertSet('dark', true)
-        ->emitNative(NativeNavigationChanged::class, ['path' => '/settings', 'visible' => true, 'dark' => false])
+        ->emitNative(NativeNavigationChanged::class, ['path' => '/settings', 'visible' => false, 'dark' => false])
         ->assertTabBarHidden()->assertTabActive('Progress')
-        ->emitNative(NativeNavigationChanged::class, ['path' => '/settings/goals', 'visible' => true, 'dark' => false])
+        ->emitNative(NativeNavigationChanged::class, ['path' => '/settings/goals', 'visible' => false, 'dark' => false])
         ->assertTabBarHidden()->assertTabActive('Progress')
         ->emitNative(NativeNavigationChanged::class, ['path' => '/', 'visible' => false, 'dark' => false])
         ->assertTabBarHidden()->assertTabActive('Home');
 });
 
-it('opens each destination through the native tab callbacks', function (string $label, string $path): void {
-    Native::test(NavigationShell::class, layout: AppLayout::class)
+it('switches destinations in the current iOS web view through the native tab callbacks', function (string $label, string $path): void {
+    Native::test(NavigationShell::class, layout: AppLayout::class, platform: 'ios')
         ->emitNative(NativeNavigationChanged::class, ['path' => '/', 'visible' => true, 'dark' => false, 'view_id' => 0])
         ->tap($label)
-        ->assertSet('source', $path.'?native_shell=1&native_view=1');
-})->with(['Home' => ['Home', '/'], 'Progress' => ['Progress', '/progress'], 'Workouts' => ['Workouts', '/workouts']]);
+        ->assertSet('source', '/?native_shell=1&native_view=0')
+        ->assertNativeCalled('BuffNavigation.Navigate', fn (array $parameters): bool => $parameters === ['path' => $path, 'viewId' => 0]);
+})->with(['Home' => ['Home', '/'], 'Progress' => ['Progress', '/progress'], 'Workouts' => ['Workouts', '/workouts'], 'Settings' => ['Settings', '/settings']]);
 
-it('opens the existing add chooser with the selected day', function (): void {
+it('opens the iOS add drawer in the current web view', function (): void {
     Native::test(NavigationShell::class, layout: AppLayout::class, platform: 'ios')
         ->emitNative(NativeNavigationChanged::class, ['path' => '/progress', 'visible' => true, 'dark' => false, 'date' => '2026-11-30'])
         ->tap('Add')
         ->assertTabActive('Progress')
-        ->assertSet('source', '/add?date=2026-11-30&native_shell=1&native_view=2');
+        ->assertSet('source', '/?native_shell=1&native_view=0')
+        ->assertNativeCalled('BuffNavigation.OpenAdd', fn (array $parameters): bool => $parameters['viewId'] === 0);
 });
 
 it('hides the iOS glass navigation and add action on settings and overlays', function (): void {
@@ -94,20 +147,36 @@ it('hides the iOS glass navigation and add action on settings and overlays', fun
         ->emitNative(NativeNavigationChanged::class, ['path' => '/', 'visible' => true, 'dark' => false])
         ->assertTabBarVisible()->assertHasTab('Add')
         ->assertAccessible()
-        ->emitNative(NativeNavigationChanged::class, ['path' => '/settings', 'visible' => true, 'dark' => false])
+        ->emitNative(NativeNavigationChanged::class, ['path' => '/settings', 'visible' => false, 'dark' => false])
         ->assertTabBarHidden()
         ->emitNative(NativeNavigationChanged::class, ['path' => '/', 'visible' => false, 'dark' => false])
         ->assertTabBarHidden();
 });
 
+it('keeps primary destinations unselected throughout Settings and restores selection on return', function (): void {
+    Native::test(NavigationShell::class, layout: AppLayout::class, platform: 'ios')
+        ->emitNative(NativeNavigationChanged::class, ['path' => '/progress', 'visible' => true, 'dark' => false])
+        ->emitNative(NativeNavigationChanged::class, ['path' => '/settings', 'visible' => true, 'dark' => false])
+        ->assertTabBarVisible()->assertTabActive('Progress')
+        ->assertElement('native_root_tabs', fn (array $node): bool => json_decode($node['props']['tab_presentation_configuration'], true)['showsSelection'] === false)
+        ->emitNative(NativeNavigationChanged::class, ['path' => '/settings/goals', 'visible' => true, 'dark' => false])
+        ->assertTabBarVisible()->assertTabActive('Progress')
+        ->assertElement('native_root_tabs', fn (array $node): bool => json_decode($node['props']['tab_presentation_configuration'], true)['showsSelection'] === false)
+        ->emitNative(NativeNavigationChanged::class, ['path' => '/workouts', 'visible' => true, 'dark' => false])
+        ->assertTabActive('Workouts')
+        ->assertElement('native_root_tabs', fn (array $node): bool => json_decode($node['props']['tab_presentation_configuration'], true)['showsSelection'] === true);
+});
+
 it('keeps the meal when reopening the iOS add chooser and clears it after leaving food logging', function (): void {
     Native::test(NavigationShell::class, layout: AppLayout::class, platform: 'ios')
-        ->emitNative(NativeNavigationChanged::class, ['path' => '/add', 'url' => '/add?mode=food&meal=lunch', 'visible' => true, 'dark' => false, 'date' => '2026-11-30', 'viewId' => 0])
+        ->emitNative(NativeNavigationChanged::class, ['path' => '/', 'url' => '/?add=food&meal=lunch', 'visible' => true, 'dark' => false, 'date' => '2026-11-30', 'viewId' => 0])
         ->tap('Add')
-        ->assertSet('source', '/add?date=2026-11-30&meal=lunch&native_shell=1&native_view=1')
-        ->emitNative(NativeNavigationChanged::class, ['path' => '/', 'visible' => true, 'dark' => false, 'date' => '2026-11-30', 'viewId' => 1])
+        ->assertSet('meal', 'lunch')
+        ->assertSet('source', '/?native_shell=1&native_view=0')
+        ->emitNative(NativeNavigationChanged::class, ['path' => '/', 'visible' => true, 'dark' => false, 'date' => '2026-11-30', 'viewId' => 0])
         ->tap('Add')
-        ->assertSet('source', '/add?date=2026-11-30&native_shell=1&native_view=2');
+        ->assertSet('meal', null)
+        ->assertSet('source', '/?native_shell=1&native_view=0');
 });
 
 it('does not let browser query parameters hide the web navigation', function (): void {
@@ -152,7 +221,7 @@ it('rejects malformed navigation state before broadcasting it', function (array 
 
 it('ignores late state updates from a previously displayed web view', function (): void {
     Native::test(NavigationShell::class, layout: AppLayout::class)
-        ->call('workouts')
+        ->emitNative('__deeplink', ['uri' => '/workouts'])
         ->emitNative(NativeNavigationChanged::class, ['path' => '/workouts', 'visible' => true, 'dark' => false, 'viewId' => 1])
         ->assertTabActive('Workouts')
         ->emitNative(NativeNavigationChanged::class, ['path' => '/', 'visible' => true, 'dark' => true, 'viewId' => 0])
@@ -161,8 +230,8 @@ it('ignores late state updates from a previously displayed web view', function (
 
 it('opens shortcuts in the existing native shell without dropping its navigation', function (): void {
     Native::test(NavigationShell::class, layout: AppLayout::class)
-        ->emitNative('__deeplink', ['uri' => '/add?mode=food&scan=1'])
-        ->assertSet('source', '/add?mode=food&scan=1&native_shell=1&native_view=1')
+        ->emitNative('__deeplink', ['uri' => '/?add=food&scan=1'])
+        ->assertSet('source', '/?add=food&scan=1&native_shell=1&native_view=1')
         ->assertNoNavigation();
 });
 
@@ -195,13 +264,13 @@ PHP, base_path());
 it('routes cold native page links through the native shell', function (): void {
     $this->withServerVariables(['NATIVEPHP_RUNNING' => 'true', 'NATIVEPHP_PLATFORM' => 'android'])
         ->withHeaders(['Accept' => 'text/html'])
-        ->get('/add?mode=workout')
-        ->assertRedirect('/native?destination=%2Fadd%3Fmode%3Dworkout');
+        ->get('/workouts?add=workout')
+        ->assertRedirect('/native?destination=%2Fworkouts%3Fadd%3Dworkout');
 });
 
 it('keeps iOS food links in the selected tab without reloading the web view', function (): void {
     Native::test(NavigationShell::class, layout: AppLayout::class, platform: 'ios')
-        ->emitNative(NativeNavigationChanged::class, ['path' => '/add', 'url' => '/add?mode=food&scan=1', 'visible' => true, 'dark' => false])
+        ->emitNative(NativeNavigationChanged::class, ['path' => '/', 'url' => '/?add=food&scan=1', 'visible' => true, 'dark' => false])
         ->assertTabActive('Home')
         ->assertSet('source', '/?native_shell=1&native_view=0');
 });
@@ -210,13 +279,13 @@ it('keeps iOS Settings in the current web view so Back can return to Workouts', 
     Native::test(NavigationShell::class, layout: AppLayout::class, platform: 'ios')
         ->emitNative(NativeNavigationChanged::class, ['path' => '/workouts', 'url' => '/workouts?date=2026-11-30', 'visible' => true, 'dark' => false])
         ->assertTabActive('Workouts')->assertTabBarVisible()
-        ->assertSet('source', '/workouts?date=2026-11-30&native_shell=1&native_view=1')
-        ->emitNative(NativeNavigationChanged::class, ['path' => '/settings', 'visible' => true, 'dark' => false, 'viewId' => 1])
+        ->assertSet('source', '/?native_shell=1&native_view=0')
+        ->emitNative(NativeNavigationChanged::class, ['path' => '/settings', 'visible' => false, 'dark' => false, 'viewId' => 0])
         ->assertTabActive('Workouts')->assertTabBarHidden()
-        ->assertSet('source', '/workouts?date=2026-11-30&native_shell=1&native_view=1')
-        ->emitNative(NativeNavigationChanged::class, ['path' => '/workouts', 'visible' => true, 'dark' => false, 'viewId' => 1])
+        ->assertSet('source', '/?native_shell=1&native_view=0')
+        ->emitNative(NativeNavigationChanged::class, ['path' => '/workouts', 'visible' => true, 'dark' => false, 'viewId' => 0])
         ->assertTabActive('Workouts')->assertTabBarVisible()
-        ->assertSet('viewId', 1);
+        ->assertSet('viewId', 0);
 });
 
 it('applies explicit appearance changes to the native controls', function (): void {
@@ -225,12 +294,31 @@ it('applies explicit appearance changes to the native controls', function (): vo
         ->assertNativeCalled('System.SetAppearance', fn (array $parameters): bool => $parameters['mode'] === 'dark');
 });
 
+it('returns native appearance to the system without pinning the tab container dark', function (): void {
+    Native::test(NavigationShell::class, layout: AppLayout::class, platform: 'ios')
+        ->emitNative(NativeNavigationChanged::class, ['path' => '/', 'visible' => true, 'dark' => true, 'appearance' => 'dark'])
+        ->emitNative(NativeNavigationChanged::class, ['path' => '/', 'visible' => true, 'dark' => true, 'appearance' => 'system'])
+        ->assertNativeCalled('System.SetAppearance', fn (array $parameters): bool => $parameters['mode'] === 'system')
+        ->assertElement('native_root_tabs', fn (array $node): bool => ! ($node['props']['dark'] ?? false));
+});
+
 it('loads the requested destination when a cold shortcut enters the native shell', function (): void {
-    Native::visit('/native?destination=%2Fadd%3Fmode%3Dworkout', platform: 'android')
-        ->assertElement('webview', fn (array $node): bool => $node['props']['src'] === '/add?mode=workout&native_shell=1&native_view=1'
+    Native::visit('/native?destination=%2Fworkouts%3Fadd%3Dworkout', platform: 'android')
+        ->assertElement('webview', fn (array $node): bool => $node['props']['src'] === '/workouts?add=workout&native_shell=1&native_view=1'
             && ! ($node['props']['fullscreen'] ?? false))
         ->assertMissingElement('native_root_tabs');
 });
+
+it('opens previously issued native add links in cards without an add route', function (string $uri, string $destination): void {
+    Native::visit('/native', platform: 'ios')
+        ->emitNative('__deeplink', ['uri' => $uri])
+        ->assertSet('source', $destination.'&native_shell=1&native_view=1');
+})->with([
+    ['/add', '/?add=choose'],
+    ['/add?mode=workout&date=2026-12-04', '/workouts?date=2026-12-04&add=workout'],
+    ['/add?mode=food&scan=1&meal=lunch', '/?scan=1&meal=lunch&add=food'],
+    ['/add?mode=recipe', '/?add=custom'],
+]);
 
 it('keeps embedded navigation working after logout replaces the session', function (): void {
     NativeComponent::restoreActive(null);
@@ -250,7 +338,7 @@ it('keeps Android food logging in the same embedded view', function (string $ent
     Native::visit('/native', platform: 'android')
         ->assertMissingElement('native_root_tabs')
         ->emitNative(NativeNavigationChanged::class, [
-            'path' => '/add', 'url' => '/add?mode=food&'.$entryPoint, 'visible' => true, 'dark' => false, 'viewId' => 0,
+            'path' => '/', 'url' => '/?add=food&'.$entryPoint, 'visible' => true, 'dark' => false, 'viewId' => 0,
         ])
         ->assertElement('webview', fn (array $node): bool => $node['props']['src'] === '/?native_shell=1&native_view=0')
         ->assertNoNavigation();
@@ -264,18 +352,10 @@ it('loads the requested food logging mode in the Android embedded runtime', func
             ->get('/account/login?native_shell=1&native_view=0')
             ->assertSee('data-native-platform="android"', false);
 
-        $this->get('/add?mode=food&date=2026-11-30&meal=lunch&'.$entryPoint)
-            ->assertInertia(fn (Assert $page) => $page->component('Add')
-                ->where('mode', 'food')->where('date', '2026-11-30')->where('meal', 'lunch')->where('autoScan', $autoScan));
+        $this->get('/?add=food&date=2026-11-30&meal=lunch&skip_onboarding=1&'.$entryPoint)
+            ->assertInertia(fn (Assert $page) => $page->component('Today')
+                ->where('summary.date', '2026-11-30'));
     } finally {
         Lane::reset();
     }
 })->with([['focus=search', false], ['scan=1', true]]);
-
-it('returns native appearance to the system without pinning the tab container dark', function (): void {
-    Native::test(NavigationShell::class, layout: AppLayout::class, platform: 'ios')
-        ->emitNative(NativeNavigationChanged::class, ['path' => '/', 'visible' => true, 'dark' => true, 'appearance' => 'dark'])
-        ->emitNative(NativeNavigationChanged::class, ['path' => '/', 'visible' => true, 'dark' => true, 'appearance' => 'system'])
-        ->assertNativeCalled('System.SetAppearance', fn (array $parameters): bool => $parameters['mode'] === 'system')
-        ->assertElement('native_root_tabs', fn (array $node): bool => ! ($node['props']['dark'] ?? false));
-});

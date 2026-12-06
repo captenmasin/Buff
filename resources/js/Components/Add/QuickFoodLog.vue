@@ -180,27 +180,29 @@ defineExpose({ addFood: (food: RecentFood) => openPortion(food) });
         </div>
 
         <AppSheet :open="Boolean(editor)" labelled-by="quick-portion-title" :title="editor?.editing ? 'Edit food' : 'Add food'" description="Choose the meal and portion before saving." :dismissible="!busy" @close="editor = null">
-            <form v-if="editor" class="space-y-5" @submit.prevent="savePortion" v-form-feedback="{errors: {portion_quantity: editorError}}">
+            <form v-if="editor" data-dialog-layout class="flex flex-col gap-5" @submit.prevent="savePortion" v-form-feedback="{errors: {portion_quantity: editorError}}">
                 <div class="flex items-start justify-between gap-3"><h2 id="quick-portion-title" class="text-xl font-semibold tracking-tight">{{ editor.food.name }}</h2><CloseButton aria-label="Close portion editor" :disabled="busy" @click="editor = null" /></div>
                 <fieldset :disabled="busy"><legend class="sr-only">Meal type</legend><MealTypePicker v-model="selectedMealType" :meal-types="mealTypes" /></fieldset>
                 <label v-if="editor.food.portion_quantity !== null" class="block"><span class="field-label">Portion ({{ editor.food.portion_unit ?? 'servings' }})</span><Input v-model="quantity" name="portion_quantity" required type="number" min="0.1" max="10000" step="any" class="mt-2" :disabled="busy" :aria-invalid="Boolean(editorError)" :aria-describedby="editorError ? 'quick-portion-error' : undefined" @update:model-value="editorError = ''" /></label>
                 <MacroSummary v-if="nutrition" :macros="nutrition" />
                 <p v-if="editorError" id="quick-portion-error" class="text-sm text-destructive" role="alert">{{ editorError }}</p>
-                <Button type="submit" class="w-full" :loading="busy" loading-label="Saving…">{{ editor.editing ? 'Save changes' : 'Add food' }}</Button>
+                <Button data-dialog-actions type="submit" class="w-full" :loading="busy" loading-label="Saving…">{{ editor.editing ? 'Save changes' : 'Add food' }}</Button>
             </form>
         </AppSheet>
 
         <AppSheet :open="Boolean(reviewingMeal)" labelled-by="quick-meal-title" title="Repeat meal" description="Review the foods and saved portions in this meal." :dismissible="!busy" @close="reviewingMeal = null">
-            <form v-if="reviewingMeal" class="space-y-6" @submit.prevent="repeat" v-form-feedback="{errors: {meal: error}}">
+            <form v-if="reviewingMeal" data-dialog-layout class="flex flex-col gap-6" @submit.prevent="repeat" v-form-feedback="{errors: {meal: error}}">
                 <div class="space-y-2">
                     <div class="flex items-center justify-between gap-3"><h2 id="quick-meal-title" class="text-2xl font-semibold tracking-tight">{{ reviewingMeal.name }}</h2><CloseButton aria-label="Close meal review" :disabled="busy" @click="reviewingMeal = null" /></div>
                     <p class="text-sm text-muted-foreground">From {{ formatDisplayDate(reviewingMeal.date) }}</p>
                     <p class="text-sm font-medium">Add to {{ formatDisplayDate(date, {weekday: 'short', year: false}) }}</p>
                 </div>
                 <fieldset :disabled="busy"><legend class="sr-only">Meal type</legend><MealTypePicker v-model="selectedMealType" :meal-types="mealTypes" /></fieldset>
-                <div class="divide-y divide-border"><div v-for="food in reviewingMeal.entries" :key="food.id" class="flex items-center justify-between gap-3 py-3"><span>{{ food.name }}<small v-if="food.portion_quantity !== null" class="block text-muted-foreground">{{ foodPortionLabel(food) }}</small></span><span class="shrink-0 tabular-nums">{{ food.calories }} kcal</span></div></div>
-                <Button type="submit" class="w-full" :loading="busy" loading-label="Adding…"><Repeat2 weight="regular" :size="18" />Add meal · {{ reviewingMeal.calories }} kcal</Button>
-                <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
+                <div class="-mx-6 divide-y divide-border max-[360px]:-mx-5 [&>div]:px-6 max-[360px]:[&>div]:px-5"><div v-for="food in reviewingMeal.entries" :key="food.id" class="flex items-center justify-between gap-3 py-3"><span>{{ food.name }}<small v-if="food.portion_quantity !== null" class="block text-muted-foreground">{{ foodPortionLabel(food) }}</small></span><span class="shrink-0 tabular-nums">{{ food.calories }} kcal</span></div></div>
+                <div data-dialog-actions class="flex flex-col gap-6">
+                    <Button type="submit" class="w-full" :loading="busy" loading-label="Adding…"><Repeat2 weight="regular" :size="18" />Add meal · {{ reviewingMeal.calories }} kcal</Button>
+                    <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
+                </div>
             </form>
         </AppSheet>
     </section>

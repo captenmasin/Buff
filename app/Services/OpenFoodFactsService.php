@@ -53,6 +53,11 @@ class OpenFoodFactsService
             return [];
         }
 
+        $downloaded = $this->catalogue->search($query, $limit);
+        if ($downloaded !== []) {
+            return array_map(fn (array $product): FoodProduct => $this->storeProduct($product), $downloaded);
+        }
+
         $result = $this->api->get('foods/search', ['q' => $query, 'locale' => $locale]);
 
         if (! $result->successful() || ! is_array($result->data['products'] ?? null)) {

@@ -6,6 +6,7 @@ import {toast} from '@yusufceng1z/ding-vue';
 import SettingsPageHeader from '../../Components/SettingsPageHeader.vue';
 import Button from '../../Components/ui/button/Button.vue';
 import Progress from '../../Components/ui/progress/Progress.vue';
+import Switch from '../../Components/ui/switch/Switch.vue';
 import Select from '../../Components/ui/select/Select.vue';
 import SelectContent from '../../Components/ui/select/SelectContent.vue';
 import SelectItem from '../../Components/ui/select/SelectItem.vue';
@@ -24,11 +25,16 @@ type CatalogueManifest = {
 const props = defineProps<{
     countries: Record<string, string>;
     browserDownloadsAvailable: boolean;
+    nativeDownloads: boolean;
+    automaticUpdates: boolean;
     downloadCountry: string | null;
     installedCatalogues: CatalogueManifest[];
 }>();
 
 const country = ref(props.downloadCountry ?? '');
+const automaticUpdates = ref(props.automaticUpdates);
+const preferenceStatus = ref<'saving' | 'saved' | 'error' | ''>('');
+let savingPreference = false;
 const installed = ref(props.installedCatalogues);
 const manifest = ref<CatalogueManifest | null>(null);
 const busy = ref<'check' | 'download' | 'remove' | null>(null);
@@ -46,6 +52,29 @@ const downloadBytes = computed(() => {
     return latest?.country === selectedInstalled.value?.country && latest?.delta?.from_version === selectedInstalled.value?.version
         ? latest?.delta?.bytes ?? 0 : latest?.snapshot?.bytes ?? 0;
 });
+
+watch(automaticUpdates, () => { void saveAutomaticUpdates(); });
+async function saveAutomaticUpdates(): Promise<void> {
+    if (savingPreference || !props.browserDownloadsAvailable) return;
+    savingPreference = true;
+    preferenceStatus.value = 'saving';
+    try {
+        let saved: boolean;
+        do {
+            saved = automaticUpdates.value;
+            try {
+                await axios.patch('/settings/offline-barcodes/preferences', {automatic_updates: saved});
+            } catch (exception) {
+                if (saved === automaticUpdates.value) throw exception;
+            }
+        } while (saved !== automaticUpdates.value);
+        preferenceStatus.value = 'saved';
+    } catch {
+        preferenceStatus.value = 'error';
+    } finally {
+        savingPreference = false;
+    }
+}
 
 function fileSize(bytes: number): string {
     return bytes < 1_000_000 ? `${(bytes / 1000).toFixed(1)} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
@@ -87,9 +116,21 @@ function stopDownloadProgress(): void {
 async function pollDownloadProgress(downloadId: string): Promise<void> {
     try {
         const {data} = await axios.get(`/settings/offline-barcodes/progress/${downloadId}`);
-        if (activeDownloadId === downloadId) downloadProgress.value = data;
+        if (activeDownloadId !== downloadId) return;
+        downloadProgress.value = data;
+        if (data.stage === 'finished' || data.stage === 'failed') {
+            if (data.stage === 'failed') error.value = data.error;
+            else {
+                installed.value = data.catalogues;
+                manifest.value = data.manifest;
+                if (data.manifest.status !== 'preparing') toast.success('Items downloaded');
+            }
+            stopDownloadProgress();
+            busy.value = null;
+            schedulePreparationCheck();
+        }
     } catch {
-        // The download response still reports failures if a progress request is interrupted.
+        // Keep polling if a progress request is interrupted.
     } finally {
         if (activeDownloadId === downloadId) progressTimer = setTimeout(() => { void pollDownloadProgress(downloadId); }, 400);
     }
@@ -101,15 +142,23 @@ async function catalogueAction(action: 'check' | 'download' | 'remove', removalC
     busy.value = action;
     error.value = '';
     const payload: {country: string; download_id?: string} = {country: country.value};
+    let backgroundDownload = false;
     if (action === 'download') {
         downloadProgress.value = {stage: 'downloading', percent: 0};
         activeDownloadId = payload.download_id = crypto.randomUUID();
-        void pollDownloadProgress(activeDownloadId);
+        if (!props.nativeDownloads) void pollDownloadProgress(activeDownloadId);
     }
     try {
         const {data} = action === 'remove'
             ? await axios.delete('/settings/offline-barcodes/download', {data: {country: removalCountry ?? country.value}})
             : await axios.post(`/settings/offline-barcodes/${action}`, payload);
+        if (disposed) return;
+        if (data.pending) {
+            backgroundDownload = true;
+            activeDownloadId = data.download_id;
+            void pollDownloadProgress(data.download_id);
+            return;
+        }
         installed.value = data.catalogues;
         if (action !== 'remove') manifest.value = data.manifest;
         if (action === 'remove') toast.success('Download removed');
@@ -118,9 +167,11 @@ async function catalogueAction(action: 'check' | 'download' | 'remove', removalC
         const data = axios.isAxiosError(exception) ? exception.response?.data : null;
         error.value = data?.errors?.catalogue?.[0] ?? data?.errors?.country?.[0] ?? 'Couldn’t update offline barcodes. Try again.';
     } finally {
-        stopDownloadProgress();
-        busy.value = null;
-        schedulePreparationCheck();
+        if (!backgroundDownload) {
+            stopDownloadProgress();
+            busy.value = null;
+            schedulePreparationCheck();
+        }
     }
 }
 </script>
@@ -133,7 +184,7 @@ async function catalogueAction(action: 'check' | 'download' | 'remove', removalC
         <div class="flex w-full max-w-xl flex-1 flex-col gap-8">
             <div class="grid gap-6">
                 <p class="text-sm leading-relaxed text-muted-foreground">Download items for the country you shop in to scan barcodes without an internet connection.</p>
-                <p v-if="browserDownloadsAvailable" class="text-sm text-muted-foreground">Browser testing saves foods on the local server, not in your browser.</p>
+                <p v-if="browserDownloadsAvailable && !nativeDownloads" class="text-sm text-muted-foreground">Browser testing saves foods on the local server, not in your browser.</p>
 
                 <div class="grid gap-3">
                     <label for="offline-food-country" class="text-base font-medium">Country</label>
@@ -145,6 +196,17 @@ async function catalogueAction(action: 'check' | 'download' | 'remove', removalC
                             <SelectItem v-for="(name, code) in countries" :key="code" :value="code">{{ name }}</SelectItem>
                         </SelectContent>
                     </Select>
+                </div>
+                <div v-if="browserDownloadsAvailable" class="grid gap-2">
+                    <div class="flex items-center justify-between gap-4">
+                        <label for="offline-food-updates" class="font-medium">Automatically download updates</label>
+                        <Switch id="offline-food-updates" v-model="automaticUpdates" />
+                    </div>
+                    <p class="text-sm text-muted-foreground">Updates download when you open Buff and use your internet connection.</p>
+                    <p v-if="preferenceStatus" class="text-sm" :class="preferenceStatus === 'error' ? 'text-destructive' : 'text-muted-foreground'" role="status">
+                        {{ preferenceStatus === 'saving' ? 'Saving…' : preferenceStatus === 'saved' ? 'Saved' : 'Couldn’t save changes.' }}
+                        <button v-if="preferenceStatus === 'error'" type="button" class="ml-1 underline" @click="saveAutomaticUpdates">Try again</button>
+                    </p>
                 </div>
                 <div v-if="manifest && !current && !error" class="grid gap-2 text-sm" role="status">
                     <p v-if="manifest.status === 'preparing'" class="text-muted-foreground">Preparing this country’s download…</p>

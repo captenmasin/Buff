@@ -159,11 +159,13 @@ test('does not dismiss if saving locks the drawer during a gesture', () => {
     assert.deepEqual(events.at(-1), {closing: false});
 });
 
-test('keeps pull-to-close available at every viewport size while respecting drawer state', () => {
+test('allows pull-to-close on phones, iPad and Android while respecting dismissal locks', () => {
     const declaration = source.match(/function canDrag\([^]*?\n}/)?.[0];
     assert.ok(declaration);
     const props = {variant: 'drawer', dismissible: true, open: true};
-    const canDrag = new Function('props', `${stripTypeScriptTypes(declaration)}; return canDrag;`)(props);
+    let tablet = false;
+    const document = {documentElement: {dataset: {nativePlatform: 'ios'}}};
+    const canDrag = new Function('props', 'document', 'window', `${stripTypeScriptTypes(declaration)}; return canDrag;`)(props, document, {matchMedia: () => ({matches: tablet})});
 
     assert.equal(canDrag(), true);
     props.dismissible = false;
@@ -172,6 +174,10 @@ test('keeps pull-to-close available at every viewport size while respecting draw
     props.open = false;
     assert.equal(canDrag(), false);
     props.open = true;
+    assert.equal(canDrag(), true);
+    tablet = true;
+    assert.equal(canDrag(), true);
+    document.documentElement.dataset.nativePlatform = 'android';
     assert.equal(canDrag(), true);
     props.variant = 'modal';
     assert.equal(canDrag(), false);

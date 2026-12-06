@@ -2,12 +2,32 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
+import {createSSRApp, h} from 'vue';
+import {renderToString} from 'vue/server-renderer';
+import {cn} from '../resources/js/lib/utils.ts';
 
 const appSheetSource = readFileSync(new URL('../resources/js/Components/AppSheet.vue', import.meta.url), 'utf8');
 const sheetContentSource = readFileSync(new URL('../resources/js/Components/ui/sheet/SheetContent.vue', import.meta.url), 'utf8');
 const appStyles = readFileSync(new URL('../resources/css/app.css', import.meta.url), 'utf8');
 const confirmSheetSource = readFileSync(new URL('../resources/js/Components/ConfirmSheet.vue', import.meta.url), 'utf8');
 const appShellSource = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
+
+test('forwards inline scanner state attributes onto the actual sheet surface', async () => {
+    const template = appSheetSource.match(/<section\b[^]*?<\/section>/)?.[0];
+    assert.ok(template);
+    const Sheet = {
+        inheritAttrs: false,
+        props: ['open', 'labelledBy', 'viewport', 'class'],
+        template,
+        setup: (props: Record<string, unknown>) => ({props, cn}),
+    };
+    const html = await renderToString(createSSRApp({
+        render: () => h(Sheet, {open: true, labelledBy: 'barcode-scanner-title', 'data-manual-barcode': true}, () => 'Enter barcode'),
+    }));
+
+    assert.match(html, /<section[^>]*data-manual-barcode="true"/);
+    assert.match(html, /data-app-sheet="barcode-scanner-title"/);
+});
 
 function sourceFunction(source: string, name: string): string {
     const declaration = source.match(new RegExp(`function ${name}\\([^]*?\\n}`))?.[0];
@@ -87,9 +107,13 @@ test('hides scrollbars without disabling scrolling', () => {
     assert.doesNotMatch(appStyles, /@media \(hover: none\), \(pointer: coarse\) \{[\s\S]*?scrollbar-width: none;/);
 });
 
-test('keeps the drawer grabber available on tablets and phones', () => {
+test('keeps the drawer grabber available except on tall Duo cards', () => {
     assert.doesNotMatch(appSheetSource, /active:cursor-grabbing sm:hidden|isDesktopDrawer/);
     assert.match(appSheetSource, /data-drawer-handle/);
+    const hiddenHandleRules = [...appStyles.matchAll(/([^{}]+\[data-drawer-handle\][^{]*)\{[^}]*display:\s*none[^}]*\}/g)];
+    for (const [, selector] of hiddenHandleRules) {
+        assert.match(selector, /html:has\(:is\(\.right-rail-navigation, \.expanded-phone-layout\)\)/);
+    }
 });
 
 test('drags drawers with pointer and touch using the CSS translate property', () => {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {stripTypeScriptTypes} from 'node:module';
 import {computed, createSSRApp, h} from 'vue';
 import {renderToString} from 'vue/server-renderer';
 
@@ -66,12 +67,17 @@ test('shows only the search input when the chooser provides separate entry metho
     assert.doesNotMatch(html, /aria-label="Scan barcode"|aria-label="Log food from a photo"/);
 });
 
-test('focuses search when requested without opening the keyboard for barcode scanning', () => {
-    const add = readFileSync(new URL('../resources/js/Pages/Add.vue', import.meta.url), 'utf8');
-    const declaration = add.match(/const autoFocusFoodSearch = computed\([^]*?;\n/)?.[0];
-    assert.ok(declaration);
-    for (const [url, autoScan, expected] of [['/add?mode=food&focus=search', false, true], ['/add?mode=food', false, false], ['/add?focus=search&scan=1', true, false]] as const) {
-        const focus = new Function('computed', 'page', 'props', `${declaration}; return autoFocusFoodSearch.value;`)(computed, {url}, {autoScan});
-        assert.equal(focus, expected);
+test('focuses linked food search without opening the keyboard for barcode scanning', async () => {
+    const shell = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
+    const declaration = shell.match(/async function openAddFromUrl\([^]*?\n\}/)![0];
+    for (const [url, expected] of [['/?add=food&focus=search', true], ['/?add=food', false], ['/?add=food&focus=search&scan=1', false]] as const) {
+        const focus = {value: false};
+        const open = new Function('addSearchAutoFocus', 'window', 'router', 'openAddDrawer', 'nextTick', 'openAddMode', `${stripTypeScriptTypes(declaration)}; return openAddFromUrl;`)(
+            focus, {location: {origin: 'https://buff.test'}}, {replace: async () => {}}, () => {}, async () => {}, () => {},
+        );
+
+        await open(url);
+
+        assert.equal(focus.value, expected);
     }
 });

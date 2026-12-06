@@ -50,14 +50,20 @@ class SettingsController extends Controller
         return Inertia::render('Settings/Appearance');
     }
 
-    public function offlineBarcodes(OfflineFoodCatalogue $catalogue): Response
+    public function offlineBarcodes(Request $request, OfflineFoodCatalogue $catalogue): Response
     {
+        $native = (bool) $request->attributes->get('native_navigation');
+        $available = $native || app()->environment('local', 'testing');
+        $settings = $available ? $catalogue->settings() : [];
+
         return Inertia::render('Settings/OfflineBarcodes', [
             'countries' => config('offline-food-countries'),
-            'browserDownloadsAvailable' => app()->environment('local', 'testing'),
-            'downloadCountry' => app()->environment('local', 'testing') ? $catalogue->settings()['country'] : null,
-            'installedCatalogue' => app()->environment('local', 'testing') ? $catalogue->installed() : null,
-            'installedCatalogues' => app()->environment('local', 'testing') ? array_values($catalogue->installedCountries()) : [],
+            'browserDownloadsAvailable' => $available,
+            'nativeDownloads' => $native,
+            'automaticUpdates' => (bool) ($settings['automatic_updates'] ?? true),
+            'downloadCountry' => $settings['country'] ?? ($native ? $catalogue->deviceCountry() : null),
+            'installedCatalogue' => $available ? $catalogue->installed() : null,
+            'installedCatalogues' => $available ? array_values($catalogue->installedCountries()) : [],
         ]);
     }
 

@@ -81,7 +81,7 @@ function portionLabel(entry: MacroEntry): string {
 </script>
 
 <template>
-    <section class="space-y-6">
+    <section class="@container mx-auto w-full max-w-4xl space-y-6">
         <Head :title="`${macro.label} breakdown`" />
         <PageHeader :kicker="displayDate">
             {{ macro.label }}
@@ -92,7 +92,8 @@ function portionLabel(entry: MacroEntry): string {
             </template>
         </PageHeader>
 
-        <section aria-label="Macro summary" class="space-y-4">
+        <div class="grid gap-8 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+        <section aria-label="Macro summary" class="min-w-0 space-y-4">
             <div class="flex flex-wrap items-end justify-between gap-3">
                 <div>
                     <h2 class="text-sm text-muted-foreground">Logged</h2>
@@ -126,7 +127,7 @@ function portionLabel(entry: MacroEntry): string {
             </dl>
         </section>
 
-        <section aria-labelledby="macro-foods-title">
+        <section aria-labelledby="macro-foods-title" class="min-w-0">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <h2 id="macro-foods-title" class="card-title">Foods</h2>
                 <span v-if="entries.length" class="text-xs text-muted-foreground">Highest {{ macro.label.toLowerCase() }} first</span>
@@ -154,5 +155,6 @@ function portionLabel(entry: MacroEntry): string {
                 </li>
             </ul>
         </section>
+        </div>
     </section>
 </template>

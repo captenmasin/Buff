@@ -115,6 +115,113 @@ it('applies new changed and removed products using the matching incremental upda
     Http::assertSent(fn (ClientRequest $request): bool => str_ends_with($request->url(), '/'.$second.'/delta'));
 });
 
+it('searches downloaded names brands and barcodes without contacting the server', function (string $query): void {
+    $catalogue = app(OfflineFoodCatalogue::class);
+    fakeOfflineFoodDownload('30000000-0000-4000-8000-000000000003', [
+        ['op' => 'upsert', 'product' => downloadableOfflineFood(['name' => 'Crème &amp; Almond Milk チーズ'])],
+        ['op' => 'upsert', 'product' => downloadableOfflineFood([
+            'id' => '40000000-0000-4000-8000-000000000004', 'barcode' => '0012345678906', 'name' => 'Oat Drink', 'brand' => 'Other Foods',
+        ])],
+    ], count: 2);
+    $catalogue->download('GB');
+    Http::swap(new Factory);
+    Http::preventStrayRequests();
+
+    $this->getJson('/food-products/search?'.http_build_query(['q' => $query]))
+        ->assertOk()
+        ->assertJsonCount(1, 'products')
+        ->assertJsonPath('products.0.barcode', '0012345678905')
+        ->assertJsonPath('products.0.name', 'Crème & Almond Milk チーズ');
+
+    Http::assertNothingSent();
+    $this->assertDatabaseCount('food_products', 1);
+    $this->post('/meals/barcode', [
+        'date' => '2026-12-05', 'meal_type' => 'breakfast', 'food_product_id' => FoodProduct::query()->sole()->id,
+        'portion_quantity' => 100, 'portion_unit' => 'ml', 'add_method' => 'search',
+    ])->assertRedirect();
+    $this->assertDatabaseHas('meal_entries', ['name' => 'Crème & Almond Milk チーズ', 'calories' => 50]);
+})->with(['partial name' => 'alm', 'case and reordered words' => 'MILK alM', 'brand and name' => 'example almond', 'leading-zero barcode' => '0012345678905', 'accent' => 'creme', 'unicode' => 'チーズ']);
+
+it('falls back to online search when downloaded foods do not match', function (): void {
+    $catalogue = app(OfflineFoodCatalogue::class);
+    fakeOfflineFoodDownload('30000000-0000-4000-8000-000000000003', [['op' => 'upsert', 'product' => downloadableOfflineFood()]]);
+    $catalogue->download('GB');
+    Http::swap(new Factory);
+    Http::preventStrayRequests();
+    Http::fake(['*/foods/search*' => Http::response(['products' => [downloadableOfflineFood(['name' => 'Oat Drink'])]])]);
+
+    $this->getJson('/food-products/search?q=oat')->assertOk()->assertJsonPath('products.0.name', 'Oat Drink');
+
+    Http::assertSent(fn (ClientRequest $request): bool => $request['q'] === 'oat');
+});
+
+it('does not interpret search punctuation as wildcards or operators', function (string $query): void {
+    $catalogue = app(OfflineFoodCatalogue::class);
+    fakeOfflineFoodDownload('30000000-0000-4000-8000-000000000003', [['op' => 'upsert', 'product' => downloadableOfflineFood()]]);
+    $catalogue->download('GB');
+
+    expect($catalogue->search($query))->toBe([]);
+})->with(['%', '%%', '_', '"', 'a', 'milk OR oat', 'milk NOT almond', "' OR 1=1 --", 'milk missing']);
+
+it('indexes existing downloads once without downloading them again', function (): void {
+    $catalogue = app(OfflineFoodCatalogue::class);
+    fakeOfflineFoodDownload('30000000-0000-4000-8000-000000000003', [['op' => 'upsert', 'product' => downloadableOfflineFood()]]);
+    $catalogue->download('GB');
+    rename($catalogue->directory().'/GB.sqlite', $catalogue->directory().'/catalogue.sqlite');
+    $database = new PDO('sqlite:'.$catalogue->directory().'/catalogue.sqlite');
+    $database->exec('DROP TRIGGER products_search_delete');
+    $database->exec('DROP TABLE product_search');
+    $database = null;
+    Http::swap(new Factory);
+    Http::preventStrayRequests();
+
+    $this->getJson('/food-products/search?q=almond')->assertOk()->assertJsonPath('products.0.name', 'Almond Milk');
+    $this->getJson('/food-products/search?q=milk')->assertOk()->assertJsonPath('products.0.name', 'Almond Milk');
+
+    Http::assertNothingSent();
+    expect($catalogue->installed()['version'])->toBe('30000000-0000-4000-8000-000000000003');
+});
+
+it('keeps search results current after incremental changes and removals', function (): void {
+    $catalogue = app(OfflineFoodCatalogue::class);
+    $first = '30000000-0000-4000-8000-000000000003';
+    fakeOfflineFoodDownload($first, [
+        ['op' => 'upsert', 'product' => downloadableOfflineFood()],
+        ['op' => 'upsert', 'product' => downloadableOfflineFood(['barcode' => '0012345678906', 'name' => 'Oat Milk'])],
+    ], count: 2);
+    $catalogue->download('GB');
+    fakeOfflineFoodDownload('40000000-0000-4000-8000-000000000004', [
+        ['op' => 'upsert', 'product' => downloadableOfflineFood(['name' => 'Soya Drink'])],
+        ['op' => 'delete', 'barcode' => '0012345678906'],
+    ], from: $first);
+
+    $catalogue->download('GB');
+
+    expect($catalogue->search('milk'))->toBe([]);
+    expect($catalogue->search('soya')[0]['barcode'])->toBe('0012345678905');
+});
+
+it('searches all downloaded countries and deduplicates barcodes before limiting results', function (): void {
+    $catalogue = app(OfflineFoodCatalogue::class);
+    fakeOfflineFoodDownload('30000000-0000-4000-8000-000000000003', [
+        ['op' => 'upsert', 'product' => downloadableOfflineFood()],
+        ['op' => 'upsert', 'product' => downloadableOfflineFood(['barcode' => '0012345678906', 'name' => 'Oat Milk'])],
+    ], count: 2);
+    $catalogue->download('GB');
+    fakeOfflineFoodDownload('40000000-0000-4000-8000-000000000004', [
+        ['op' => 'upsert', 'product' => downloadableOfflineFood(['name' => 'French Milk'])],
+        ['op' => 'upsert', 'product' => downloadableOfflineFood(['barcode' => '0012345678907', 'name' => 'Soya Milk'])],
+    ], count: 2, country: 'FR');
+    $catalogue->download('FR');
+
+    $matches = $catalogue->search('milk', 3);
+
+    expect(array_column($matches, 'name'))->toBe(['French Milk', 'Soya Milk', 'Oat Milk']);
+    expect($catalogue->search('milk', 1))->toHaveCount(1);
+    $catalogue->remove('FR');
+    expect(array_column($catalogue->search('milk'), 'name'))->toBe(['Almond Milk', 'Oat Milk']);
+});
+
 it('preserves the working database after an invalid or interrupted update', function (string $failure): void {
     $catalogue = app(OfflineFoodCatalogue::class);
     $first = '30000000-0000-4000-8000-000000000003';
@@ -129,6 +236,7 @@ it('preserves the working database after an invalid or interrupted update', func
     expect(fn () => $catalogue->download('GB'))->toThrow(ValidationException::class);
     expect($catalogue->installed()['version'])->toBe($first);
     expect($catalogue->lookup('0012345678905')['name'])->toBe('Almond Milk');
+    expect($catalogue->search('milk')[0]['name'])->toBe('Almond Milk');
 })->with(['invalid nutrition', 'wrong row count', 'checksum', 'connection']);
 
 it('uses a full snapshot for another country or an old update base while retaining other countries', function (string $country, ?string $originalName): void {
@@ -186,14 +294,55 @@ it('renders an opt-in native download screen for the device region and permits c
     Http::assertNotSent(fn (ClientRequest $request): bool => str_ends_with($request->url(), '/snapshot'));
 });
 
-it('opens the native food download screen from settings and native deep links', function (): void {
+it('opens offline barcodes inside the settings panel from legacy native entry points', function (): void {
     Native::test(NavigationShell::class)
         ->emitNative(OpenOfflineFoods::class, [])
-        ->assertSet('source', '/settings?native_shell=1&native_view=0')
-        ->assertNavigatedTo('/native/offline-foods');
+        ->assertSet('source', '/settings/offline-barcodes?native_shell=1&native_view=1');
     Native::test(NavigationShell::class)
         ->emitNative('__deeplink', ['uri' => '/native/offline-foods'])
-        ->assertNavigatedTo('/native/offline-foods');
+        ->assertSet('source', '/settings/offline-barcodes?native_shell=1&native_view=1');
+});
+
+it('manages device downloads and preferences through the settings panel in production', function (): void {
+    AsyncTask::fake();
+    Device::shouldReceive('getInfo')->andReturn(json_encode(['language' => 'en-GB']));
+    $manifest = fakeOfflineFoodDownload('30000000-0000-4000-8000-000000000003', [['op' => 'upsert', 'product' => downloadableOfflineFood()]]);
+    $this->withServerVariables(['NATIVEPHP_RUNNING' => 'true', 'NATIVEPHP_PLATFORM' => 'ios'])
+        ->withSession(['buff.native_navigation' => true, '_token' => 'offline-test'])
+        ->withHeaders(['X-CSRF-TOKEN' => 'offline-test', 'X-Requested-With' => 'XMLHttpRequest']);
+    $this->withCredentials()->withCookie(config('session.cookie'), session()->getId());
+    app()->instance('env', 'production');
+
+    $this->get('/settings/offline-barcodes?native_shell=1')->assertInertia(fn (AssertableInertia $page) => $page
+        ->component('Settings/OfflineBarcodes')->where('nativeDownloads', true)
+        ->where('browserDownloadsAvailable', true)->where('downloadCountry', 'GB')->where('automaticUpdates', true));
+    $this->postJson('/settings/offline-barcodes/check', ['country' => 'GB'])->assertOk()->assertJsonPath('manifest.version', $manifest['version']);
+    $download = '60000000-0000-4000-8000-000000000006';
+    $this->postJson('/settings/offline-barcodes/download', ['country' => 'GB', 'download_id' => $download])
+        ->assertAccepted()->assertJsonPath('pending', true);
+    $this->getJson('/settings/offline-barcodes/progress/'.$download)
+        ->assertOk()->assertJsonPath('stage', 'finished')->assertJsonPath('catalogues.0.products', 1);
+    $this->patchJson('/settings/offline-barcodes/preferences', ['automatic_updates' => false])
+        ->assertOk()->assertJsonPath('automatic_updates', false);
+    $this->patchJson('/settings/offline-barcodes/preferences', ['automatic_updates' => 'invalid'])
+        ->assertUnprocessable()->assertJsonValidationErrors('automatic_updates');
+    expect(app(OfflineFoodCatalogue::class)->settings()['automatic_updates'])->toBeFalse();
+    $this->deleteJson('/settings/offline-barcodes/download', ['country' => 'GB'])->assertOk()->assertJsonPath('catalogues', []);
+});
+
+it('reports native background download failures and interrupted tasks for retry', function (): void {
+    AsyncTask::fake();
+    Http::fake(['*/foods/offline/GB' => Http::response([], 503)]);
+    $this->withServerVariables(['NATIVEPHP_RUNNING' => 'true', 'NATIVEPHP_PLATFORM' => 'ios'])
+        ->withSession(['buff.native_navigation' => true]);
+    $this->withCredentials()->withCookie(config('session.cookie'), session()->getId());
+    $download = '60000000-0000-4000-8000-000000000006';
+    $this->postJson('/settings/offline-barcodes/download', ['country' => 'GB', 'download_id' => $download])->assertAccepted();
+    $this->getJson('/settings/offline-barcodes/progress/'.$download)
+        ->assertOk()->assertJsonPath('stage', 'failed')->assertJsonPath('error', 'Offline food downloads are unavailable. Try again later.');
+    $this->getJson('/settings/offline-barcodes/progress/70000000-0000-4000-8000-000000000007')
+        ->assertOk()->assertJsonPath('stage', 'failed');
+    expect(app(OfflineFoodCatalogue::class)->installed())->toBeNull();
 });
 
 it('allows the settings action only within the signed-in native shell', function (): void {
@@ -318,6 +467,7 @@ it('does not expose browser catalogue mutations outside local testing', function
     $this->postJson('/settings/offline-barcodes/check', ['country' => 'GB'])->assertNotFound();
     $this->postJson('/settings/offline-barcodes/download', ['country' => 'GB'])->assertNotFound();
     $this->deleteJson('/settings/offline-barcodes/download')->assertNotFound();
+    $this->patchJson('/settings/offline-barcodes/preferences', ['automatic_updates' => false])->assertNotFound();
     $this->getJson('/settings/offline-barcodes/progress/60000000-0000-4000-8000-000000000006')->assertNotFound();
     $this->get('/settings/offline-barcodes')->assertInertia(fn (AssertableInertia $page) => $page
         ->where('browserDownloadsAvailable', false)->where('installedCatalogue', null)->where('downloadCountry', null));
@@ -330,6 +480,7 @@ it('requires a signed-in account for browser catalogue requests', function (): v
     $this->postJson('/settings/offline-barcodes/check', ['country' => 'GB'])->assertRedirect('/account/login');
     $this->postJson('/settings/offline-barcodes/download', ['country' => 'GB'])->assertRedirect('/account/login');
     $this->deleteJson('/settings/offline-barcodes/download')->assertRedirect('/account/login');
+    $this->patchJson('/settings/offline-barcodes/preferences', ['automatic_updates' => false])->assertRedirect('/account/login');
     $this->getJson('/settings/offline-barcodes/progress/60000000-0000-4000-8000-000000000006')->assertRedirect('/account/login');
     Http::assertNothingSent();
 });

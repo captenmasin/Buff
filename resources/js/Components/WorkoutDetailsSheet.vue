@@ -34,7 +34,7 @@ function finishClose(event: Event) {
 
 <template>
     <AppSheet :open="workout !== null" :labelled-by="titleId" title="Workout details" description="Review, edit, or delete this workout." @close="emit('close')" @close-auto-focus="finishClose">
-        <div v-if="workout" class="flex flex-col gap-6">
+        <div v-if="workout" data-dialog-layout class="flex flex-col gap-6">
             <div class="flex items-start justify-between gap-3">
                 <div class="min-w-0 flex-1">
                     <h2 :id="titleId" class="wrap-anywhere text-xl font-semibold leading-tight">{{ workout.title }}</h2>
@@ -55,7 +55,7 @@ function finishClose(event: Event) {
                 <span class="text-sm text-muted-foreground">kcal</span>
             </p>
 
-            <dl v-if="workout.duration_seconds || effort || workout.notes" class="divide-y divide-border border-y border-border">
+            <dl v-if="workout.duration_seconds || effort || workout.notes" class="-mx-6 divide-y divide-border border-y border-border max-[360px]:-mx-5 [&>div]:px-6 max-[360px]:[&>div]:px-5">
                 <div v-if="workout.duration_seconds && workout.duration_seconds > 0" class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 py-3">
                     <dt class="text-sm text-muted-foreground">Duration</dt>
                     <dd class="text-right text-xl font-medium tabular-nums">{{ Math.max(1, Math.round(workout.duration_seconds / 60)).toLocaleString('en-GB') }}<span class="ml-1 text-sm font-normal text-muted-foreground">min</span></dd>
@@ -73,7 +73,7 @@ function finishClose(event: Event) {
                 </div>
             </dl>
 
-            <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+            <div data-dialog-actions class="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
                 <Button type="button" variant="secondary" class="min-w-0 px-3" aria-label="Edit workout" @click="requestEdit"><Pencil weight="regular" :size="18" aria-hidden="true" />Edit</Button>
                 <Button type="button" variant="ghost" size="icon" class="rounded-xl text-destructive hover:bg-destructive/10 hover:text-destructive dark:hover:bg-destructive/10" aria-label="Delete workout" @click="emit('delete', workout)"><Trash2 weight="regular" :size="18" aria-hidden="true" /></Button>
             </div>

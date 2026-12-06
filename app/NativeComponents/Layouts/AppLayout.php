@@ -20,9 +20,11 @@ class AppLayout extends NativeLayout
 
         $bar = TabBar::make()
             ->hideOnPush(false)
-            ->activeColor($screen->dark ? theme('primary') : theme('on-primary'))
+            ->activeColor(theme('on-primary'))
             ->presentation('buff:glass', [
-                'selectedColor' => $screen->dark ? theme('primary') : theme('on-primary'),
+                'selectedColor' => theme('on-primary'),
+                'selectedBackgroundColor' => theme('primary'),
+                'showsSelection' => ! $screen->settingsOpen,
             ])
             ->edgeBlur('none');
 
@@ -31,6 +33,8 @@ class AppLayout extends NativeLayout
                 ->id($id)->press($id)->active($screen->activeTab === $id));
         }
 
-        return $bar->add(Tab::action('Add', icon: Icon::custom('add'))->id('add')->press('showAdd'));
+        return $bar
+            ->add(Tab::action('Add', icon: Icon::custom('add'))->id('add')->press('showAdd'))
+            ->add(Tab::action('Settings', icon: Icon::custom('settings'))->id('settings')->press('showSettings'));
     }
 }

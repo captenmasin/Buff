@@ -20,12 +20,14 @@ import CalorieRing from '../Components/CalorieRing.vue';
 import ConfirmSheet from '../Components/ConfirmSheet.vue';
 import AppSheet from '../Components/AppSheet.vue';
 import FoodThumbnail from '../Components/FoodThumbnail.vue';
+import MealTypePicker from '../Components/Add/MealTypePicker.vue';
 import PageHeader from '../Components/PageHeader.vue';
 import Tabs from '../Components/Tabs.vue';
 import SwipeActions from '../Components/SwipeActions.vue';
 import {DropdownMenuItem} from '../Components/ui/dropdown-menu';
 import Button from '../Components/ui/button/Button.vue';
 import Input from '../Components/ui/input/Input.vue';
+import {NumberField, NumberFieldDecrement, NumberFieldIncrement, NumberFieldInput} from '../Components/ui/number-field';
 import Progress from '../Components/ui/progress/Progress.vue';
 import Calendar from '../Components/ui/calendar/Calendar.vue';
 import {subscriptionPlatform, type SubscriptionAccount} from '../subscriptions';
@@ -848,14 +850,14 @@ onBeforeUnmount(() => {
                     @update:model-value="selectDate"
                 />
             </div>
-            <div class="mt-3 shrink-0 border-t border-border pt-3">
+            <div class="-mx-6 mt-3 shrink-0 border-t border-border px-6 pt-3 max-[360px]:-mx-5 max-[360px]:px-5">
                 <Button type="button" variant="secondary" size="sm" class="w-full" @click="closeDateDrawer(isToday ? undefined : (workoutsOnly ? '/workouts' : '/'))">
                 Go to today
                 </Button>
             </div>
         </AppSheet>
-        <div>
-            <div class="space-y-4">
+        <div class="today-page">
+            <div class="today-page-body space-y-4">
                 <PageHeader class="[--text-page-title:1.5rem]">
                     {{ workoutsOnly ? 'Workouts' : (isToday ? 'Today' : displayDate) }}
                     <template #actions>
@@ -883,27 +885,27 @@ onBeforeUnmount(() => {
                 Set your daily calorie and macro goals. <Link href="/settings/goals" class="font-semibold underline">Set goals</Link>
                 </p>
                 <p v-if="dateLoading" class="sr-only" role="status">Loading day…</p>
-                <div class="relative" :aria-busy="dateLoading">
-                    <div class="grid min-w-0 items-start gap-4" :class="{'today-date-loading motion-safe:animate-pulse': dateLoading, 'lg:grid-cols-[minmax(0,1fr)_18rem] lg:grid-rows-[auto_auto_1fr] lg:gap-x-8': !workoutsOnly}" :inert="dateLoading" :aria-hidden="dateLoading || undefined">
-                        <section v-if="!workoutsOnly" class="min-w-0 py-2 lg:col-start-2 lg:row-start-1" aria-label="Daily summary">
+                <div class="today-body-region relative" :aria-busy="dateLoading">
+                    <div class="today-overview grid min-w-0 items-start gap-4" :class="{'today-date-loading motion-safe:animate-pulse': dateLoading, 'lg:landscape:grid-cols-[18rem_minmax(0,1fr)] lg:landscape:grid-rows-[auto_auto_1fr] lg:landscape:gap-x-8': !workoutsOnly}" :inert="dateLoading" :aria-hidden="dateLoading || undefined">
+                        <section v-if="!workoutsOnly" class="min-w-0 py-2 sm:portrait:py-4 lg:landscape:col-start-1 lg:landscape:row-start-1" aria-label="Daily summary">
                             <CalorieRing
                                 :consumed="summary.totals.calories"
                                 :goal="summary.goal?.calories"
                                 :remaining="summary.totals.calories_remaining"
                                 :burned="summary.log.burned_calories"
                             />
-                            <div class="mt-3 grid grid-cols-3 gap-3 border-t border-border pt-2" aria-label="Daily macros">
-                                <Link v-for="macro in macros" :key="macro.key" :href="`/macros/${macro.slug}?date=${summary.date}`" class="min-w-0 py-2">
-                                    <p class="flex items-center gap-1.5 text-xs text-muted-foreground">
-                                        <component :is="macro.icon" class="size-3.5 shrink-0" :class="macro.iconColor" aria-hidden="true" />
+                            <div class="mt-3 grid grid-cols-3 gap-3 border-t border-border pt-2 sm:portrait:mt-6 sm:portrait:gap-6 sm:portrait:pt-4" aria-label="Daily macros">
+                                <Link v-for="macro in macros" :key="macro.key" :href="`/macros/${macro.slug}?date=${summary.date}`" class="min-w-0 py-2 sm:portrait:py-4">
+                                    <p class="flex items-center gap-1.5 text-xs text-muted-foreground sm:portrait:gap-2 sm:portrait:text-lg">
+                                        <component :is="macro.icon" class="size-3.5 shrink-0 sm:portrait:size-5" :class="macro.iconColor" aria-hidden="true" />
                                         <span>{{ macro.label }}</span>
                                     </p>
-                                    <p class="mt-1 font-semibold">{{ Math.round(macro.consumed) }} <span class="text-xs font-normal text-muted-foreground">/ {{ Math.round(macro.goal ?? 0) }} g</span></p>
-                                    <Progress class="mt-2" :model-value="macroProgress(macro.consumed, macro.goal)" :indicator-class="macro.color" />
+                                    <p class="mt-1 font-semibold sm:portrait:mt-2 sm:portrait:text-3xl">{{ Math.round(macro.consumed) }} <span class="text-xs font-normal text-muted-foreground sm:portrait:text-base">/ {{ Math.round(macro.goal ?? 0) }} g</span></p>
+                                    <Progress class="mt-2 sm:portrait:mt-3 sm:portrait:h-2" :model-value="macroProgress(macro.consumed, macro.goal)" :indicator-class="macro.color" />
                                 </Link>
                             </div>
                         </section>
-                        <div v-if="!workoutsOnly" class="min-w-0 space-y-4 lg:col-start-1 lg:row-span-3 lg:row-start-1">
+                        <div v-if="!workoutsOnly" scroll-region class="today-diary min-w-0 space-y-4 lg:landscape:col-start-2 lg:landscape:row-span-3 lg:landscape:row-start-1">
                             <section aria-label="Food diary">
                                 <h2 class="mb-3 pt-2 text-base font-semibold tracking-tight"><span data-date-placeholder>{{ isToday ? 'Today’s food' : 'Food' }}</span></h2>
                                 <div class="-mx-4 sm:mx-0">
@@ -1001,19 +1003,19 @@ onBeforeUnmount(() => {
                                 </div>
                             </section>
                         </div>
-                        <section v-if="workoutsOnly" class="min-w-0 space-y-6 pt-2" aria-labelledby="workouts-heading">
-                            <dl class="grid grid-cols-2 gap-5" aria-label="Daily workout summary">
+                        <section v-if="workoutsOnly" class="workouts-overview min-w-0 space-y-6 pt-2 lg:landscape:grid lg:landscape:grid-cols-[18rem_minmax(0,1fr)] lg:landscape:gap-x-8 lg:landscape:gap-y-6 lg:landscape:space-y-0" aria-labelledby="workouts-heading">
+                            <dl class="grid grid-cols-2 gap-5 lg:landscape:col-start-1 lg:landscape:row-start-1" aria-label="Daily workout summary">
                                 <div class="min-w-0" data-date-placeholder>
                                     <dt class="text-xs text-muted-foreground">Calories burned</dt>
                                     <dd class="mt-1 text-4xl font-semibold tracking-tight tabular-nums">{{ summary.log.burned_calories.toLocaleString('en-GB') }}<span class="ml-1 text-sm font-normal text-muted-foreground">kcal</span></dd>
                                 </div>
                                 <div class="min-w-0 border-l border-border pl-5" data-date-placeholder>
-                                    <dt class="text-xs text-muted-foreground">Recorded duration</dt>
+                                    <dt class="text-xs text-muted-foreground">Duration</dt>
                                     <dd class="mt-1 text-4xl font-semibold tracking-tight tabular-nums">{{ totalWorkoutMinutes(summary.workouts)?.toLocaleString('en-GB') ?? '—' }}<span v-if="totalWorkoutMinutes(summary.workouts) !== null" class="ml-1 text-sm font-normal text-muted-foreground">min</span></dd>
                                 </div>
                             </dl>
-                            <div id="today-workout-details" class="space-y-3">
-                                <div v-if="showHealthConnect && healthImport?.state.available" class="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
+                            <div id="today-workout-details" class="space-y-3 lg:landscape:contents">
+                                <div v-if="showHealthConnect && healthImport?.state.available" class="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 lg:landscape:col-start-1 lg:landscape:row-start-2 lg:landscape:self-start lg:landscape:mb-0">
                                     <span class="text-sm text-muted-foreground">{{ healthImport?.name }}</span>
                                     <div class="flex items-center gap-2">
                                         <Button
@@ -1041,7 +1043,7 @@ onBeforeUnmount(() => {
                                     </div>
                                 </div>
 
-                                <div class="border-t border-border pt-4">
+                                <div scroll-region class="today-workout-list border-t border-border pt-4 lg:landscape:col-start-2 lg:landscape:row-span-2 lg:landscape:row-start-1 lg:landscape:border-t-0 lg:landscape:pt-0">
                                     <h2 v-if="summary.workouts.length" id="workouts-heading" class="flex items-baseline gap-2 text-sm font-semibold">{{ isToday ? 'Today’s workouts' : 'Logged workouts' }}<span class="font-normal text-muted-foreground">{{ summary.workouts.length.toLocaleString('en-GB') }}</span></h2>
                                     <ul v-if="summary.workouts?.length" class="-mx-4 mt-1 divide-y divide-border/60">
                                         <li v-for="workout in summary.workouts" :key="workout.id">
@@ -1104,7 +1106,7 @@ onBeforeUnmount(() => {
                             </div>
                         </section>
 
-                        <Link v-if="!workoutsOnly" :href="`/weekly?date=${summary.date}`" data-motion-transform class="flex min-w-0 flex-col gap-4 rounded-[14px] bg-food/8 p-4 transition-[transform,background-color] duration-160 ease-out hover:bg-food/12 active:scale-[0.98] motion-reduce:transform-none motion-reduce:transition-none lg:col-start-2 lg:row-start-2">
+                        <Link v-if="!workoutsOnly" :href="`/weekly?date=${summary.date}`" data-motion-transform class="today-roundup flex min-w-0 flex-col gap-4 rounded-[14px] bg-food/8 p-4 transition-[transform,background-color] duration-160 ease-out hover:bg-food/12 active:scale-[0.98] motion-reduce:transform-none motion-reduce:transition-none lg:landscape:col-start-1 lg:landscape:row-start-2">
                             <span class="flex items-center justify-between gap-3">
                                 <span class="text-sm font-semibold">Weekly roundup</span>
                                 <ChevronRight weight="regular" :size="20" class="shrink-0 text-food" aria-hidden="true" />
@@ -1135,6 +1137,9 @@ onBeforeUnmount(() => {
             labelled-by="meal-sheet-title"
             :title="mealSheetMode === 'edit' ? 'Edit meal' : 'Meal details'"
             description="Review, repeat, edit, or delete this meal."
+            :variant="mealSheetMode === 'edit' ? 'drawer' : 'modal'"
+            :viewport="mealSheetMode === 'edit'"
+            :class="mealSheetMode === 'edit' ? 'h-[min(40rem,88dvh)]! px-5 pt-2' : ''"
             :dismissible="!editMealForm.processing && !repeatMealForm.processing"
             @close="closeMeal"
         >
@@ -1147,7 +1152,7 @@ onBeforeUnmount(() => {
                 leave-from-class="opacity-100"
                 leave-to-class="opacity-0"
             >
-                <div v-if="mealSheetMode === 'details' && selectedMeal" key="details" class="flex flex-col gap-6">
+                <div v-if="mealSheetMode === 'details' && selectedMeal" key="details" data-dialog-layout class="flex flex-col gap-6">
                     <div class="flex items-start justify-between gap-3">
                         <div class="min-w-0 flex-1">
                             <h2 id="meal-sheet-title" class="break-words text-xl font-semibold leading-tight">{{ selectedMeal.name }}</h2>
@@ -1191,7 +1196,7 @@ onBeforeUnmount(() => {
                         >
                     </div>
 
-                    <dl class="divide-y divide-border border-y border-border">
+                    <dl class="-mx-6 divide-y divide-border border-y border-border max-[360px]:-mx-5 [&>div]:px-6 max-[360px]:[&>div]:px-5">
                         <div v-for="macro in selectedMealMacros" :key="macro[0]" class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1 py-3">
                             <dt class="row-span-2 flex items-center gap-2 self-center text-sm text-muted-foreground">
                                 <span class="size-2 shrink-0 rounded-full" :class="macro[3]" aria-hidden="true" />
@@ -1202,7 +1207,7 @@ onBeforeUnmount(() => {
                         </div>
                     </dl>
 
-                    <div class="flex flex-col gap-3">
+                    <div data-dialog-actions class="flex flex-col gap-3">
                         <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2">
                             <Button type="button" class="min-w-0 rounded-xl px-3 [&>span]:truncate" :loading="repeatMealForm.processing" loading-label="Repeating…" @click="repeatMeal"><RefreshCw weight="regular" :size="18" aria-hidden="true" />Repeat</Button>
                             <Button type="button" variant="secondary" class="min-w-0 px-3" aria-label="Edit meal" @click="startEditingMeal"><Pencil weight="regular" :size="18" aria-hidden="true" />Edit</Button>
@@ -1211,70 +1216,106 @@ onBeforeUnmount(() => {
                         <p v-if="Object.values(repeatMealForm.errors)[0]" class="text-sm text-destructive" role="alert">{{ Object.values(repeatMealForm.errors)[0] }}</p>
                     </div>
                 </div>
-                <div v-else-if="mealSheetMode === 'edit' && selectedMeal" key="edit">
-                    <div class="mb-4 flex items-center justify-between gap-3">
-                        <h2 id="meal-sheet-title" class="text-xl font-semibold tracking-tight">Edit meal</h2>
+                <div v-else-if="mealSheetMode === 'edit' && selectedMeal" key="edit" class="flex min-h-0 flex-1 flex-col">
+                    <div class="mb-3 flex shrink-0 items-center justify-between gap-3">
+                        <h2 id="meal-sheet-title" tabindex="-1" class="text-xl font-semibold tracking-tight">Edit meal</h2>
                         <CloseButton aria-label="Close meal editor" :disabled="editMealForm.processing" @click="closeMeal" />
                     </div>
 
-                    <form @submit.prevent="saveMealEdit" v-form-feedback="editMealForm">
-                        <fieldset :disabled="editMealForm.processing" class="space-y-4">
-                            <label class="block">
-                                <span class="field-label">Name</span>
-                                <Input v-model="editMealForm.name" type="text" class="mt-1" :aria-invalid="Boolean(editMealForm.errors.name)" :aria-describedby="editMealForm.errors.name ? 'meal-edit-name-error' : undefined" @update:model-value="editMealForm.clearErrors('name')" name="name" />
-                                <span v-if="editMealForm.errors.name" id="meal-edit-name-error" class="mt-1 block text-sm text-destructive" role="alert">{{ editMealForm.errors.name }}</span>
-                            </label>
-
-                            <Tabs
-                                v-if="selectedMeal.portion_quantity !== null"
-                                v-model="editMealForm.edit_mode"
-                                :options="[{value: 'portion', label: 'Portion'}, {value: 'macros', label: 'Macros'}] as const"
-                                label="Nutrition edit mode"
-                            />
-
-                            <label v-if="editMealForm.edit_mode === 'portion'" class="block">
-                                <span class="field-label">{{ editMealForm.portion_unit === null ? 'Servings' : 'Portion' }}</span>
-                                <div class="mt-1 flex items-center gap-3">
-                                    <Input v-model.number="editMealForm.portion_quantity" type="number" min="0.1" step="0.01" class="text-right font-semibold" :aria-invalid="Boolean(editMealForm.errors.portion_quantity || editMealForm.errors.portion_unit)" :aria-describedby="editMealForm.errors.portion_quantity || editMealForm.errors.portion_unit ? 'meal-edit-portion-error' : undefined" @update:model-value="editMealForm.clearErrors('portion_quantity')" name="portion_quantity" />
-                                    <span v-if="editMealForm.portion_unit" class="w-8 text-sm text-muted-foreground">{{ editMealForm.portion_unit }}</span>
-                                </div>
-                                <span v-if="editMealForm.errors.portion_quantity || editMealForm.errors.portion_unit" id="meal-edit-portion-error" class="mt-1 block text-sm text-destructive" role="alert">
-                                {{ editMealForm.errors.portion_quantity || editMealForm.errors.portion_unit }}
-                                </span>
-                            </label>
-
-                            <div v-else class="grid grid-cols-3 gap-2">
-                                <label v-for="field in editMealMacroFields" :key="field[0]">
-                                    <span class="field-label">{{ field[1] }}</span>
-                                    <Input v-model.number="editMealForm[field[0]]" type="number" min="0" step="0.01" class="mt-1 px-2 text-right font-semibold" :aria-invalid="Boolean(editMealForm.errors[field[0]])" :aria-describedby="editMealForm.errors[field[0]] ? `meal-edit-${field[0]}-error` : undefined" @update:model-value="editMealForm.clearErrors(field[0])" :name="field[0]" />
-                                    <span v-if="editMealForm.errors[field[0]]" :id="`meal-edit-${field[0]}-error`" class="mt-1 block text-sm text-destructive" role="alert">{{ editMealForm.errors[field[0]] }}</span>
+                    <form class="-mx-5 flex min-h-0 flex-1 flex-col overflow-hidden" aria-labelledby="meal-sheet-title" @submit.prevent="saveMealEdit" v-form-feedback="editMealForm">
+                        <fieldset :disabled="editMealForm.processing" class="flex min-h-0 min-w-0 flex-1 flex-col">
+                            <legend class="sr-only">Meal details</legend>
+                            <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-5 pb-4">
+                                <label class="block">
+                                    <span class="field-label">Name</span>
+                                    <Input v-model="editMealForm.name" type="text" class="mt-1" :aria-invalid="Boolean(editMealForm.errors.name)" :aria-describedby="editMealForm.errors.name ? 'meal-edit-name-error' : undefined" @update:model-value="editMealForm.clearErrors('name')" name="name" />
+                                    <span v-if="editMealForm.errors.name" id="meal-edit-name-error" class="mt-1 block text-sm text-destructive" role="alert">{{ editMealForm.errors.name }}</span>
                                 </label>
-                            </div>
 
-                            <div v-if="editedMealNutrition" class="flex items-center justify-between rounded-lg bg-muted px-3 py-2 text-sm">
-                                <span>Calories</span>
-                                <output aria-live="polite" class="font-semibold tabular-nums">{{ editedMealNutrition.calories }} kcal</output>
-                            </div>
+                                <Tabs
+                                    v-if="selectedMeal.portion_quantity !== null"
+                                    v-model="editMealForm.edit_mode"
+                                    :options="[{value: 'portion', label: 'Portion'}, {value: 'macros', label: 'Macros'}] as const"
+                                    label="Nutrition edit mode"
+                                />
 
-                            <div class="grid grid-cols-2 gap-2" role="group" aria-label="Meal" :aria-invalid="Boolean(editMealForm.errors.meal_type)" :aria-describedby="editMealForm.errors.meal_type ? 'meal-edit-meal-type-error' : undefined">
-                                <Button
-                                    v-for="mealType in mealTypes"
-                                    :key="mealType"
-                                    type="button"
-                                    class="min-h-11 px-3 text-sm"
-                                    variant="outline"
-                                    :class="editMealForm.meal_type === mealType ? 'border-brand-violet bg-brand-violet/10 hover:bg-brand-violet/10 dark:border-brand-violet dark:bg-brand-violet/10 dark:hover:bg-brand-violet/10' : ''"
-                                    :aria-pressed="editMealForm.meal_type === mealType"
-                                    @click="editMealForm.meal_type = mealType; editMealForm.clearErrors('meal_type')"
-                                >
-                                {{ mealLabels[mealType] }}
+                                <div v-if="editMealForm.edit_mode === 'portion'">
+                                    <label for="meal-edit-portion" class="field-label">{{ editMealForm.portion_unit === null ? 'Servings' : 'Portion' }}</label>
+                                    <div class="mt-1 flex min-w-0 items-center rounded-lg border border-input bg-card">
+                                        <NumberField
+                                            v-model="editMealForm.portion_quantity"
+                                            name="portion_quantity"
+                                            required
+                                            :min="0.1"
+                                            :max="10000"
+                                            :step-snapping="false"
+                                            :format-options="{maximumFractionDigits: 2}"
+                                            :focus-on-change="false"
+                                            :disabled="editMealForm.processing"
+                                            disable-wheel-change
+                                            class="min-w-0 flex-1"
+                                            @update:model-value="editMealForm.clearErrors('portion_quantity')"
+                                        >
+                                            <div class="relative min-w-0">
+                                                <NumberFieldDecrement class="size-12" aria-label="Decrease portion" />
+                                                <NumberFieldInput id="meal-edit-portion" class="h-12 border-0 bg-transparent px-12 text-base font-semibold tabular-nums md:text-base dark:bg-transparent" :aria-invalid="Boolean(editMealForm.errors.portion_quantity || editMealForm.errors.portion_unit)" :aria-describedby="editMealForm.errors.portion_quantity || editMealForm.errors.portion_unit ? 'meal-edit-portion-error' : undefined" />
+                                                <NumberFieldIncrement class="size-12" aria-label="Increase portion" />
+                                            </div>
+                                        </NumberField>
+                                        <template v-if="editMealForm.portion_unit">
+                                            <span class="h-6 w-px shrink-0 bg-input" aria-hidden="true" />
+                                            <span class="px-3.5 text-sm font-medium">{{ editMealForm.portion_unit }}</span>
+                                        </template>
+                                    </div>
+                                    <span v-if="editMealForm.errors.portion_quantity || editMealForm.errors.portion_unit" id="meal-edit-portion-error" class="mt-1 block text-sm text-destructive" role="alert">
+                                    {{ editMealForm.errors.portion_quantity || editMealForm.errors.portion_unit }}
+                                    </span>
+                                </div>
+
+                                <div v-else class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,6rem),1fr))] gap-2">
+                                    <div v-for="field in editMealMacroFields" :key="field[0]" class="min-w-0">
+                                        <label :for="`meal-edit-${field[0]}`" class="field-label">{{ field[1] }}</label>
+                                        <NumberField
+                                            v-model="editMealForm[field[0]]"
+                                            :name="field[0]"
+                                            required
+                                            :min="0"
+                                            :max="1000"
+                                            :step="1"
+                                            :step-snapping="false"
+                                            :format-options="{useGrouping: false, maximumFractionDigits: 2}"
+                                            :focus-on-change="false"
+                                            :disabled="editMealForm.processing"
+                                            disable-wheel-change
+                                            class="mt-1"
+                                            @update:model-value="editMealForm.clearErrors(field[0])"
+                                        >
+                                            <div class="relative min-w-0 rounded-lg border border-input bg-card">
+                                                <NumberFieldDecrement class="flex h-12 w-8 items-center justify-center p-0" :aria-label="`Decrease ${field[1]}`" />
+                                                <NumberFieldInput :id="`meal-edit-${field[0]}`" class="h-12 border-0 bg-transparent px-8 text-base font-semibold tabular-nums md:text-base dark:bg-transparent" :aria-invalid="Boolean(editMealForm.errors[field[0]])" :aria-describedby="editMealForm.errors[field[0]] ? `meal-edit-${field[0]}-error` : undefined" />
+                                                <NumberFieldIncrement class="flex h-12 w-8 items-center justify-center p-0" :aria-label="`Increase ${field[1]}`" />
+                                            </div>
+                                        </NumberField>
+                                        <span v-if="editMealForm.errors[field[0]]" :id="`meal-edit-${field[0]}-error`" class="mt-1 block text-sm text-destructive" role="alert">{{ editMealForm.errors[field[0]] }}</span>
+                                    </div>
+                                </div>
+
+                                <div v-if="editedMealNutrition" class="flex items-center justify-between rounded-lg bg-muted px-3 py-2 text-sm">
+                                    <span>Calories</span>
+                                    <output aria-live="polite" class="font-semibold tabular-nums">{{ editedMealNutrition.calories }} kcal</output>
+                                </div>
+
+                                <div :aria-invalid="Boolean(editMealForm.errors.meal_type)" :aria-describedby="editMealForm.errors.meal_type ? 'meal-edit-meal-type-error' : undefined">
+                                    <MealTypePicker v-model="editMealForm.meal_type" :meal-types="mealTypes" compact @update:model-value="editMealForm.clearErrors('meal_type')" />
+                                    <span v-if="editMealForm.errors.meal_type" id="meal-edit-meal-type-error" class="mt-1 block text-sm text-destructive" role="alert">{{ editMealForm.errors.meal_type }}</span>
+                                </div>
+
+                            </div>
+                            <div class="shrink-0 border-t border-border bg-popover px-5 pt-3 pb-(--drawer-bottom-padding)">
+                                <Button type="submit" class="w-full" :loading="editMealForm.processing" loading-label="Saving…">
+                                Save meal
                                 </Button>
                             </div>
-                            <span v-if="editMealForm.errors.meal_type" id="meal-edit-meal-type-error" class="block text-sm text-destructive" role="alert">{{ editMealForm.errors.meal_type }}</span>
-
-                            <Button class="w-full" :loading="editMealForm.processing" loading-label="Saving…">
-                            Save meal
-                            </Button>
                         </fieldset>
                     </form>
                 </div>
@@ -1374,6 +1415,10 @@ onBeforeUnmount(() => {
 }
 
 .food-entry-content {
+    min-height: min-content;
+}
+
+.food-entry-leave-active .food-entry-content {
     min-height: 0;
     overflow-y: hidden;
 }

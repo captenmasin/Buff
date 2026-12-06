@@ -570,7 +570,7 @@ defineExpose({startScan, openFoodResult, selectFoodResult, scannerStarting, clos
     <AppSheet
         :open="webScannerOpen || foodAddSheetOpen"
         :inline="inline"
-        :labelled-by="webScannerOpen && !foodAddSheetOpen ? 'barcode-scanner-title' : 'food-add-title'"
+        :labelled-by="webScannerOpen ? 'barcode-scanner-title' : 'food-entry-title'"
         :title="webScannerOpen && !foodAddSheetOpen ? (manualBarcodeOpen ? 'Enter barcode' : 'Scan barcode') : 'Add food'"
         :description="webScannerOpen && !foodAddSheetOpen ? 'Scan or enter a food barcode.' : 'Review this food before adding it to your day.'"
         variant="drawer"
@@ -581,16 +581,14 @@ defineExpose({startScan, openFoodResult, selectFoodResult, scannerStarting, clos
         @close="dismissLoggingSheet"
         @back="back"
     >
-        <BackButton v-if="foodAddSheetOpen && !webScannerOpen" class="mb-3 shrink-0 self-start" aria-label="Back to Add options" :disabled="barcodeMealForm.processing" @click="back" />
-        <header v-if="webScannerOpen" class="relative z-20 flex shrink-0 items-center gap-3 px-5 pt-6 pb-4">
-            <BackButton :aria-label="foodAddSheetOpen ? 'Back to scanner' : 'Back to Add options'" :disabled="barcodeMealForm.processing" @click="back" />
-            <h2 id="barcode-scanner-title" class="min-w-0 flex-1 text-xl font-semibold outline-none" tabindex="-1">{{ foodAddSheetOpen ? 'Add food' : manualBarcodeOpen ? 'Enter barcode' : 'Scan barcode' }}</h2>
-            <Button v-if="foodAddSheetOpen" type="button" variant="ghost" size="sm" class="rounded-xl bg-brand-night/60 text-brand-white hover:bg-brand-night/80" :disabled="barcodeMealForm.processing" @click="scanAgain">
+        <header class="relative z-20 mb-3 flex shrink-0 items-center gap-3" :class="{'px-5 pt-6 pb-4': webScannerOpen}">
+            <BackButton :aria-label="foodAddSheetOpen && webScannerOpen ? 'Back to scanner' : 'Back to Add options'" :disabled="barcodeMealForm.processing" @click="back" />
+            <h2 :id="webScannerOpen ? 'barcode-scanner-title' : 'food-entry-title'" class="min-w-0 flex-1 text-xl font-semibold outline-none" tabindex="-1">{{ foodAddSheetOpen || !webScannerOpen ? 'Add food' : manualBarcodeOpen ? 'Enter barcode' : 'Scan barcode' }}</h2>
+            <Button v-if="foodAddSheetOpen && webScannerOpen" type="button" variant="ghost" size="sm" class="rounded-xl bg-brand-night/60 text-brand-white hover:bg-brand-night/80" :disabled="barcodeMealForm.processing" @click="scanAgain">
                 Scan again
             </Button>
-            <CloseButton aria-label="Close scanner" :disabled="barcodeMealForm.processing" @click="dismissLoggingSheet" />
+            <CloseButton :aria-label="webScannerOpen ? 'Close scanner' : 'Close add food'" :disabled="barcodeMealForm.processing" @click="dismissLoggingSheet" />
         </header>
-        <CloseButton v-else class="absolute top-4 right-3.5" aria-label="Close add food" :disabled="barcodeMealForm.processing" @click="dismissLoggingSheet" />
 
         <div v-if="webScannerOpen && !manualBarcodeOpen && (!scannedCode || scannerFrame)" class="scanner-camera-background absolute inset-0 isolate overflow-hidden bg-brand-night text-brand-white">
             <video

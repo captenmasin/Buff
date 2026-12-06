@@ -2,6 +2,7 @@
 import {Link, usePage} from '@inertiajs/vue3';
 import {PhCaretRight as ChevronRight} from '@phosphor-icons/vue';
 import {computed, type Component} from 'vue';
+import {settingsInstantProps, settingsPages} from '../settingsNavigation';
 
 const props = withDefaults(defineProps<{
     href?: string;
@@ -24,7 +25,7 @@ const showChevron = computed(() => props.disclose ?? (props.href !== '' && props
 const page = usePage();
 const isCurrent = computed(() => props.method === 'get' && props.href !== '' && new URL(page.url, 'http://localhost').pathname === props.href);
 const rowClass = computed(() => [
-    '-mx-2 flex min-h-14 w-[calc(100%+1rem)] items-center gap-3 rounded-xl bg-transparent px-2 py-3 text-left text-sm leading-snug no-underline active:bg-muted/40',
+    '-mx-2 flex min-h-14 w-[calc(100%+1rem)] items-center gap-3 rounded-xl bg-transparent px-2 py-3 text-left text-sm leading-snug no-underline',
     props.destructive ? 'text-destructive' : 'text-foreground',
 ]);
 </script>
@@ -33,6 +34,8 @@ const rowClass = computed(() => [
     <Link
         v-if="href && method === 'get'"
         :href="href"
+        :component="settingsPages[href]?.component"
+        :page-props="(_currentProps, sharedProps) => settingsInstantProps(href, sharedProps)"
         :aria-current="isCurrent ? 'page' : undefined"
         prefetch
         :class="rowClass"

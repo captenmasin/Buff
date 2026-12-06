@@ -7,10 +7,12 @@ import { createApp, h } from 'vue';
 import {Toaster} from '@yusufceng1z/ding-vue';
 import AppShell from './Layouts/AppShell.vue';
 import {installNativeNavigation} from './nativeNavigation';
+import {installNativeSheetClose} from './nativeSheetClose';
 import { applyAppearance, applyReducedMotion, watchSystemAppearance, watchSystemReducedMotion } from './appearance';
 import { enforceAxiosStatus } from './axiosStatus';
 import {formFeedback} from './formFeedback';
 import {installSettingsNavigation} from './settingsNavigation';
+import {pageVisitOptions} from './pageTransitions';
 import {isNavigatorOnline} from './networkStatus';
 
 axios.defaults.headers.common['X-Requested-With'] = 'XMLHttpRequest';
@@ -30,6 +32,7 @@ watchSystemReducedMotion();
 
 createInertiaApp({
     dev: import.meta.env.DEV,
+    defaults: {visitOptions: pageVisitOptions},
     progress: { color: 'var(--brand-violet)' },
     title: (title) => (title ? `${title} - Buff` : 'Buff'),
     // @ts-ignore
@@ -54,5 +57,10 @@ createInertiaApp({
             .mount(el);
 
         installNativeNavigation(props.initialPage);
+        installNativeSheetClose();
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            const nativeWindow = window as Window & {webkit?: {messageHandlers?: {buffContentReady?: {postMessage: (body: null) => void}}}};
+            nativeWindow.webkit?.messageHandlers?.buffContentReady?.postMessage(null);
+        }));
     },
 });

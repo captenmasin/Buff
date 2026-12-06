@@ -6,6 +6,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dial
 import { Sheet, SheetContent } from './ui/sheet'
 import { cn } from '../lib/utils'
 
+defineOptions({inheritAttrs: false})
+
 const props = withDefaults(defineProps<{
     open: boolean
     labelledBy: string
@@ -370,6 +372,7 @@ onBeforeUnmount(() => {
 <template>
     <Transition v-if="inline" name="drawer-page" appear @before-leave="leaveInlinePage" @after-leave="restoreInlineFocus">
         <section
+            v-bind="$attrs"
             v-if="open"
             :aria-labelledby="labelledBy"
             :data-app-sheet="labelledBy"
@@ -382,6 +385,7 @@ onBeforeUnmount(() => {
 
     <Sheet v-else-if="variant === 'drawer'" :open="open" @update:open="onOpenChange">
         <SheetContent
+            v-bind="$attrs"
             side="bottom"
             :show-close-button="false"
             role="dialog"
@@ -390,7 +394,7 @@ onBeforeUnmount(() => {
             :data-app-sheet="labelledBy"
             :data-dragging="dragging || undefined"
             :data-dismissed-by-drag="dismissedByDrag || undefined"
-            :class="cn('max-h-[88dvh] gap-0 overflow-y-auto overscroll-contain border-0 px-6 pb-(--drawer-bottom-padding) pt-2 max-[360px]:px-5 sm:max-w-lg', viewport ? 'mx-auto overflow-hidden pb-0' : 'bottom-drawer', dragging && 'select-none', props.class)"
+            :class="cn('max-h-[88dvh] gap-0 overflow-y-auto overscroll-contain border-0 px-6 pb-(--drawer-bottom-padding) pt-2 max-[360px]:px-5 sm:max-w-lg', viewport ? 'viewport-drawer tablet-centered-drawer mx-auto min-h-0 overflow-hidden pb-0' : 'bottom-drawer', dragging && 'select-none', props.class)"
             :style="drawerStyle"
             @open-auto-focus="focusViewportHeading"
             @close-auto-focus="emit('closeAutoFocus', $event)"
@@ -427,6 +431,7 @@ onBeforeUnmount(() => {
 
     <Dialog v-else :open="open" @update:open="onOpenChange">
         <DialogContent
+            v-bind="$attrs"
             :show-close-button="false"
             role="dialog"
             aria-modal="true"

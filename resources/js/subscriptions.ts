@@ -199,7 +199,7 @@ export async function configureSubscriptions(
     const nativeEvents = await import('#nativephp');
     await completeSubscriptionConfiguration(
         appUserId,
-        () => subscriptionsBridge.configure(apiKey, appUserId),
+        () => subscriptionsBridge.configure(apiKey, appUserId, platform === 'ios' ? env?.VITE_REVENUECAT_TEST_PUBLIC_SDK_KEY : undefined),
         nativeEvents,
     );
 
