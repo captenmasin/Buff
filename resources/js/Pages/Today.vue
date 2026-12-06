@@ -14,6 +14,7 @@ import WorkoutEffortIcon from '../Components/WorkoutEffortIcon.vue';
 import WorkoutDetailsSheet from '../Components/WorkoutDetailsSheet.vue';
 import {responseErrorMessage} from '../foodRequests';
 import {portionNutrition} from '../quickLog';
+import {publicAssetUrl} from '../publicAssetUrl';
 import { hapticImpact } from '../haptics';
 import Card from '../Components/Card.vue';
 import CalorieRing from '../Components/CalorieRing.vue';
@@ -1362,12 +1363,12 @@ onBeforeUnmount(() => {
         <AppSheet
             :open="subscriptionPromptOpen"
             labelled-by="subscription-prompt-title"
-            title="Meet Buff+"
-            description="See what a Buff+ subscription adds."
-            class="top-0 left-0 h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 rounded-none border-0 bg-brand-acid p-0 sm:max-w-none"
+            title="AI meal logging with Buff+"
+            description="Log meals with AI and analyse nutrition labels with Buff+."
+            class="inset-0! h-dvh! max-h-dvh! w-full! max-w-none! translate-none! rounded-none! border-0 bg-brand-acid p-0! [&>[data-slot=card]]:p-0!"
             @close="subscriptionPromptOpen = false"
         >
-            <div class="relative -m-5 flex min-h-dvh flex-col overflow-x-hidden overflow-y-auto bg-brand-acid px-6 pb-[calc(var(--app-inset-bottom)+1.5rem)] pt-[calc(var(--app-inset-top)+1.5rem)] text-black">
+            <div class="relative flex min-h-dvh flex-col overflow-x-hidden overflow-y-auto bg-brand-acid px-6 pb-[calc(var(--app-inset-bottom)+1.5rem)] pt-[calc(var(--app-inset-top)+1.5rem)] text-black">
                 <div v-if="showSubscriptionLines" class="pointer-events-none absolute inset-0" aria-hidden="true">
                     <FloatingLines
                         class="opacity-65"
@@ -1385,18 +1386,23 @@ onBeforeUnmount(() => {
                     <CloseButton aria-label="Close Buff+ offer" @click="subscriptionPromptOpen = false" />
                 </div>
                 <div class="relative mx-auto flex w-full max-w-sm flex-1 flex-col justify-center">
-                    <div class="p-1 text-black">
-                        <div class="mb-6 grid size-16 place-items-center rounded-2xl bg-black/10 text-black">
-                            <Crown :size="32" aria-hidden="true" />
+                    <div class="flex flex-col gap-7 py-8 text-black">
+                        <div class="grid size-14 place-items-center rounded-2xl bg-black/10">
+                            <Crown :size="28" aria-hidden="true" />
                         </div>
-                        <h2 id="subscription-prompt-title" class="mt-3 text-4xl font-bold tracking-tight">Meet Buff+</h2>
-                        <p class="mt-4 text-base leading-relaxed">You’ve built a meal logging habit. Get more from it with Buff+</p>
-                        <ul class="mt-8 grid gap-4 text-base">
-                            <li class="flex items-center gap-3 text-pretty"><Check weight="regular" :size="20" class="shrink-0" aria-hidden="true" /> AI meal analysis and follow-ups</li>
-                            <li class="flex items-center gap-3"><Check weight="regular" :size="20" class="shrink-0" aria-hidden="true" /> An ad-free experience</li>
-                            <li class="flex items-center gap-3"><Check weight="regular" :size="20" class="shrink-0" aria-hidden="true" /> Early access to future updates...</li>
+                        <div class="grid gap-3">
+                            <h2 id="subscription-prompt-title" class="text-3xl font-semibold leading-tight tracking-tight">
+                                AI meal logging with
+                                <img :src="publicAssetUrl('/logo-plus-ink.svg')" alt="Buff+" width="1136" height="468" class="mt-2 block h-auto w-36" />
+                            </h2>
+                            <p class="text-base leading-relaxed text-black/75">Estimate calories and macros from a photo or description.</p>
+                        </div>
+                        <ul class="grid gap-4 text-base">
+                            <li class="flex items-start gap-3"><Check weight="regular" :size="20" class="mt-0.5 shrink-0" aria-hidden="true" /> Analyse nutrition labels</li>
+                            <li class="flex items-start gap-3"><Check weight="regular" :size="20" class="mt-0.5 shrink-0" aria-hidden="true" /> Ask follow-ups and edit estimates</li>
+                            <li class="flex items-start gap-3"><Check weight="regular" :size="20" class="mt-0.5 shrink-0" aria-hidden="true" /> No ads</li>
                         </ul>
-                        <div class="mt-8 grid gap-2">
+                        <div class="grid gap-2">
                             <Button type="button" class="w-full bg-white text-black hover:bg-white/90" @click="viewSubscriptionPlans">See Buff+ plans</Button>
                             <Button type="button" variant="ghost" class="w-full text-black hover:bg-black/10 hover:text-black dark:hover:bg-black/10" @click="subscriptionPromptOpen = false">Maybe later</Button>
                         </div>

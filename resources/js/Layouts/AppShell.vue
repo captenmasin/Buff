@@ -139,10 +139,11 @@ const nativeDuoLayout = ref(document.documentElement.dataset.nativeDuoLayout);
 const usesUnfoldedPhone = computed(() => page.props.buff.native_navigation && isNativeIos && nativePhone.value && nativeDuoLayout.value === 'unfolded');
 const expandedPhoneViewport = useMediaQuery('(min-width: 40rem) and (min-height: 32rem) and (orientation: landscape)');
 const usesExpandedPhone = computed(() => page.props.buff.native_navigation && isNativeIos && nativePhone.value && expandedPhoneViewport.value && !usesRightRail.value && !usesUnfoldedPhone.value);
-const wideSettings = computed(() => desktopSettings.value || usesExpandedPhone.value || usesUnfoldedPhone.value);
+const floatingNavigationViewport = useMediaQuery('(min-width: 40rem)');
+const usesAndroidColumns = computed(() => isNativeAndroid && floatingNavigationViewport.value);
+const wideSettings = computed(() => desktopSettings.value || usesExpandedPhone.value || usesUnfoldedPhone.value || usesAndroidColumns.value);
 provide('settingsColumns', wideSettings);
 provide('progressColumns', usesExpandedPhone);
-const floatingNavigationViewport = useMediaQuery('(min-width: 40rem)');
 const usesWideFloatingNavigation = computed(() => (!page.props.buff.native_navigation || isNativeAndroid) && floatingNavigationViewport.value);
 const showsHeaderSettings = computed(() => !usesWideFloatingNavigation.value && !usesTabletSettingsNavigation.value && !usesRightRail.value && !usesExpandedPhone.value && !usesUnfoldedPhone.value);
 const headerCalorieProgress = computed(() => {

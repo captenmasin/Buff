@@ -222,7 +222,6 @@ function finishDateDrawerClose(event: Event): void {
                     <p v-if="macro.goal !== null" class="mt-2 text-xs tabular-nums text-muted-foreground">{{ macro.goal }} g target</p>
                 </div>
             </div>
-            <p class="mt-4 text-xs leading-relaxed text-muted-foreground">Averages include days with food logged. Targets use your current goal and update when that goal changes.</p>
         </section>
 
         </div>
@@ -240,7 +239,7 @@ function finishDateDrawerClose(event: Event): void {
                     v-for="day in week"
                     :key="day.date"
                     :href="`/?date=${day.date}`"
-                    class="-mx-2 flex items-center gap-3 rounded-lg px-2 py-3.5 hover:bg-muted"
+                    class="-mx-2 flex items-center gap-3 px-2 py-3.5 hover:bg-muted"
                     :aria-current="day.is_selected ? 'date' : undefined"
                 >
                     <div class="min-w-0 flex-1">

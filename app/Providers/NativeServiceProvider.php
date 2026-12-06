@@ -13,6 +13,7 @@ use Buff\Navigation\NavigationServiceProvider;
 use Illuminate\Support\ServiceProvider;
 use Native\Mobile\Providers\BrowserServiceProvider;
 use Native\Mobile\UI\NativeUIServiceProvider;
+use Nativephp\InAppReviews\InAppReviewsServiceProvider;
 use Unloc\NativephpEnhancedSplash\NativephpEnhancedSplashServiceProvider;
 
 class NativeServiceProvider extends ServiceProvider
@@ -44,6 +45,7 @@ class NativeServiceProvider extends ServiceProvider
             NativeUIServiceProvider::class,
             NavigationServiceProvider::class,
             NativephpEnhancedSplashServiceProvider::class,
+            InAppReviewsServiceProvider::class,
         ];
     }
 }

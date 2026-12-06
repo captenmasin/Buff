@@ -14,6 +14,7 @@ import {formFeedback} from './formFeedback';
 import {installSettingsNavigation} from './settingsNavigation';
 import {pageVisitOptions} from './pageTransitions';
 import {isNavigatorOnline} from './networkStatus';
+import {installReviewPrompts} from './reviewPrompts';
 
 axios.defaults.headers.common['X-Requested-With'] = 'XMLHttpRequest';
 axios.defaults.headers.common['X-CSRF-TOKEN'] = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
@@ -58,6 +59,7 @@ createInertiaApp({
 
         installNativeNavigation(props.initialPage);
         installNativeSheetClose();
+        installReviewPrompts(props.initialPage);
         requestAnimationFrame(() => requestAnimationFrame(() => {
             const nativeWindow = window as Window & {webkit?: {messageHandlers?: {buffContentReady?: {postMessage: (body: null) => void}}}};
             nativeWindow.webkit?.messageHandlers?.buffContentReady?.postMessage(null);

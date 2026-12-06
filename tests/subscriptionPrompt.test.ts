@@ -41,9 +41,9 @@ test('claims once before showing the full-screen Buff+ prompt', async () => {
 
     assert.equal(prompt.requests, 1);
     assert.equal(prompt.open.value, true);
-    assert.match(source, /labelled-by="subscription-prompt-title"[\s\S]*?h-dvh max-h-dvh w-screen/);
+    assert.match(source, /labelled-by="subscription-prompt-title"[\s\S]*?inset-0! h-dvh! max-h-dvh! w-full!/);
     assert.match(source, /bg-brand-acid[\s\S]*?<FloatingLines/);
-    assert.match(source, /<div class="relative -m-5 flex min-h-dvh flex-col overflow-x-hidden overflow-y-auto bg-brand-acid[^"]*text-black">/);
+    assert.match(source, /<div class="relative flex min-h-dvh flex-col overflow-x-hidden overflow-y-auto bg-brand-acid[^"]*text-black">/);
     assert.doesNotMatch(source, /rounded-3xl bg-brand-night p-7 text-white/);
     assert.match(source, /defineAsyncComponent\(\(\) => import\('\.\.\/Components\/FloatingLines\.vue'\)\)/);
     assert.match(source, /showSubscriptionLines\.value = open && !document\.documentElement\.hasAttribute\('data-reduce-motion'\)/);

@@ -38,6 +38,10 @@ class DashboardController extends Controller
                 ->pluck('tracked_date')
                 ->all(),
             'mealTypes' => MealEntry::MEAL_TYPES,
+            'reviewPromptEligible' => Inertia::always(fn (): bool => MealEntry::query()
+                ->where('date', '<', today()->addDay()->toDateString())
+                ->distinct()
+                ->count('date') >= 7),
             'subscriptionPromptEligible' => MealEntry::query()
                 ->where('date', '<', today()->addDay()->toDateString())
                 ->distinct()

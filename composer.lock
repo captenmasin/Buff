@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "14674e7878a9ea4958c8d7ebf547b387",
+    "content-hash": "72d5f1411265a031340085a467b5f5ff",
     "packages": [
         {
             "name": "bacon/bacon-qr-code",
@@ -7600,6 +7600,61 @@
             ],
             "time": "2026-04-26T05:33:54+00:00",
             "published-time": "2026-04-26T05:43:38+00:00"
+        },
+        {
+            "name": "wilsonatb/nativephp-in-app-reviews",
+            "version": "1.0.5",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/wilsonatb/nativephp-in-app-reviews.git",
+                "reference": "b3460a25f3bd772355c12d1b94687b45e13ce863"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/wilsonatb/nativephp-in-app-reviews/zipball/b3460a25f3bd772355c12d1b94687b45e13ce863",
+                "reference": "b3460a25f3bd772355c12d1b94687b45e13ce863",
+                "shasum": ""
+            },
+            "require": {
+                "nativephp/mobile": "^3.0|^4.0",
+                "php": "^8.2"
+            },
+            "require-dev": {
+                "pestphp/pest": "^3.0"
+            },
+            "type": "nativephp-plugin",
+            "extra": {
+                "laravel": {
+                    "providers": [
+                        "Nativephp\\InAppReviews\\InAppReviewsServiceProvider"
+                    ]
+                },
+                "nativephp": {
+                    "manifest": "nativephp.json"
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Nativephp\\InAppReviews\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Wilson Tovar",
+                    "email": "diwdesign.wilson@gmail.com"
+                }
+            ],
+            "description": "In-App Reviews API",
+            "support": {
+                "issues": "https://github.com/wilsonatb/nativephp-in-app-reviews/issues",
+                "source": "https://github.com/wilsonatb/nativephp-in-app-reviews/tree/1.0.5"
+            },
+            "time": "2026-07-24T03:30:38+00:00",
+            "published-time": "2026-07-24T03:34:13+00:00"
         },
         {
             "name": "workerman/workerman",

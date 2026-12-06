@@ -24,7 +24,8 @@
         "nativephp/mobile": "^4.9.0",
         "nativephp/mobile-browser": "^1.2.1",
         "nativephp/mobile-ui": "^0.11.0",
-        "unloc/nativephp-enhanced-splash": "^1.1"
+        "unloc/nativephp-enhanced-splash": "^1.1",
+        "wilsonatb/nativephp-in-app-reviews": "^1.0"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",

@@ -280,6 +280,28 @@ test('moves Settings between the header and native navigation at the iPad window
     }
 });
 
+test('uses split Settings on wide Android windows and restores the compact menu when folded', () => {
+    const source = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
+    const androidColumns = source.match(/const usesAndroidColumns = computed\([^\n]+/)![0];
+    const settingsColumns = source.match(/const wideSettings = computed\([^\n]+/)![0];
+
+    for (const isNativeAndroid of [false, true]) {
+        const viewport = ref(false);
+        const state = new Function('computed', 'isNativeAndroid', 'floatingNavigationViewport', `
+            const desktopSettings = {value: false}, usesExpandedPhone = {value: false}, usesUnfoldedPhone = {value: false};
+            ${androidColumns}
+            ${settingsColumns}
+            return wideSettings;
+        `)(computed, isNativeAndroid, viewport);
+
+        assert.equal(state.value, false);
+        viewport.value = true;
+        assert.equal(state.value, isNativeAndroid);
+        viewport.value = false;
+        assert.equal(state.value, false);
+    }
+});
+
 test('uses the selected diary totals in the header and today totals on other pages', () => {
     const source = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
     const declaration = source.match(/const headerCalorieProgress = computed\(\(\) => \{[^]*?\n\}\);/)![0];
@@ -324,7 +346,7 @@ test('shows Settings in two columns on expanded Duo and desktop and opens the de
         const desktopSettings = ref(false);
         const usesExpandedPhone = ref(false);
         const usesUnfoldedPhone = ref(false);
-        const wideSettings = new Function('computed', 'desktopSettings', 'usesExpandedPhone', 'usesUnfoldedPhone', `${layout}\nreturn wideSettings;`)(computed, desktopSettings, usesExpandedPhone, usesUnfoldedPhone);
+        const wideSettings = new Function('computed', 'desktopSettings', 'usesExpandedPhone', 'usesUnfoldedPhone', 'usesAndroidColumns = {value: false}', `${layout}\nreturn wideSettings;`)(computed, desktopSettings, usesExpandedPhone, usesUnfoldedPhone);
         const visits: unknown[] = [];
         const stop = new Function('watch', 'wideScreen', 'props', 'router', `return ${selectEditor}`)(watch, wideSettings, {embedded}, {visit: (...args) => visits.push(args)});
 
