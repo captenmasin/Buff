@@ -35,11 +35,11 @@ const ariaLabel = computed(() => {
 
 <template>
     <div
-        class="flex items-center gap-4 sm:portrait:gap-8"
+        class="calorie-summary flex items-center gap-4 sm:portrait:gap-8"
         role="img"
         :aria-label="ariaLabel"
     >
-        <div class="relative grid size-28 shrink-0 place-items-center sm:portrait:size-56">
+        <div class="calorie-ring relative grid size-28 shrink-0 place-items-center sm:portrait:size-56">
             <svg viewBox="0 0 112 112" class="size-full -rotate-90" aria-hidden="true">
                 <circle cx="56" cy="56" :r="radius" fill="none" class="stroke-success-soft" stroke-width="8" />
                 <circle
@@ -57,17 +57,17 @@ const ariaLabel = computed(() => {
                 />
             </svg>
             <div class="absolute inset-0 flex flex-col items-center justify-center gap-0.5 text-center">
-                <p class="text-2xl font-bold leading-none tracking-tight tabular-nums sm:portrait:text-5xl">{{ consumed.toLocaleString() }}</p>
-                <p class="text-xs text-muted-foreground sm:portrait:text-lg">kcal logged</p>
+                <p class="calorie-consumed text-2xl font-bold leading-none tracking-tight tabular-nums sm:portrait:text-5xl">{{ consumed.toLocaleString() }}</p>
+                <p class="calorie-caption text-xs text-muted-foreground sm:portrait:text-lg">kcal logged</p>
             </div>
         </div>
         <div class="min-w-0 flex-1">
-            <p class="text-sm font-medium text-muted-foreground sm:portrait:text-2xl">{{ remainingLabel }}</p>
+            <p class="calorie-label text-sm font-medium text-muted-foreground sm:portrait:text-2xl">{{ remainingLabel }}</p>
             <template v-if="goal > 0">
-                <p class="mt-0.5 text-3xl leading-none font-semibold tracking-tight tabular-nums sm:portrait:mt-1 sm:portrait:text-6xl">{{ remainingAmount.toLocaleString() }}</p>
-                <p class="mt-1 text-xs text-muted-foreground sm:portrait:mt-2 sm:portrait:text-lg">{{ goal.toLocaleString() }} kcal target</p>
+                <p class="calorie-remaining mt-0.5 text-3xl leading-none font-semibold tracking-tight tabular-nums sm:portrait:mt-1 sm:portrait:text-6xl">{{ remainingAmount.toLocaleString() }}</p>
+                <p class="calorie-caption mt-1 text-xs text-muted-foreground sm:portrait:mt-2 sm:portrait:text-lg">{{ goal.toLocaleString() }} kcal target</p>
             </template>
-            <p v-if="burned" class="mt-1 text-xs text-muted-foreground sm:portrait:mt-2 sm:portrait:text-lg">{{ burned }} kcal burned</p>
+            <p v-if="burned" class="calorie-caption mt-1 text-xs text-muted-foreground sm:portrait:mt-2 sm:portrait:text-lg">{{ burned }} kcal burned</p>
         </div>
     </div>
 </template>
