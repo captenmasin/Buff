@@ -532,8 +532,9 @@ it('installs the iOS shell integrations', function (): void {
         expect($files->get($buildPath.'/NativePHP/SplashView.swift'))->toContain('Color("BuffLaunchBackground")');
         expect($files->get($buildPath.'/NativePHP/LaunchScreen.storyboard'))->toContain('<color key="backgroundColor" name="BuffLaunchBackground"/>');
         $colors = json_decode($files->get($buildPath.'/NativePHP/Assets.xcassets/BuffLaunchBackground.colorset/Contents.json'), true, flags: JSON_THROW_ON_ERROR)['colors'];
+        expect($colors[0]['color']['components'])->toBe(['red' => '0xB6', 'green' => '0xFF', 'blue' => '0x51', 'alpha' => '1.000']);
         expect($colors[1]['appearances'])->toBe([['appearance' => 'luminosity', 'value' => 'dark']]);
-        expect($colors[1]['color']['components'])->toBe(['red' => '0', 'green' => '0', 'blue' => '0', 'alpha' => '1.000']);
+        expect($colors[1]['color']['components'])->toBe(['red' => '0x00', 'green' => '0x00', 'blue' => '0x00', 'alpha' => '1.000']);
         expect($files->get($tabsRendererPath))->toBe($tabsRenderer);
         expect($files->get($schemeHandlerPath))->toBe($schemeHandler);
         expect($files->get($updateManagerPath))->toBe($updateManager);

@@ -57,9 +57,9 @@ class InstallNativeShellIntegrationsCommand extends NativePluginHookCommand
             $color = [
                 'idiom' => 'universal',
                 'color' => ['color-space' => 'srgb', 'components' => [
-                    'red' => (string) (hexdec(substr($hex, 0, 2)) / 255),
-                    'green' => (string) (hexdec(substr($hex, 2, 2)) / 255),
-                    'blue' => (string) (hexdec(substr($hex, 4, 2)) / 255),
+                    'red' => '0x'.strtoupper(substr($hex, 0, 2)),
+                    'green' => '0x'.strtoupper(substr($hex, 2, 2)),
+                    'blue' => '0x'.strtoupper(substr($hex, 4, 2)),
                     'alpha' => '1.000',
                 ]],
             ];
