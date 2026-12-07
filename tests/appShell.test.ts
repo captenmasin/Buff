@@ -948,11 +948,10 @@ test('keeps assistant setup available beside the address copy action without ter
     assert.doesNotMatch(assistants, /codex mcp/);
 });
 
-test('shows the Buff logo in setup flow headers', () => {
-    const source = readFileSync(new URL('../resources/js/Components/SetupFlow.vue', import.meta.url), 'utf8');
+test('shows the Buff logo in onboarding flow headers', () => {
+    const source = readFileSync(new URL('../resources/js/Components/OnboardingFlow.vue', import.meta.url), 'utf8');
 
-    assert.match(source, /publicAssetUrl\('\/logo\.svg'\)/);
-    assert.match(source, /publicAssetUrl\('\/logo-dark\.svg'\)/);
+    assert.match(source, /<BuffLogo\b/);
 });
 
 test('shows the health provider name only in the settings page header', () => {

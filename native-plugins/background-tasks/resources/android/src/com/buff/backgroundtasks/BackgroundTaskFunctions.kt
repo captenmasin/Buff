@@ -35,6 +35,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -53,6 +55,7 @@ private const val MEAL_PREFERENCES_NAME = "buff-meal-reminders"
 private const val MEAL_ALARM_MIGRATED_KEY = "meal-alarm-migrated"
 private const val MEAL_ID_KEY = "meal-id"
 private const val MEAL_TIME_KEY = "meal-time"
+private const val MEAL_SCHEDULED_AT_KEY = "scheduled-at"
 private const val MEAL_WORK_NAME_PREFIX = "buff-meal-reminder-"
 private const val MEAL_ALARM_ACTION = "com.buff.backgroundtasks.MEAL_REMINDER"
 private const val MEAL_NOTIFICATION_CHANNEL_ID = "meal-reminders"
@@ -411,6 +414,12 @@ class MealReminderWorker(
             return@withContext Result.success()
         }
 
+        scheduleMealReminderAlarm(applicationContext, MealReminder(mealId, true, scheduledTime))
+        val scheduledAt = inputData.getLong(MEAL_SCHEDULED_AT_KEY, 0)
+        if (!isReminderFresh(scheduledAt)) {
+            return@withContext Result.success()
+        }
+
         val canNotify = ContextCompat.checkSelfPermission(
             applicationContext,
             Manifest.permission.POST_NOTIFICATIONS
@@ -421,7 +430,7 @@ class MealReminderWorker(
 
         if (canNotify) {
             try {
-                val localDate = ZonedDateTime.now().toLocalDate()
+                val localDate = Instant.ofEpochMilli(scheduledAt).atZone(ZoneId.systemDefault()).toLocalDate()
                 val resultFile = File(
                     applicationContext.cacheDir,
                     "buff-meal-reminder-${UUID.randomUUID()}.result"
@@ -437,7 +446,13 @@ class MealReminderWorker(
                     val result = if (resultFile.exists()) resultFile.readText() else ""
 
                     when (result) {
-                        MEAL_DUE_PREFIX + mealId -> showMealReminder(applicationContext, mealId)
+                        MEAL_DUE_PREFIX + mealId -> {
+                            if (!isStopped && isReminderFresh(scheduledAt)
+                                && preferences.getBoolean(mealEnabledKey(mealId), false)
+                                && preferences.getString(mealTimeKey(mealId), null) == scheduledTime) {
+                                showMealReminder(applicationContext, mealId)
+                            }
+                        }
                         MEAL_LOGGED_PREFIX + mealId -> Unit
                         else -> throw IllegalStateException(
                             result.trim().ifEmpty { "Meal reminder check returned no result." }
@@ -452,8 +467,6 @@ class MealReminderWorker(
                 return@withContext Result.retry()
             }
         }
-
-        scheduleMealReminderAlarm(applicationContext, MealReminder(mealId, true, scheduledTime))
 
         Result.success()
     }
@@ -484,7 +497,8 @@ class MealReminderReceiver : BroadcastReceiver() {
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .setInputData(workDataOf(
                 MEAL_ID_KEY to mealId,
-                MEAL_TIME_KEY to scheduledTime
+                MEAL_TIME_KEY to scheduledTime,
+                MEAL_SCHEDULED_AT_KEY to intent.getLongExtra(MEAL_SCHEDULED_AT_KEY, 0)
             ))
             .build()
 
@@ -497,6 +511,10 @@ class MealReminderReceiver : BroadcastReceiver() {
 }
 
 fun startBackgroundTaskNotifications(context: Context) {
+    if (restoreConfiguredReminders(context)) {
+        return
+    }
+
     val preferences = context.getSharedPreferences(MEAL_PREFERENCES_NAME, Context.MODE_PRIVATE)
 
     if (preferences.getBoolean(MEAL_ALARM_MIGRATED_KEY, false)) {
@@ -563,6 +581,7 @@ private fun scheduleMealReminderAlarm(context: Context, reminder: MealReminder) 
         .setAction(MEAL_ALARM_ACTION)
         .putExtra(MEAL_ID_KEY, reminder.id)
         .putExtra(MEAL_TIME_KEY, reminder.time)
+        .putExtra(MEAL_SCHEDULED_AT_KEY, next.toInstant().toEpochMilli())
     val pendingIntent = PendingIntent.getBroadcast(
         context,
         mealNotificationId(reminder.id),

@@ -16,7 +16,6 @@ import {responseErrorMessage} from '../foodRequests';
 import {portionNutrition} from '../quickLog';
 import {publicAssetUrl} from '../publicAssetUrl';
 import { hapticImpact } from '../haptics';
-import Card from '../Components/Card.vue';
 import CalorieRing from '../Components/CalorieRing.vue';
 import ConfirmSheet from '../Components/ConfirmSheet.vue';
 import AppSheet from '../Components/AppSheet.vue';

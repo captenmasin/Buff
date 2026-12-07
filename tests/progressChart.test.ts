@@ -100,8 +100,6 @@ test('supplies explicit calendar ticks to the chart instead of an approximate nu
 test('keeps the weight series on calendar dates across the selected window', () => {
     const rows = buildWeightChartData(
         metrics.map(({ date, weight }) => ({ date, weight })),
-        '2026-05-22',
-        '2026-08-20',
         80,
     );
     const weighIns = rows.filter((row) => row.weight !== undefined);
@@ -120,8 +118,6 @@ test('keeps the weight series on calendar dates across the selected window', () 
 test('does not invent weigh-ins to draw the goal line', () => {
     const rows = buildWeightChartData(
         metrics.map(({ date, weight }) => ({ date, weight })),
-        '2026-05-22',
-        '2026-08-20',
         80,
     );
 
@@ -146,8 +142,6 @@ test('draws the goal as a two-point line across the selected window', () => {
 test('omits the goal series when no target is set', () => {
     const rows = buildWeightChartData(
         metrics.map(({ date, weight }) => ({ date, weight })),
-        '2026-08-10',
-        '2026-08-20',
         null,
     );
 
@@ -182,8 +176,6 @@ test('does not let the y-axis drop below zero', () => {
 test('omits missing body-fat days instead of drawing zeros', () => {
     const rows = buildBodyFatChartData(
         metrics.map(({ date, bodyFat }) => ({ date, bodyFat })),
-        '2026-05-22',
-        '2026-08-20',
         15,
     );
     const measured = rows.filter((row) => row.bodyFat !== undefined);
@@ -199,8 +191,6 @@ test('omits missing body-fat days instead of drawing zeros', () => {
 test('summarises a chart from first reading to last, including the goal', () => {
     const rows = buildWeightChartData(
         metrics.map(({ date, weight }) => ({ date, weight })),
-        '2026-05-22',
-        '2026-08-20',
         80,
     );
 
@@ -254,7 +244,7 @@ test('pads a single reading and leaves an empty chart unconstrained', () => {
 
 test('plots recorded weigh-ins without the calculated weight trend', () => {
     const metrics = [{date: '2026-12-01', weight: 80.8, trend: 81.1}, {date: '2026-12-03', weight: 80.5, trend: 80.9}];
-    const rows = buildWeightChartData(metrics, '2026-12-01', '2026-12-03', null);
+    const rows = buildWeightChartData(metrics, null);
 
     assert.deepEqual(rows.map(row => row.weight), [80.8, 80.5]);
     assert.equal(rows.some(row => 'trend' in row), false);
@@ -265,7 +255,7 @@ function chartState(goal: number) {
     const source = readFileSync(new URL('../resources/js/Components/ProgressTrendChart.vue', import.meta.url), 'utf8');
     const declarations = source.slice(source.indexOf('const seriesValues ='), source.indexOf('const tooltipRoot ='));
     const props = {
-        data: buildWeightChartData([{date: '2026-12-01', weight: 50.1}, {date: '2026-12-03', weight: 50.6}], '2026-12-01', '2026-12-03', goal),
+        data: buildWeightChartData([{date: '2026-12-01', weight: 50.1}, {date: '2026-12-03', weight: 50.6}], goal),
         lines: ['weight', 'goal'], dashed: ['goal'], xDomain: chartXDomain('2026-12-01', '2026-12-03'), config: {},
     };
 

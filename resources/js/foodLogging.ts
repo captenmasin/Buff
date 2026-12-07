@@ -1,27 +1,5 @@
 export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snacks';
 
-export interface RecipeItem {
-    name: string;
-    food_product_id: string | null;
-    portion_quantity: number;
-    portion_unit: 'g' | 'ml';
-    calories: number;
-    protein_g: number;
-    carbs_g: number;
-    fat_g: number;
-}
-
-export interface RecipeSummary {
-    id: string;
-    name: string;
-    servings: number;
-    calories: number;
-    protein_g: number;
-    carbs_g: number;
-    fat_g: number;
-    items: RecipeItem[];
-}
-
 export interface FoodProduct {
     type?: 'product';
     id: string;
@@ -52,24 +30,6 @@ export interface PreviousMeal {
 }
 
 export type FoodSearchResult = FoodProduct | PreviousMeal;
-
-export function recipeItemFromSearchResult(result: FoodSearchResult): RecipeItem | null {
-    const previous = result.type === 'previous_meal';
-    const unit = previous ? result.portion_unit : result.nutrition_unit || 'g';
-    const quantity = previous ? result.portion_quantity : 100;
-    if ((unit !== 'g' && unit !== 'ml') || quantity === null || !Number.isFinite(quantity) || quantity <= 0) return null;
-
-    return {
-        name: result.name,
-        food_product_id: previous ? null : result.id,
-        portion_quantity: quantity,
-        portion_unit: unit,
-        calories: previous ? result.calories : result.calories_per_100,
-        protein_g: previous ? result.protein_g : result.protein_per_100,
-        carbs_g: previous ? result.carbs_g : result.carbs_per_100,
-        fat_g: previous ? result.fat_g : result.fat_per_100,
-    };
-}
 
 export interface PortionOption {
     label?: string;

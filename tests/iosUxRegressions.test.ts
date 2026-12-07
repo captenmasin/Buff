@@ -15,7 +15,6 @@ const mealTypePickerSource = readFileSync(new URL('../resources/js/Components/Ad
 const onboardingSource = readFileSync(new URL('../resources/js/Pages/Onboarding.vue', import.meta.url), 'utf8');
 const progressSource = readFileSync(new URL('../resources/js/Pages/Progress.vue', import.meta.url), 'utf8');
 const calendarSource = readFileSync(new URL('../resources/js/Components/ui/calendar/Calendar.vue', import.meta.url), 'utf8');
-const recipeModeSource = readFileSync(new URL('../resources/js/Components/RecipeMode.vue', import.meta.url), 'utf8');
 const todaySource = readFileSync(new URL('../resources/js/Pages/Today.vue', import.meta.url), 'utf8');
 const viteConfigSource = readFileSync(new URL('../vite.config.ts', import.meta.url), 'utf8');
 const inputSource = readFileSync(new URL('../resources/js/Components/ui/input/Input.vue', import.meta.url), 'utf8');
@@ -46,11 +45,11 @@ test('matches the page background to browser chrome and the native shell', () =>
 });
 
 test('uses the visible viewport and contains nested app scrolling', () => {
-    const setupFlow = readFileSync(new URL('../resources/js/Components/SetupFlow.vue', import.meta.url), 'utf8');
+    const onboardingFlow = readFileSync(new URL('../resources/js/Components/OnboardingFlow.vue', import.meta.url), 'utf8');
 
     assert.match(appStyles, /body\s*\{[^}]*min-height: 100dvh;/);
     assert.match(appStyles, /\.app-shell\s*\{[^}]*min-height: 100dvh;/);
-    assert.match(setupFlow, /<section class="[^"]*overflow-y-auto[^"]*overscroll-contain/);
+    assert.match(onboardingFlow, /<section[^>]*class="[^"]*overflow-y-auto[^"]*overscroll-contain/);
 });
 
 test('keeps calendar form controls large enough to avoid focus zoom', () => {
@@ -122,15 +121,6 @@ test('retains native time inputs and caller sizing for workouts and reminders', 
             assert.doesNotMatch(field, /@change=/);
         }
     }
-});
-
-test('defaults recipe logs from the current time when the optional meal query is empty', () => {
-    assert.equal(recipeModeSource.match(/props\.meal \|\| smartMealType\(\)/g)?.length, 2);
-    assert.match(recipeModeSource, /if \(hour < 10\) return 'breakfast';/);
-    assert.match(recipeModeSource, /if \(hour < 14\) return 'lunch';/);
-    assert.match(recipeModeSource, /if \(hour < 20\) return 'dinner';/);
-    assert.match(recipeModeSource, /logForm\.errors\.meal_type/);
-    assert.match(recipeModeSource, /logForm\.errors\.servings/);
 });
 
 test('renders meal choices as a distinct selection control', () => {

@@ -10,7 +10,6 @@ const sheetContentSource = readFileSync(new URL('../resources/js/Components/ui/s
 const photoSessionSource = readFileSync(new URL('../resources/js/Components/ProgressPhotoSession.vue', import.meta.url), 'utf8');
 const appSheetSource = readFileSync(new URL('../resources/js/Components/AppSheet.vue', import.meta.url), 'utf8');
 const progressSource = readFileSync(new URL('../resources/js/Pages/Progress.vue', import.meta.url), 'utf8');
-const recipeSource = readFileSync(new URL('../resources/js/Components/RecipeMode.vue', import.meta.url), 'utf8');
 const assistantsSource = readFileSync(new URL('../resources/js/Pages/Settings/ConnectedAssistants.vue', import.meta.url), 'utf8');
 const appStyles = readFileSync(new URL('../resources/css/app.css', import.meta.url), 'utf8');
 
@@ -39,16 +38,12 @@ test('bridges assistant approval into its keyed success state', () => {
 
 test('slides the barcode drawer and progress camera in from the bottom', () => {
     assert.match(scannerSource, /<AppSheet\s+:open="webScannerOpen \|\| foodAddSheetOpen"[\s\S]*?variant="drawer"/);
-    assert.match(sheetContentSource, /duration-sheet ease-drawer[^"]*data-\[side=bottom\]:starting:translate-y-full/);
+    assert.match(sheetContentSource, /duration-sheet ease-drawer/);
+    assert.match(sheetContentSource, /data-\[side=bottom\]:data-open:slide-in-from-bottom-full/);
+    assert.match(sheetContentSource, /data-\[side=bottom\]:data-closed:slide-out-to-bottom-full/);
     assert.match(progressSource, /<ProgressPhotoSession\s+v-if="cameraOpen"/);
     assert.match(photoSessionSource, /<AppSheet\s[^>]*variant="drawer"/);
-    assert.match(appSheetSource, /<Sheet v-else-if="variant === 'drawer'"[^>]*>[\s\S]*?<SheetContent\s+side="bottom"/);
-});
-
-test('uses directional motion when entering and leaving recipe modes', () => {
-    assert.match(recipeSource, /const transitionDirection = ref<'forward' \| 'back'>\('forward'\);/);
-    assert.match(recipeSource, /function returnToRecipes\(\): void \{[\s\S]*?transitionDirection\.value = 'back';/);
-    assert.match(recipeSource, /:enter-from-class="transitionDirection === 'forward'[\s\S]*?translate-x-3 opacity-0[\s\S]*?:leave-to-class="transitionDirection === 'forward'/);
+    assert.match(appSheetSource, /<Sheet v-else-if="variant === 'drawer'"[^>]*>[\s\S]*?<SheetContent\b[^>]*\bside="bottom"/);
 });
 
 test('animates assistant changes and captured photos without list staggering', () => {

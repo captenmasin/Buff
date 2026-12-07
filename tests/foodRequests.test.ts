@@ -20,7 +20,7 @@ test('renders the search landmark and input instead of resolving the Search icon
             Input: {props: ['modelValue'], template: '<input type="search" :value="modelValue">'},
             Button: {template: '<button><slot /></button>'},
         },
-        setup: () => ({insideForm: false, submitEmbeddedSearch: () => {}, foodSearch: 'oats', foodSearchQuery: 'oats', foodSearchField: null, searchInputId: 'food-search', autoFocus: false, scanning: false, chooser: false, emit: () => {}, retryFoodSearch: () => {}, resetFoodSearch: () => {}, clearFoodSearch: () => {}}),
+        setup: () => ({foodSearch: 'oats', foodSearchQuery: 'oats', foodSearchField: null, searchInputId: 'food-search', autoFocus: false, scanning: false, chooser: false, emit: () => {}, retryFoodSearch: () => {}, resetFoodSearch: () => {}, clearFoodSearch: () => {}}),
     }));
 
     assert.match(html, /<search aria-label="Find food and drinks">/);
@@ -44,23 +44,11 @@ test('hides entry shortcuts and photo tools while a query is active and restores
                     Input: {props: ['modelValue'], template: '<input :value="modelValue">'}, Button: {template: '<button><slot /></button>'},
                     X: {template: '<svg />'}, ArrowRight: {template: '<svg />'},
                 },
-                setup: () => ({insideForm: false, submitEmbeddedSearch: () => {}, foodSearch: query, foodSearchQuery: query, foodSearchField: null, searchInputId: 'search', autoFocus: false, scanning: false, chooser: false, emit: () => {}, retryFoodSearch: () => {}, resetFoodSearch: () => {}, clearFoodSearch: () => {}}),
+                setup: () => ({foodSearch: query, foodSearchQuery: query, foodSearchField: null, searchInputId: 'search', autoFocus: false, scanning: false, chooser: false, emit: () => {}, retryFoodSearch: () => {}, resetFoodSearch: () => {}, clearFoodSearch: () => {}}),
             }},
         }));
         if (query) assert.doesNotMatch(html, /Recipes|Add manually|Take photo|Scan barcode/);
         else for (const label of ['Recipes', 'Add manually', 'Take photo', 'Scan barcode']) assert.ok(html.includes(label), `${label}: ${html}`);
-    }
-});
-
-test('embedded ingredient search handles Enter without submitting the recipe or interrupting composition', () => {
-    const source = readFileSync(new URL('../resources/js/Components/Add/FoodSearchPanel.vue', import.meta.url), 'utf8');
-    const declaration = source.match(/function submitEmbeddedSearch\([^]*?\n\}/)?.[0];
-    assert.ok(declaration);
-    for (const [insideForm, composing, expected] of [[true, false, ['prevent', 'stop', 'search']], [true, true, []], [false, false, []]] as const) {
-        const calls: string[] = [];
-        const submit = new Function('props', 'retryFoodSearch', `${stripTypeScriptTypes(declaration)}; return submitEmbeddedSearch;`)({insideForm}, () => calls.push('search'));
-        submit({isComposing: composing, preventDefault: () => calls.push('prevent'), stopPropagation: () => calls.push('stop')});
-        assert.deepEqual(calls, expected);
     }
 });
 
@@ -252,145 +240,93 @@ test('omits the Enter hint and only shows an empty result after submitting', asy
     assert.match(source, /@submit.prevent="retryFoodSearch"/);
 });
 
-for (const mode of ['create', 'edit', 'log']) {
-    test(`renders recipe ${mode} with ingredient search only while creating or editing`, async () => {
-        const source = readFileSync(new URL('../resources/js/Components/RecipeMode.vue', import.meta.url), 'utf8');
-        const branch = mode === 'log' ? /<form v-else-if="selectedRecipe"[^]*?<\/form>/ : /<form v-if="creating"[^]*?<\/form>/;
-        const template = source.match(branch)?.[0].replace('v-else-if', 'v-if');
-        assert.ok(template);
-        const html = await renderToString(createSSRApp({
-            template,
-            directives: {formFeedback: {getSSRProps: () => ({})}},
-            components: {
-                Button: {template: '<button><slot /></button>'}, Input: {props: ['modelValue'], template: '<input :value="modelValue">'},
-                Select: {template: '<div><slot /></div>'}, SelectTrigger: {template: '<button><slot /></button>'}, SelectValue: {template: '<span>g</span>'},
-                SelectContent: {template: '<div><slot /></div>'}, SelectItem: {template: '<span><slot /></span>'},
-                MacroSummary: {template: '<div>Nutrition</div>'}, MealTypePicker: {template: '<div>Meal</div>'},
-                FoodSearchPanel: {template: '<div><input type="search" aria-label="Search food and drinks"><slot name="footer" query="" /></div>'},
-                Plus: {template: '<svg />'}, Trash2: {template: '<svg />'},
-            },
-            setup: () => ({
-                embedded: false, creating: mode !== 'log', editingRecipe: mode === 'edit' ? {id: 'recipe'} : null,
-                selectedRecipe: mode === 'log' ? {name: 'Porridge', servings: 2} : null,
-                recipeForm: {name: 'Porridge', servings: 2, items: [], errors: {}},
-                logForm: {servings: 1, meal_type: 'lunch', errors: {}},
-                customItem: {name: '', portion_quantity: 100, portion_unit: 'g', protein_g: 0, carbs_g: 0, fat_g: 0},
-                customIngredientId: 'ingredient', customIngredientOpen: false, customItemError: '',
-                editingItemIndex: null, ingredientDetailsOpen: false, ingredientSource: null, date: '2026-12-03',
-                recipeNameId: 'name', recipeServingsId: 'servings', logServingsId: 'logged-servings',
-                loggedMacros: {}, shakingButton: null, mealTypes: ['lunch'],
-            }),
-        }));
+test('submits food search only on Enter and ignores invalidated replies', async (context) => {
+    context.mock.timers.enable({apis: ['setTimeout']});
+    const source = readFileSync(new URL('../resources/js/Components/Add/FoodSearchPanel.vue', import.meta.url), 'utf8');
+    const declarations = ['resetFoodSearch', 'retryFoodSearch', 'searchFoodProducts', 'clearFoodSearch'].map((name) => {
+        const declaration = source.match(new RegExp(`(?:async )?function ${name}\\([^]*?\\n\\}`))?.[0];
+        assert.ok(declaration, name);
+        return declaration;
+    }).join('\n');
+    const requests: (ReturnType<typeof Promise.withResolvers<{data: {products: {id: string; type?: string}[]}}>> & {url: string})[] = [];
+    const get = (url: string) => {
+        const response = Promise.withResolvers<{data: {products: {id: string; type?: string}[]}}>();
+        requests.push({...response, url});
+        return response.promise;
+    };
+    const controls = new Function('ref', 'window', 'navigator', 'axios', 'foodSearchUrl', 'responseErrorMessage', `
+        const foodSearch = ref('');
+        const foodSearchResults = ref([]);
+        const foodSearchError = ref('');
+        const foodSearchLoading = ref(false);
+        const foodSearchSubmitted = ref(false);
+        let focusCount = 0, blurCount = 0;
+        const foodSearchField = ref({$el: {focus: () => focusCount++, blur: () => blurCount++}});
+        let foodSearchRequestId = 0;
+        ${stripTypeScriptTypes(declarations)}
+        return {resetFoodSearch, retryFoodSearch, clearFoodSearch, focusCount: () => focusCount, blurCount: () => blurCount, query: foodSearch, results: foodSearchResults, error: foodSearchError, loading: foodSearchLoading, submitted: foodSearchSubmitted};
+    `)(ref, globalThis, {language: 'en-US'}, {get}, foodSearchUrl, responseErrorMessage);
 
-        if (mode === 'log') assert.doesNotMatch(html, /type="search"/);
-        else {
-            assert.match(html, /type="search"/);
-            assert.match(html, /Enter ingredient manually/);
-        }
-        assert.equal(html.match(/<form\b/g)?.length, 1);
-    });
-}
+    controls.query.value = 'mi';
+    controls.resetFoodSearch();
+    context.mock.timers.tick(100);
+    controls.query.value = ' milk ';
+    controls.resetFoodSearch();
+    context.mock.timers.tick(249);
+    assert.equal(requests.length, 0);
+    context.mock.timers.tick(1);
+    context.mock.timers.tick(10000);
+    assert.equal(requests.length, 0);
+    assert.equal(controls.submitted.value, false);
+    assert.equal(controls.blurCount(), 0);
+    controls.retryFoodSearch();
+    assert.equal(controls.submitted.value, true);
+    assert.equal(controls.blurCount(), 1);
+    assert.equal(requests[0].url, '/food-products/search?q=milk&locale=en-US');
 
-for (const [screen, path, searchFunction] of [
-    ['All foods', '../resources/js/Components/Add/FoodSearchPanel.vue', 'searchFoodProducts'],
-]) {
-    test(`${screen === 'All foods' ? 'submits All foods only on Enter' : 'debounces Recipes queries'} and ignores invalidated replies`, async (context) => {
-        context.mock.timers.enable({apis: ['setTimeout']});
-        const source = readFileSync(new URL(path, import.meta.url), 'utf8');
-        const declarations = [screen === 'All foods' ? 'resetFoodSearch' : 'queueFoodSearch', 'retryFoodSearch', searchFunction, ...(screen === 'All foods' ? ['clearFoodSearch'] : [])].map((name) => {
-            const declaration = source.match(new RegExp(`(?:async )?function ${name}\\([^]*?\\n\\}`))?.[0];
-            assert.ok(declaration, name);
-            return declaration;
-        }).join('\n');
-        const requests: (ReturnType<typeof Promise.withResolvers<{data: {products: {id: string; type?: string}[]}}>> & {url: string})[] = [];
-        const get = (url: string) => {
-            const response = Promise.withResolvers<{data: {products: {id: string; type?: string}[]}}>();
-            requests.push({...response, url});
-            return response.promise;
-        };
-        const controls = new Function('ref', 'window', 'navigator', 'axios', 'foodSearchUrl', 'responseErrorMessage', `
-            const foodSearch = ref(''), searchQuery = foodSearch;
-            const foodSearchResults = ref([]), searchResults = foodSearchResults;
-            const foodSearchError = ref(''), searchError = foodSearchError;
-            const foodSearchLoading = ref(false), searchLoading = foodSearchLoading;
-            const foodSearchSubmitted = ref(false);
-            let focusCount = 0, blurCount = 0;
-            const foodSearchField = ref({$el: {focus: () => focusCount++, blur: () => blurCount++}});
-            let foodSearchRequestId = 0, searchRequest = 0, foodSearchTimer = 0, searchTimer = 0;
-            ${stripTypeScriptTypes(declarations)}
-            return {queueFoodSearch: ${screen === 'All foods' ? 'resetFoodSearch' : 'queueFoodSearch'}, retryFoodSearch, ${screen === 'All foods' ? 'clearFoodSearch,' : ''} focusCount: () => focusCount, blurCount: () => blurCount, query: foodSearch, results: foodSearchResults, error: foodSearchError, loading: foodSearchLoading, submitted: foodSearchSubmitted};
-        `)(ref, globalThis, {language: 'en-US'}, {get}, foodSearchUrl, responseErrorMessage);
+    controls.query.value = 'oat';
+    controls.resetFoodSearch();
+    requests[0].resolve({data: {products: [{id: 'old-milk'}]}});
+    await requests[0].promise;
+    assert.deepEqual(controls.results.value, []);
+    assert.equal(controls.loading.value, false);
+    context.mock.timers.tick(250);
+    assert.equal(requests.length, 1);
+    controls.retryFoodSearch();
+    assert.equal(requests[1].url, '/food-products/search?q=oat&locale=en-US');
+    const products = [{id: 'oat'}, {id: 'history', type: 'previous_meal'}];
+    requests[1].resolve({data: {products}});
+    await requests[1].promise;
+    assert.deepEqual(controls.results.value, products);
 
-        controls.query.value = 'mi';
-        controls.queueFoodSearch();
-        context.mock.timers.tick(100);
-        controls.query.value = ' milk ';
-        controls.queueFoodSearch();
-        context.mock.timers.tick(249);
-        assert.equal(requests.length, 0);
-        context.mock.timers.tick(1);
-        if (screen === 'All foods') {
-            context.mock.timers.tick(10000);
-            assert.equal(requests.length, 0);
-            assert.equal(controls.submitted.value, false);
-            assert.equal(controls.blurCount(), 0);
-            controls.retryFoodSearch();
-            assert.equal(controls.submitted.value, true);
-            assert.equal(controls.blurCount(), 1);
-        }
-        assert.equal(requests[0].url, '/food-products/search?q=milk&locale=en-US');
+    controls.query.value = 'chocolate';
+    controls.resetFoodSearch();
+    context.mock.timers.tick(250);
+    controls.retryFoodSearch();
+    controls.clearFoodSearch();
+    assert.equal(controls.focusCount(), 1);
+    requests[2].reject({response: {data: {message: 'Stale request failed'}}});
+    await requests[2].promise.catch(() => {});
+    assert.deepEqual(controls.results.value, []);
+    assert.equal(controls.error.value, '');
+    assert.equal(controls.loading.value, false);
+    controls.query.value = 'A';
+    controls.resetFoodSearch();
+    context.mock.timers.tick(250);
+    controls.retryFoodSearch();
+    assert.equal(requests.length, 3);
+    assert.equal(controls.blurCount(), 3);
 
-        controls.query.value = 'oat';
-        controls.queueFoodSearch();
-        requests[0].resolve({data: {products: [{id: 'old-milk'}]}});
-        await requests[0].promise;
-        assert.deepEqual(controls.results.value, []);
-        assert.equal(controls.loading.value, screen === 'Recipes');
-        context.mock.timers.tick(250);
-        if (screen === 'All foods') {
-            assert.equal(requests.length, 1);
-            controls.retryFoodSearch();
-        }
-        assert.equal(requests[1].url, '/food-products/search?q=oat&locale=en-US');
-        const products = [{id: 'oat'}, {id: 'history', type: 'previous_meal'}];
-        requests[1].resolve({data: {products}});
-        await requests[1].promise;
-        assert.deepEqual(controls.results.value, screen === 'Recipes' ? [{id: 'oat'}] : products);
-
-        controls.query.value = 'chocolate';
-        controls.queueFoodSearch();
-        context.mock.timers.tick(250);
-        if (screen === 'All foods') controls.retryFoodSearch();
-        if (screen === 'All foods') {
-            controls.clearFoodSearch();
-            assert.equal(controls.focusCount(), 1);
-        } else {
-            controls.query.value = '';
-            controls.queueFoodSearch();
-        }
-        requests[2].reject({response: {data: {message: 'Stale request failed'}}});
-        await requests[2].promise.catch(() => {});
-        assert.deepEqual(controls.results.value, []);
-        assert.equal(controls.error.value, '');
-        assert.equal(controls.loading.value, false);
-        controls.query.value = 'A';
-        controls.queueFoodSearch();
-        context.mock.timers.tick(250);
-        if (screen === 'All foods') controls.retryFoodSearch();
-        assert.equal(requests.length, 3);
-        if (screen === 'All foods') assert.equal(controls.blurCount(), 3);
-
-        controls.query.value = 'milk';
-        controls.queueFoodSearch();
-        controls.retryFoodSearch();
-        context.mock.timers.tick(250);
-        assert.equal(requests.length, 4);
-        requests[3].resolve({data: {products: [{id: 'fresh-milk'}]}});
-        await requests[3].promise;
-        assert.deepEqual(controls.results.value, [{id: 'fresh-milk'}]);
-        assert.equal(controls.loading.value, false);
-    });
-}
+    controls.query.value = 'milk';
+    controls.resetFoodSearch();
+    controls.retryFoodSearch();
+    context.mock.timers.tick(250);
+    assert.equal(requests.length, 4);
+    requests[3].resolve({data: {products: [{id: 'fresh-milk'}]}});
+    await requests[3].promise;
+    assert.deepEqual(controls.results.value, [{id: 'fresh-milk'}]);
+    assert.equal(controls.loading.value, false);
+});
 
 test('extracts validation messages from parsed and native string responses', () => {
     const payload = {errors: {barcode: ['You are offline and this barcode is not stored on this device.']}};
@@ -401,18 +337,14 @@ test('extracts validation messages from parsed and native string responses', () 
     assert.equal(responseErrorMessage(new Error('Network'), 'barcode', 'Fallback'), 'Fallback');
 });
 
-test('keeps retryable food search in Add and removes it from recipes', () => {
+test('keeps retryable food search in Add', () => {
     const add = readFileSync(new URL('../resources/js/Components/Add/FoodSearchPanel.vue', import.meta.url), 'utf8');
-    const recipe = readFileSync(new URL('../resources/js/Components/RecipeMode.vue', import.meta.url), 'utf8');
 
-    for (const source of [add]) {
-        assert.match(source, /foodSearchUrl\([^)]*navigator\.language\)/);
-        assert.match(source, /role="alert"/);
-        assert.match(source, />\s*Retry\s*</);
-    }
+    assert.match(add, /foodSearchUrl\([^)]*navigator\.language\)/);
+    assert.match(add, /role="alert"/);
+    assert.match(add, />\s*Retry\s*</);
 
     assert.match(add, /const requestId = \+\+foodSearchRequestId/);
-    assert.doesNotMatch(recipe, /foodSearchUrl|searchFoods|queueFoodSearch/);
 });
 
 test('shows short-query guidance only for one non-whitespace character', () => {

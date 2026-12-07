@@ -3,7 +3,7 @@ import '../css/app.css';
 import { axiosAdapter } from '@inertiajs/core';
 import { createInertiaApp, http, router } from '@inertiajs/vue3';
 import axios from 'axios';
-import { createApp, h } from 'vue';
+import { createApp, h, type DefineComponent } from 'vue';
 import {Toaster} from '@yusufceng1z/ding-vue';
 import AppShell from './Layouts/AppShell.vue';
 import {installNativeNavigation} from './nativeNavigation';
@@ -36,16 +36,15 @@ createInertiaApp({
     defaults: {visitOptions: pageVisitOptions},
     progress: { color: 'var(--brand-violet)' },
     title: (title) => (title ? `${title} - Buff` : 'Buff'),
-    // @ts-ignore
     resolve: async (name) => {
-        const pages = import.meta.glob('./Pages/**/*.vue');
-        const page = await pages[`./Pages/${name}.vue`]() as {default: {layout?: unknown}};
+        const pages = import.meta.glob<{default: DefineComponent}>('./Pages/**/*.vue');
+        const page = await pages[`./Pages/${name}.vue`]();
 
         if (!Object.prototype.hasOwnProperty.call(page.default, 'layout')) {
             page.default.layout = AppShell;
         }
 
-        return page;
+        return page.default;
     },
     setup({ el, App, props, plugin }) {
         installSettingsNavigation(props.initialPage.url);

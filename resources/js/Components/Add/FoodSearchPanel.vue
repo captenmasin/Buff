@@ -3,7 +3,7 @@ import axios from 'axios';
 import {computed, inject, onMounted, onUnmounted, ref, useId} from 'vue';
 import {PhArrowRight as ArrowRight, PhWarningCircle as CircleAlert, PhSpinnerGap as LoaderCircle, PhPencilSimple as Pencil, PhPlus as Plus, PhX as X} from '@phosphor-icons/vue';
 import {foodSearchUrl, responseErrorMessage} from '../../foodRequests';
-import {previousMealPortionLabel, recipeItemFromSearchResult, type MealType, type FoodSearchResult, type PreviousMeal} from '../../foodLogging';
+import {previousMealPortionLabel, type MealType, type FoodSearchResult, type PreviousMeal} from '../../foodLogging';
 import type {RecentMeal} from '../../quickLog';
 import FoodLoggingBar from './FoodLoggingBar.vue';
 import QuickFoodLog from './QuickFoodLog.vue';
@@ -19,9 +19,7 @@ const props = withDefaults(defineProps<{
     scanning?: boolean;
     loadRecent?: boolean;
     chooser?: boolean;
-    insideForm?: boolean;
-    ingredientsOnly?: boolean;
-}>(), {meal: null, recentMeals: () => [], autoFocus: false, scanning: false, loadRecent: false, chooser: false, insideForm: false, ingredientsOnly: false});
+}>(), {meal: null, recentMeals: () => [], autoFocus: false, scanning: false, loadRecent: false, chooser: false});
 const emit = defineEmits<{
     select: [result: FoodSearchResult];
     scan: [];
@@ -65,17 +63,7 @@ const foodSearchResults = ref<FoodSearchResult[]>([]);
 const foodSearchSubmitted = ref(false);
 let foodSearchRequestId = 0;
 const foodSearchQuery = computed(() => foodSearch.value.trim());
-const displayedFoodResults = computed(() => {
-    const results = props.chooser && !foodSearchQuery.value ? recentFoods.value.slice(0, 3) : foodSearchResults.value;
-    return props.ingredientsOnly ? results.filter(result => recipeItemFromSearchResult(result) !== null) : results;
-});
-
-function submitEmbeddedSearch(event: KeyboardEvent): void {
-    if (!props.insideForm || event.isComposing) return;
-    event.preventDefault();
-    event.stopPropagation();
-    retryFoodSearch();
-}
+const displayedFoodResults = computed(() => props.chooser && !foodSearchQuery.value ? recentFoods.value.slice(0, 3) : foodSearchResults.value);
 
 function addCustomFood(): void {
     if (props.chooser) {
@@ -157,12 +145,12 @@ onUnmounted(() => {
                 :scanning="scanning"
                 @scan="emit('scan')"
             >
-                <component :is="insideForm ? 'div' : 'form'" class="flex min-w-0 flex-1 items-center" @submit.prevent="retryFoodSearch">
+                <form class="flex min-w-0 flex-1 items-center" @submit.prevent="retryFoodSearch">
                     <label :for="searchInputId" class="sr-only">Search food and drinks</label>
-                    <Input :id="searchInputId" ref="foodSearchField" v-model="foodSearch" :form="insideForm ? '' : undefined" name="q" type="search" placeholder="Search food and drinks" aria-label="Search food and drinks" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="none" :spellcheck="false" :autofocus="autoFocus" class="h-12 min-w-0 flex-1 rounded-none border-0 bg-transparent px-0 py-0 shadow-none dark:bg-transparent [&::-webkit-search-cancel-button]:appearance-none" @input="resetFoodSearch" @keydown.enter="submitEmbeddedSearch" />
+                    <Input :id="searchInputId" ref="foodSearchField" v-model="foodSearch" name="q" type="search" placeholder="Search food and drinks" aria-label="Search food and drinks" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="none" :spellcheck="false" :autofocus="autoFocus" class="h-12 min-w-0 flex-1 rounded-none border-0 bg-transparent px-0 py-0 shadow-none dark:bg-transparent [&::-webkit-search-cancel-button]:appearance-none" @input="resetFoodSearch" />
                     <Button v-if="foodSearch" type="button" variant="ghost" size="icon" class="size-11 shrink-0 text-muted-foreground" aria-label="Clear food search" @click="clearFoodSearch"><X weight="regular" :size="18" aria-hidden="true" /></Button>
-                    <Button :type="insideForm ? 'button' : 'submit'" variant="ghost" size="icon" class="size-11 shrink-0" :disabled="foodSearchQuery.length < 2" aria-label="Search food and drinks" @click="insideForm && retryFoodSearch()"><ArrowRight weight="regular" :size="18" aria-hidden="true" /></Button>
-                </component>
+                    <Button type="submit" variant="ghost" size="icon" class="size-11 shrink-0" :disabled="foodSearchQuery.length < 2" aria-label="Search food and drinks"><ArrowRight weight="regular" :size="18" aria-hidden="true" /></Button>
+                </form>
             </FoodLoggingBar>
         </search>
         <slot v-if="!foodSearchQuery" name="actions" />
@@ -217,6 +205,5 @@ onUnmounted(() => {
         </div>
 
         <p v-else-if="foodSearchQuery.length === 1" class="mt-4 text-sm text-muted-foreground">Enter one more character to search.</p>
-        <slot name="footer" :query="foodSearchQuery" />
     </section>
 </template>

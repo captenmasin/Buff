@@ -218,8 +218,6 @@ const weightChartData = computed(() => buildWeightChartData(
         date: metric.date,
         weight: weightFromKg(metric.weight_kg, props.preferences.weight_unit) ?? 0,
     })),
-    props.range_start,
-    props.range_end,
     displayTargetWeight.value,
 ));
 const bodyFatChartData = computed(() => buildBodyFatChartData(
@@ -227,8 +225,6 @@ const bodyFatChartData = computed(() => buildBodyFatChartData(
         date: metric.date,
         bodyFat: metric.body_fat_percent,
     })),
-    props.range_start,
-    props.range_end,
     props.goals?.target_body_fat_percent ?? null,
 ));
 const hasBodyFatChart = computed(() => bodyFatChartData.value.some((row) => row.bodyFat !== undefined));

@@ -24,7 +24,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.UUID
 
@@ -53,7 +55,8 @@ private fun requestReminderPermission(activity: FragmentActivity): String {
     }
     return status
 }
-private fun validateReminders(config: JSONObject) {
+internal fun parseReminderConfig(parameters: Map<String, Any>): JSONObject {
+    val config = parameters["reminders"] as? JSONObject ?: throw BridgeError.InvalidParameters("reminders required")
     if (config.length() != 4 || reminderIds.any { !config.has(it) }) throw BridgeError.InvalidParameters("All four reminders are required")
     reminderIds.forEach { id ->
         val row = config.getJSONObject(id)
@@ -63,12 +66,12 @@ private fun validateReminders(config: JSONObject) {
         if (values.isEmpty() || values.size > 7 || values.any { it !is Int || it !in 1..7 } || values.distinct().size != values.size) throw BridgeError.InvalidParameters("Invalid repeat days")
         if (id == "supplements" && (row.optString("name").length > 80 || (row.getBoolean("enabled") && row.optString("name").isBlank()))) throw BridgeError.InvalidParameters("Enter a supplement name")
     }
+    return config
 }
 object ReminderFunctions {
     class Configure(private val activity: FragmentActivity) : BridgeFunction {
         override fun execute(parameters: Map<String, Any>): Map<String, Any> {
-            val config = JSONObject(parameters["reminders"] as? Map<*, *> ?: throw BridgeError.InvalidParameters("reminders required"))
-            validateReminders(config)
+            val config = parseReminderConfig(parameters)
             val prefs = reminderPrefs(activity)
             val snapshot = prefs.all
             val previous = prefs.getString("config", null)
@@ -79,10 +82,11 @@ object ReminderFunctions {
             disableLegacyMealReminders(activity)
             reminderChannel(activity)
             restoreReminders(activity)
-            (parameters["logged_meals"] as? List<*>)?.forEach { entry ->
-                val meal = entry as? Map<*, *>
-                val id = meal?.get("meal") as? String
-                if (id in reminderIds && meal?.get("date") == LocalDate.now().toString()) NotificationManagerCompat.from(activity).cancel(reminderId(id!!))
+            val loggedMeals = parameters["logged_meals"] as? org.json.JSONArray
+            for (index in 0 until (loggedMeals?.length() ?: 0)) {
+                val meal = loggedMeals?.optJSONObject(index) ?: continue
+                val id = meal.optString("meal")
+                if (id in reminderIds && meal.optString("date") == LocalDate.now().toString()) NotificationManagerCompat.from(activity).cancel(reminderId(id))
             }
             val enabled = reminderIds.count { config.getJSONObject(it).getBoolean("enabled") }
             val status = if (enabled == 0) "disabled" else if (parameters["request_permission"] != false) requestReminderPermission(activity) else reminderStatus(activity)
@@ -131,8 +135,9 @@ object ReminderFunctions {
     }
 }
 private fun config(context: Context): JSONObject = JSONObject(reminderPrefs(context).getString("config", "{}") ?: "{}")
-private fun alarmIntent(context: Context, id: String, snooze: Boolean): PendingIntent {
+private fun alarmIntent(context: Context, id: String, snooze: Boolean, scheduledAt: Long = 0): PendingIntent {
     val intent = Intent(context, ReminderReceiver::class.java).setAction(REMINDER_ALARM).putExtra("reminder", id).putExtra("snooze", snooze)
+        .putExtra("scheduledAt", scheduledAt).putExtra("revision", config(context).toString())
     return PendingIntent.getBroadcast(context, reminderId(id) + if (snooze) 100 else 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 }
 private fun scheduleReminder(context: Context, id: String) {
@@ -151,13 +156,19 @@ private fun scheduleReminder(context: Context, id: String) {
     val (hour, minute) = row.getString("time").split(':').map(String::toInt)
     var next = now.withHour(hour).withMinute(minute).withSecond(0).withNano(0)
     while (!next.isAfter(now) || next.dayOfWeek.value !in selected) next = next.plusDays(1).withHour(hour).withMinute(minute)
-    alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.toInstant().toEpochMilli(), alarmIntent(context, id, false))
+    alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.toInstant().toEpochMilli(), alarmIntent(context, id, false, next.toInstant().toEpochMilli()))
+}
+internal fun restoreConfiguredReminders(context: Context): Boolean {
+    if (!reminderPrefs(context).contains("config")) return false
+    disableLegacyMealReminders(context)
+    restoreReminders(context)
+    return true
 }
 private fun restoreReminders(context: Context) {
     reminderIds.forEach { id ->
         scheduleReminder(context, id)
         val snooze = reminderPrefs(context).getLong("snooze.$id", 0)
-        if (snooze > System.currentTimeMillis()) context.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, snooze, alarmIntent(context, id, true))
+        if (snooze > System.currentTimeMillis()) context.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, snooze, alarmIntent(context, id, true, snooze))
     }
 }
 private fun actOnReminder(context: Context, id: String, action: String, date: String) {
@@ -169,7 +180,7 @@ private fun actOnReminder(context: Context, id: String, action: String, date: St
     if (action == "snooze") {
         val next = ZonedDateTime.now().plusMinutes(30)
         editor.putLong("snooze.$id", next.toInstant().toEpochMilli()).putString("snoozeDate.$id", date)
-        context.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.toInstant().toEpochMilli(), alarmIntent(context, id, true))
+        context.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.toInstant().toEpochMilli(), alarmIntent(context, id, true, next.toInstant().toEpochMilli()))
     }
     editor.apply()
     NotificationManagerCompat.from(context).cancel(reminderId(id))
@@ -188,10 +199,14 @@ class ReminderReceiver : BroadcastReceiver() {
             return
         }
         if (intent.action != REMINDER_ALARM) return
-        scheduleReminder(context, id)
         val snooze = intent.getBooleanExtra("snooze", false)
+        val scheduledAt = intent.getLongExtra("scheduledAt", 0)
+        val revision = intent.getStringExtra("revision")
+        scheduleReminder(context, id)
+        if (!isReminderFresh(scheduledAt) || revision != config(context).toString()) return
+        val date = Instant.ofEpochMilli(scheduledAt).atZone(ZoneId.systemDefault()).toLocalDate().toString()
         val request = OneTimeWorkRequestBuilder<ReminderWorker>().setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-            .setInputData(workDataOf("reminder" to id, "date" to (if (snooze) reminderPrefs(context).getString("snoozeDate.$id", "") else LocalDate.now().toString()), "snooze" to snooze, "revision" to config(context).toString())).build()
+            .setInputData(workDataOf("reminder" to id, "date" to (if (snooze) reminderPrefs(context).getString("snoozeDate.$id", "") else date), "snooze" to snooze, "revision" to revision, "scheduledAt" to scheduledAt)).build()
         WorkManager.getInstance(context).enqueueUniqueWork("buff-reminder-v2-$id", ExistingWorkPolicy.REPLACE, request)
     }
 }
@@ -199,6 +214,8 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val id = inputData.getString("reminder") ?: return@withContext Result.failure()
         val date = inputData.getString("date") ?: return@withContext Result.failure()
+        val scheduledAt = inputData.getLong("scheduledAt", 0)
+        if (!isReminderFresh(scheduledAt)) return@withContext Result.success()
         val currentConfig = config(applicationContext)
         if (inputData.getString("revision") != currentConfig.toString()) return@withContext Result.success()
         val row = currentConfig.optJSONObject(id) ?: return@withContext Result.success()
@@ -220,6 +237,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 }
             } catch (_: Exception) { return@withContext Result.retry() } finally { file.delete() }
         }
+        if (isStopped || !isReminderFresh(scheduledAt) || currentConfig.toString() != config(applicationContext).toString()) return@withContext Result.success()
         showReminder(applicationContext, id, row, date)
         if (snooze) prefs.edit().remove("snooze.$id").remove("snoozeDate.$id").apply()
         Result.success()

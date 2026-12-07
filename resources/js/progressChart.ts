@@ -83,8 +83,6 @@ export function chartYDomain(values: number[], _goal: number | null = null): [nu
 
 export function buildWeightChartData(
     metrics: WeightChartInput[],
-    rangeStart: string,
-    rangeEnd: string,
     targetWeight: number | null,
 ): TrendChartRow[] {
     const rows = [...metrics]
@@ -99,8 +97,6 @@ export function buildWeightChartData(
 
 export function buildBodyFatChartData(
     metrics: BodyFatChartInput[],
-    rangeStart: string,
-    rangeEnd: string,
     targetBodyFat: number | null,
 ): TrendChartRow[] {
     const rows = [...metrics]

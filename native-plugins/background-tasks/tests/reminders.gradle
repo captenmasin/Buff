@@ -1,0 +1,5 @@
+allprojects {
+    plugins.withId('com.android.application') {
+        android.sourceSets.test.java.srcDir(rootProject.file('../../native-plugins/background-tasks/tests/android'))
+    }
+}
