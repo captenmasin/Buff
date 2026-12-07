@@ -53,7 +53,7 @@ test('claims once before showing the full-screen Buff+ prompt', async () => {
     assert.match(floatingLinesSource, /new WebGLRenderer\(/);
     assert.doesNotMatch(source, /subscription-prompt-lines/);
     assert.match(source, /class="w-full bg-white text-black hover:bg-white\/90" @click="viewSubscriptionPlans"/);
-    assert.match(source, /@click="viewSubscriptionPlans">See Buff\+ plans/);
+    assert.match(source, /@click="viewSubscriptionPlans"><BuffPlus text="See Buff\+ plans"/);
     assert.match(source, /@click="subscriptionPromptOpen = false">Maybe later/);
 });
 

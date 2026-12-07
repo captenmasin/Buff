@@ -620,6 +620,69 @@ it('does not ask for email verification after a profile-only change', function (
         ->assertSessionHas('message', 'Account updated.');
 });
 
+it('saves marketing email preferences from settings to the account service', function (bool $enabled): void {
+    $account = [
+        'id' => '1', 'name' => 'Mason', 'email' => 'mason@example.com',
+        'timezone' => 'Europe/London', 'email_verified' => true, 'marketing_emails_enabled' => ! $enabled,
+    ];
+    app(BuffCredentialStore::class)->store('token', $account);
+    Http::fake([config('buff.api_url').'/account' => Http::response([
+        'data' => [...$account, 'marketing_emails_enabled' => $enabled],
+    ])]);
+
+    $this->from('/settings/account')->patch('/account', [
+        'name' => $account['name'],
+        'email' => $account['email'],
+        'timezone' => $account['timezone'],
+        'marketing_emails_enabled' => $enabled,
+    ])->assertRedirect('/settings/account')->assertSessionHasNoErrors();
+
+    Http::assertSent(fn (ClientRequest $request): bool => $request->method() === 'PATCH'
+        && $request->url() === config('buff.api_url').'/account'
+        && $request['marketing_emails_enabled'] === $enabled);
+    app()->forgetInstance(BuffCredentialStore::class);
+    expect(app(BuffCredentialStore::class)->account()['marketing_emails_enabled'])->toBe($enabled);
+    $this->get('/settings/account')->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->component('Settings/Account')
+        ->where('buff.account.marketing_emails_enabled', $enabled));
+})->with([true, false]);
+
+it('rejects invalid marketing email preferences before contacting the account service', function (): void {
+    $account = [
+        'id' => '1', 'name' => 'Mason', 'email' => 'mason@example.com',
+        'timezone' => 'Europe/London', 'email_verified' => true, 'marketing_emails_enabled' => false,
+    ];
+    app(BuffCredentialStore::class)->store('token', $account);
+
+    $this->from('/settings/account')->patch('/account', [
+        'name' => $account['name'],
+        'email' => $account['email'],
+        'timezone' => $account['timezone'],
+        'marketing_emails_enabled' => 'yes',
+    ])->assertRedirect('/settings/account')->assertSessionHasErrors('marketing_emails_enabled');
+
+    Http::assertNothingSent();
+    expect(app(BuffCredentialStore::class)->account()['marketing_emails_enabled'])->toBeFalse();
+});
+
+it('preserves the saved marketing preference when the account service is unavailable', function (): void {
+    $account = [
+        'id' => '1', 'name' => 'Mason', 'email' => 'mason@example.com',
+        'timezone' => 'Europe/London', 'email_verified' => true, 'marketing_emails_enabled' => false,
+    ];
+    app(BuffCredentialStore::class)->store('token', $account);
+    Http::fake([config('buff.api_url').'/account' => Http::failedConnection()]);
+
+    $this->from('/settings/account')->patch('/account', [
+        'name' => $account['name'],
+        'email' => $account['email'],
+        'timezone' => $account['timezone'],
+        'marketing_emails_enabled' => true,
+    ])->assertRedirect('/settings/account')->assertSessionHasErrors('account');
+
+    expect(app(BuffCredentialStore::class)->account()['marketing_emails_enabled'])->toBeFalse();
+});
+
 it('updates the password from settings', function (): void {
     $account = [
         'id' => '1',

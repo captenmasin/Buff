@@ -1044,18 +1044,8 @@ html[data-reduce-motion] .drawer-page-leave-to {
     padding-block: calc(var(--app-inset-top) + 1rem) 1rem;
 }
 
-.native-tablet-layout:not(.tablet-settings-navigation) .app-header-logo {
-    gap: 0.4rem;
-}
-
 .native-tablet-layout:not(.tablet-settings-navigation) .app-header-logo > span:first-child {
     inline-size: 4rem;
-}
-
-.native-tablet-layout:not(.tablet-settings-navigation) .app-header-logo > span:last-child:not(:first-child) {
-    min-block-size: 1rem;
-    padding: 0.1rem 0.3rem;
-    font-size: 0.6rem;
 }
 
 .app-shell:is(.right-rail-navigation, .expanded-phone-layout, .unfolded-phone-layout) .app-header {
@@ -1080,19 +1070,8 @@ html[data-reduce-motion] .drawer-page-leave-to {
     translate: 0 6px;
 }
 
-.app-shell:is(.expanded-phone-layout, .unfolded-phone-layout) .app-header-logo {
-    gap: 0.4rem;
-}
-
 .app-shell:is(.expanded-phone-layout, .unfolded-phone-layout) .app-header-logo > span:first-child {
     inline-size: 4.4rem;
-}
-
-.app-shell:is(.expanded-phone-layout, .unfolded-phone-layout) .app-header-logo > span:last-child:not(:first-child) {
-    min-block-size: 1rem;
-    padding: 0.1rem 0.3rem;
-    border-radius: 0.3rem;
-    font-size: 0.6rem;
 }
 
 :is(.expanded-phone-layout, .unfolded-phone-layout) :is(.app-header, .app-page-content > div) {
@@ -1876,7 +1855,7 @@ html:has(:is(.right-rail-navigation, .expanded-phone-layout)) .nutrition-label-d
     right: 1.25rem;
 }
 
-html:has(:is(.right-rail-navigation, .expanded-phone-layout)) [data-slot='sheet-content'][data-side='bottom'] > [data-drawer-handle] {
+html:has(:is(.right-rail-navigation, .expanded-phone-layout)) [data-slot='sheet-content'][data-side='bottom']:not(.meal-review-drawer) > [data-drawer-handle] {
     display: none;
 }
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BuffPlus from '../BuffPlus.vue';
 import {Link} from '@inertiajs/vue3';
 import {PhArrowRight as ArrowRight} from '@phosphor-icons/vue';
 import {publicAssetUrl} from '../../publicAssetUrl';
@@ -16,7 +17,7 @@ const emit = defineEmits<{
 <template>
     <div class="flex w-full flex-1 flex-col gap-4 pt-1">
         <div class="relative rounded-3xl bg-brand-night p-4 text-brand-white">
-            <img :src="publicAssetUrl('/logo-dark.svg')" alt="Buff" class="block h-7 w-auto" />
+            <img :src="publicAssetUrl('/logo-plus-green.svg')" alt="Buff Plus" class="block h-7 w-auto" />
 
             <svg viewBox="0 0 320 180" fill="none" class="mx-auto block h-32 w-full" role="img" :aria-label="kind === 'nutrition_label' ? 'Illustrated nutrition label in a scan frame' : 'Illustrated meal in a scan frame'">
                 <g stroke="var(--brand-acid)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
@@ -59,11 +60,11 @@ const emit = defineEmits<{
 
         <div class="space-y-2">
             <h3 class="text-2xl leading-tight font-semibold text-balance">{{ kind === 'nutrition_label' ? 'Read nutrition labels from a photo' : 'Log meals from a photo' }}</h3>
-            <p class="text-sm leading-normal text-muted-foreground">{{ kind === 'nutrition_label' ? 'Buff+ reads calories, macros and serving sizes from the label. Review the values before saving.' : 'Buff+ estimates calories and macros from your meal photos. Review and edit before you log.' }}</p>
+            <p class="text-sm leading-normal text-muted-foreground"><BuffPlus :text="kind === 'nutrition_label' ? 'Buff+ reads calories, macros and serving sizes from the label. Review the values before saving.' : 'Buff+ estimates calories and macros from your meal photos. Review and edit before you log.'" /></p>
         </div>
 
         <Button :as="Link" href="/settings/subscription" class="mt-auto w-full" @start="emit('upgrade')">
-            View Buff+ <ArrowRight :size="18" aria-hidden="true" />
+            <BuffPlus text="View Buff+" /> <ArrowRight :size="18" aria-hidden="true" />
         </Button>
     </div>
 </template>

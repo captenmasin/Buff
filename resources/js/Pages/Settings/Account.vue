@@ -20,6 +20,7 @@ interface BuffAccount {
     email: string;
     timezone: string;
     email_verified: boolean;
+    marketing_emails_enabled?: boolean;
 }
 
 const page = usePage<{
@@ -33,6 +34,7 @@ const accountForm = useForm(() => ({
     name: page.props.buff.account?.name ?? '',
     email: page.props.buff.account?.email ?? '',
     timezone: page.props.buff.account?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC',
+    marketing_emails_enabled: page.props.buff.account?.marketing_emails_enabled ?? true,
 }));
 const logoutForm = useForm({});
 const timezoneOptions = computed(() => {
@@ -100,6 +102,23 @@ function saveAccount() {
                         </SelectContent>
                     </Select>
                     <p v-if="accountForm.errors.timezone" class="text-sm text-destructive" role="alert">{{ accountForm.errors.timezone }}</p>
+                </div>
+                <div class="grid gap-2 border-t border-border/60 pt-6">
+                    <label for="account-marketing-emails" class="flex min-h-12 cursor-pointer items-center gap-3 text-sm font-medium">
+                        <input
+                            id="account-marketing-emails"
+                            v-model="accountForm.marketing_emails_enabled"
+                            name="marketing_emails_enabled"
+                            type="checkbox"
+                            aria-describedby="account-marketing-emails-description"
+                            :aria-invalid="!!accountForm.errors.marketing_emails_enabled"
+                            :disabled="accountForm.processing"
+                            class="size-5 shrink-0 accent-primary"
+                        />
+                        Allow marketing emails
+                    </label>
+                    <p id="account-marketing-emails-description" class="text-sm text-muted-foreground">Receive product news and offers from Buff by email.</p>
+                    <p v-if="accountForm.errors.marketing_emails_enabled" class="text-sm text-destructive" role="alert">{{ accountForm.errors.marketing_emails_enabled }}</p>
                 </div>
             </div>
             <div data-form-actions class="settings-form-actions mt-auto grid grid-cols-2 gap-3">

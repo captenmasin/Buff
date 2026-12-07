@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import BuffPlus from '../Components/BuffPlus.vue';
 import CloseButton from '../Components/CloseButton.vue';
+import MealQuickActions from '../Components/MealQuickActions.vue';
+import type {MealRoutine} from '../quickLog';
 import {Head, Link, router, useForm, usePage} from '@inertiajs/vue3';
 import axios from 'axios';
 import {backgroundGet} from '../backgroundGet';
@@ -156,6 +159,7 @@ const props = defineProps<{
     week: WeekDay[];
     trackedDates: string[];
     mealTypes: MealType[];
+    mealRoutines: MealRoutine[];
     healthConnect: HealthConnectState;
     appleHealth: AppleHealthState;
     subscriptionPromptEligible: boolean;
@@ -906,6 +910,7 @@ onBeforeUnmount(() => {
                             </div>
                         </section>
                         <div v-if="!workoutsOnly" scroll-region class="today-diary min-w-0 space-y-4 lg:landscape:col-start-2 lg:landscape:row-span-3 lg:landscape:row-start-1">
+                            <MealQuickActions v-if="isToday" :key="summary.date" :date="summary.date" :routines="mealRoutines" :logged-meals="mealTypes.filter(type => Boolean(summary.entries[type]?.length))" />
                             <section aria-label="Food diary">
                                 <h2 class="mb-3 pt-2 text-base font-semibold tracking-tight"><span data-date-placeholder>{{ isToday ? 'Today’s food' : 'Food' }}</span></h2>
                                 <div class="-mx-4 sm:mx-0">
@@ -1402,7 +1407,7 @@ onBeforeUnmount(() => {
                             <li class="flex items-start gap-3"><Check weight="regular" :size="20" class="mt-0.5 shrink-0" aria-hidden="true" /> No ads</li>
                         </ul>
                         <div class="grid gap-2">
-                            <Button type="button" class="w-full bg-white text-black hover:bg-white/90" @click="viewSubscriptionPlans">See Buff+ plans</Button>
+                            <Button type="button" class="w-full bg-white text-black hover:bg-white/90" @click="viewSubscriptionPlans"><BuffPlus text="See Buff+ plans" /></Button>
                             <Button type="button" variant="ghost" class="w-full text-black hover:bg-black/10 hover:text-black dark:hover:bg-black/10" @click="subscriptionPromptOpen = false">Maybe later</Button>
                         </div>
                     </div>

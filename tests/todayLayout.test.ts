@@ -64,10 +64,9 @@ test('shows the shared themed header with a home link and the account’s Plus s
         const html = await render(header, {subscriptionActive});
 
         assert.match(html, /<a href="\/"[^>]*aria-label="Buff(?: Plus)? home"/);
-        assert.match(html, /src="\/logo-ink.svg"/);
-        assert.match(html, /src="\/logo-green.svg"[^>]*class="hidden h-auto w-full dark:block"/);
+        assert.match(html, subscriptionActive ? /src="\/logo-plus-ink.svg"/ : /src="\/logo-ink.svg"/);
+        assert.match(html, subscriptionActive ? /src="\/logo-plus-green.svg"[^>]*class="hidden h-auto w-full dark:block"/ : /src="\/logo-green.svg"[^>]*class="hidden h-auto w-full dark:block"/);
         assert.doesNotMatch(html, /logo-dark.svg|Select date|aria-haspopup|<button/);
-        assert.equal(html.includes('aria-hidden="true"> Plus'), subscriptionActive);
     }
 
     assert.doesNotMatch(source, /<BuffLogo|home-header/);

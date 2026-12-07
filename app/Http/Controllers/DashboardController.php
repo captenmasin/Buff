@@ -6,6 +6,7 @@ use App\Models\DailyGoal;
 use App\Models\MealEntry;
 use App\Models\WorkoutEntry;
 use App\Services\DailySummaryService;
+use App\Services\MealRoutineService;
 use App\Services\WeekSummaryService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -15,7 +16,7 @@ use Inertia\Response;
 
 class DashboardController extends Controller
 {
-    public function __invoke(Request $request, DailySummaryService $summary, WeekSummaryService $weekSummary): Response|RedirectResponse
+    public function __invoke(Request $request, DailySummaryService $summary, WeekSummaryService $weekSummary, MealRoutineService $routines): Response|RedirectResponse
     {
         if (DailyGoal::query()->doesntExist() && ! $request->boolean('skip_onboarding')) {
             return redirect('/onboarding');
@@ -38,6 +39,7 @@ class DashboardController extends Controller
                 ->pluck('tracked_date')
                 ->all(),
             'mealTypes' => MealEntry::MEAL_TYPES,
+            'mealRoutines' => fn (): array => $request->routeIs('workouts.index') ? [] : $routines->forDate($date),
             'reviewPromptEligible' => Inertia::always(fn (): bool => MealEntry::query()
                 ->where('date', '<', today()->addDay()->toDateString())
                 ->distinct()

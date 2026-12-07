@@ -3,7 +3,8 @@ import CloseButton from '../CloseButton.vue';
 import { router } from '@inertiajs/vue3';
 import axios from 'axios';
 import { computed, ref, watch } from 'vue';
-import {PhRepeat as Repeat2, PhX as X} from '@phosphor-icons/vue';
+import {toast} from '@yusufceng1z/ding-vue';
+import {PhRepeat as Repeat2} from '@phosphor-icons/vue';
 import { currentMealType, foodPortionLabel, portionNutrition, type MealType, type RecentFood, type RecentMeal } from '../../quickLog';
 import { responseErrorMessage } from '../../foodRequests';
 import { formatDisplayDate } from '../../dateFormat';
@@ -28,7 +29,6 @@ const mealTypes: MealType[] = ['breakfast', 'lunch', 'dinner', 'snacks'];
 const busy = ref(false);
 const error = ref('');
 const result = ref<{ entries: RecentFood[]; undo_token: string; message: string } | null>(null);
-const notice = ref('');
 const editor = ref<{ food: RecentFood; editing: boolean } | null>(null);
 const quantity = ref<number | string>(0);
 const editorError = ref('');
@@ -55,11 +55,22 @@ async function add(foods: RecentFood[], message: string, portion?: number): Prom
             ...(portion !== undefined ? {portion_quantity: portion} : {}),
         });
         result.value = {...data, message};
-        notice.value = '';
+        const addition = result.value!;
         editor.value = null;
         reviewingMeal.value = null;
         hapticImpact();
         await refresh();
+        toast.success(message, {
+            id: `quick-log:${addition.undo_token}`,
+            action: {label: 'Undo', onClick: () => busy.value ? {} : undo(addition.undo_token)},
+            secondary: addition.entries.length === 1 ? {label: 'Edit', onClick: () => {
+                if (!busy.value) {
+                    result.value = addition;
+                    openPortion(addition.entries[0], true);
+                }
+                return {};
+            }} : undefined,
+        });
     } catch (failure) {
         const message = responseErrorMessage(failure, 'portion_quantity', 'Could not add this food. Please try again.');
         if (editor.value) editorError.value = message;
@@ -81,17 +92,19 @@ async function repeat(): Promise<void> {
     await add(meal.entries, `${meal.name} added · ${meal.entries.length} food${meal.entries.length === 1 ? '' : 's'}`);
 }
 
-async function undo(): Promise<void> {
-    if (!result.value || busy.value) return;
+async function undo(token: string): Promise<void> {
+    if (busy.value) return;
     busy.value = true;
     error.value = '';
     try {
-        await axios.delete(`/meals/quick-log/${result.value.undo_token}`);
-        result.value = null;
-        notice.value = 'Addition undone.';
+        await axios.delete(`/meals/quick-log/${token}`);
+        if (result.value?.undo_token === token) result.value = null;
         await refresh();
+        toast.success('Undone');
     } catch (failure) {
-        error.value = responseErrorMessage(failure, 'undo', 'Could not undo this addition. Please try again.');
+        toast.error(responseErrorMessage(failure, 'undo', 'Could not undo this addition. Please try again.'), {
+            action: {label: 'Undo', onClick: () => busy.value ? {} : undo(token)},
+        });
     } finally {
         busy.value = false;
     }
@@ -134,9 +147,10 @@ async function savePortion(): Promise<void> {
                 fat_g: food.fat_g,
             }),
         });
-        if (result.value) {
+        if (result.value?.entries.some(entry => entry.id === food.id)) {
             result.value.entries = [data.entry];
             result.value.message = 'Food updated.';
+            toast.update(`quick-log:${result.value.undo_token}`, {title: result.value.message});
         }
         editor.value = null;
         await refresh();
@@ -171,13 +185,6 @@ defineExpose({ addFood: (food: RecentFood) => openPortion(food) });
 
         <p v-if="error" class="rounded-lg bg-danger-soft p-3 text-sm text-danger-soft-foreground" role="alert">{{ error }}</p>
         <p v-if="busy" class="text-sm text-muted-foreground" role="status">Saving…</p>
-
-        <div v-if="result || notice" class="fixed inset-x-4 bottom-[calc(var(--app-inset-bottom)+5.5rem)] z-40 mx-auto flex max-w-md items-center gap-2 rounded-xl bg-foreground p-3 text-sm text-background shadow-card" role="status" aria-live="polite">
-            <span class="min-w-0 flex-1 break-words">{{ result?.message ?? notice }}</span>
-            <button v-if="result?.entries.length === 1" type="button" class="min-h-11 px-2 underline underline-offset-4 disabled:opacity-50" :disabled="busy" @click="openPortion(result.entries[0], true)">Edit</button>
-            <button v-if="result" type="button" class="min-h-11 px-2 underline underline-offset-4 disabled:opacity-50" :disabled="busy" @click="undo">Undo</button>
-            <button v-else type="button" class="size-11 shrink-0" aria-label="Dismiss message" @click="notice = ''"><X weight="regular" :size="18" /></button>
-        </div>
 
         <AppSheet :open="Boolean(editor)" labelled-by="quick-portion-title" :title="editor?.editing ? 'Edit food' : 'Add food'" description="Choose the meal and portion before saving." :dismissible="!busy" @close="editor = null">
             <form v-if="editor" data-dialog-layout class="flex flex-col gap-5" @submit.prevent="savePortion" v-form-feedback="{errors: {portion_quantity: editorError}}">

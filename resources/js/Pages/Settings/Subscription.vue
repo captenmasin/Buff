@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BuffPlus from '../../Components/BuffPlus.vue';
 import {Head, Link, usePage} from '@inertiajs/vue3';
 import axios from 'axios';
 import {computed, onMounted, onUnmounted, ref} from 'vue';
@@ -217,13 +218,13 @@ onUnmounted(() => removeNativeListeners?.());
     <Head title="Buff+" />
 
     <section class="settings-editor flex flex-1 flex-col gap-6">
-        <SettingsPageHeader>Buff+</SettingsPageHeader>
+        <SettingsPageHeader><BuffPlus /></SettingsPageHeader>
 
         <div class="flex w-full max-w-xl flex-1 flex-col gap-6">
             <template v-if="!account">
                 <div class="space-y-2">
                     <h2 class="text-base font-semibold">Sign in to subscribe</h2>
-                    <p class="text-sm text-muted-foreground">Buff+ is linked to your Buff account so purchases can be restored across devices.</p>
+                    <p class="text-sm text-muted-foreground"><BuffPlus text="Buff+ is linked to your Buff account so purchases can be restored across devices." /></p>
                 </div>
                 <Button :as="Link" href="/account/login" class="mt-auto">Sign in</Button>
             </template>
@@ -234,7 +235,7 @@ onUnmounted(() => removeNativeListeners?.());
                         <Check weight="regular" :size="20" aria-hidden="true" />
                     </span>
                     <div class="space-y-1">
-                        <p class="text-base font-semibold">Buff+ active</p>
+                        <p class="text-base font-semibold"><BuffPlus text="Buff+ active" /></p>
                         <p v-if="expiryLabel" class="text-sm text-muted-foreground">Access through {{ expiryLabel }}</p>
                     </div>
                 </div>
@@ -280,8 +281,8 @@ onUnmounted(() => removeNativeListeners?.());
                 <p v-else-if="!active && busy === 'offering'" class="text-sm text-muted-foreground" role="status">Loading plans…</p>
 
                 <div class="mt-auto space-y-4 pt-8">
-                    <p v-if="statusMessage" class="text-sm" role="status" aria-live="polite">{{ statusMessage }}</p>
-                    <p v-if="errorMessage" class="rounded-xl bg-danger-soft p-3 text-sm text-danger-soft-foreground" role="alert" aria-live="assertive">{{ errorMessage }}</p>
+                    <p v-if="statusMessage" class="text-sm" role="status" aria-live="polite"><BuffPlus :text="statusMessage" /></p>
+                    <p v-if="errorMessage" class="rounded-xl bg-danger-soft p-3 text-sm text-danger-soft-foreground" role="alert" aria-live="assertive"><BuffPlus :text="errorMessage" /></p>
 
                     <p v-if="!active" class="text-xs leading-relaxed text-muted-foreground">
                         By subscribing you agree to the <a href="https://usebuff.app/terms/" target="_blank" rel="noopener noreferrer" class="text-link">Terms / EULA</a> and acknowledge the <a href="https://usebuff.app/privacy/" target="_blank" rel="noopener noreferrer" class="text-link">Privacy Policy</a>.

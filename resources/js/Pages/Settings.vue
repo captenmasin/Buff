@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BuffPlus from '../Components/BuffPlus.vue';
 import CloseButton from '../Components/CloseButton.vue';
 import {PhDownloadSimple as Download} from '@phosphor-icons/vue';
 import {Head, Link, router, useForm, usePage} from '@inertiajs/vue3';
@@ -196,7 +197,7 @@ onMounted(() => {
             <template v-else>
                 <SettingsRow href="/account/login" :icon="LogIn">Sign in</SettingsRow>
             </template>
-            <SettingsRow href="/settings/subscription" :icon="Crown" :detail="subscriptionDetail">Buff+</SettingsRow>
+            <SettingsRow href="/settings/subscription" :icon="Crown" :detail="subscriptionDetail"><BuffPlus /></SettingsRow>
         </SettingsGroup>
 
         <SettingsGroup title="Health & nutrition">

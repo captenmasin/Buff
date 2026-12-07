@@ -42,6 +42,10 @@ test('shows the destination heading immediately and mounts its form only when se
             components: {
                 PageTransition: {template: '<div><slot /></div>'},
                 SettingsPageHeader: {template: '<h1><slot /></h1>'},
+                BuffPlus: {
+                    props: {text: {default: 'Buff+'}},
+                    template: '<span>{{ text }}</span>',
+                },
             },
             setup: () => ({
                 page: {props: loading ? settingsInstantProps('/settings/goals', {}) : {goal: {calories: 2450}}},

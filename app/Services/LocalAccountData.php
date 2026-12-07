@@ -34,6 +34,7 @@ class LocalAccountData
         $this->progressPhotos->discardAll();
 
         DB::transaction(function (): void {
+            DB::table('meal_routine_dismissals')->delete();
             MealEntry::query()->delete();
             CustomFood::query()->delete();
             Recipe::query()->delete();

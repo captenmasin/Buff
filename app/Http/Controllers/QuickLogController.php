@@ -25,7 +25,18 @@ class QuickLogController extends Controller
             'meal_ids.*' => ['required', 'uuid', 'distinct', 'exists:meal_entries,id'],
             'meal_type' => ['nullable', Rule::in(MealEntry::MEAL_TYPES)],
             'portion_quantity' => ['sometimes', 'required', 'numeric', 'min:0.1', 'max:10000'],
+            'portion_quantities' => ['sometimes', 'array', 'max:50'],
+            'portion_quantities.*' => ['required', 'numeric', 'min:0.1', 'max:10000'],
+            'require_empty_meal' => ['sometimes', 'boolean'],
         ]);
+
+        if (array_diff(array_keys($validated['portion_quantities'] ?? []), $validated['meal_ids']) !== []) {
+            throw ValidationException::withMessages(['portion_quantities' => 'Only change portions for the selected foods.']);
+        }
+
+        if (isset($validated['portion_quantity']) && isset($validated['portion_quantities'])) {
+            throw ValidationException::withMessages(['portion_quantities' => 'Use one portion adjustment method.']);
+        }
 
         if (isset($validated['portion_quantity']) && count($validated['meal_ids']) !== 1) {
             throw ValidationException::withMessages(['portion_quantity' => 'Change one food portion at a time.']);
@@ -33,6 +44,16 @@ class QuickLogController extends Controller
 
         $token = (string) Str::uuid();
         $entries = DB::transaction(function () use ($validated, $request, $token): array {
+            if ($validated['require_empty_meal'] ?? false) {
+                if (! isset($validated['meal_type']) || ! Carbon::parse($validated['date'])->isSameDay(today())) {
+                    throw ValidationException::withMessages(['meal_type' => 'Refresh today’s diary before adding this suggestion.']);
+                }
+
+                if (MealEntry::query()->whereDate('date', $validated['date'])->where('meal_type', $validated['meal_type'])->exists()) {
+                    throw ValidationException::withMessages(['meal_type' => 'This meal already has food. Review your diary before adding more.']);
+                }
+            }
+
             $sources = MealEntry::query()->with('foodProduct')->whereIn('id', $validated['meal_ids'])->get()->keyBy('id');
 
             if ($sources->count() !== count($validated['meal_ids'])) {
@@ -47,13 +68,15 @@ class QuickLogController extends Controller
                 $copy->date = Carbon::parse($validated['date'])->toDateString();
                 $copy->meal_type = $validated['meal_type'] ?? $source->meal_type;
 
-                if (isset($validated['portion_quantity'])) {
+                $quantity = $validated['portion_quantities'][$id] ?? $validated['portion_quantity'] ?? null;
+
+                if ($quantity !== null) {
                     if ((float) $source->portion_quantity <= 0) {
                         throw ValidationException::withMessages(['portion_quantity' => 'This food has no saved portion to adjust.']);
                     }
 
-                    $factor = $validated['portion_quantity'] / (float) $source->portion_quantity;
-                    $copy->portion_quantity = $validated['portion_quantity'];
+                    $factor = $quantity / (float) $source->portion_quantity;
+                    $copy->portion_quantity = $quantity;
                     $copy->calories = (int) round($source->calories * $factor);
 
                     foreach (['protein_g', 'carbs_g', 'fat_g'] as $macro) {

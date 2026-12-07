@@ -66,7 +66,7 @@ test('grants Plus through the override without requiring or changing an expiry',
     assert.equal(isSubscriptionActive({entitled: true, expires_at: '2020-01-01T00:00:00Z'}), false);
 });
 
-test('shows Plus beside the Buff logo only for active subscribers', async () => {
+test('uses the raised-plus wordmark only for active subscribers', async () => {
     const source = readFileSync(new URL('../resources/js/Components/BuffLogo.vue', import.meta.url), 'utf8');
     const template = parse(source).descriptor.template!.content;
     const renderLogo = (subscriptionActive: boolean, onAccent = false) => renderToString(createSSRApp({
@@ -78,11 +78,32 @@ test('shows Plus beside the Buff logo only for active subscribers', async () => 
     const inactive = await renderLogo(false);
 
     assert.match(active, /alt="Buff Plus"/);
-    assert.match(active, /aria-hidden="true">\s*Plus\s*<\/span>/);
+    assert.match(active, /src="\/logo-plus.svg"/);
+    assert.match(active, /src="\/logo-plus-green.svg"/);
     assert.match(inactive, /alt="Buff"/);
     assert.doesNotMatch(inactive, /Plus/);
-    // The badge inverts with the header to keep its text readable in both appearances.
-    assert.match(await renderLogo(true, true), /bg-brand-night text-brand-acid dark:bg-brand-acid dark:text-brand-night/);
+    assert.match(await renderLogo(true, true), /src="\/logo-plus-ink.svg"/);
+    assert.match(await renderLogo(false, true), /src="\/logo-ink.svg"/);
+});
+
+test('renders the branded plus in text while preserving copy and accessible names', async () => {
+    const source = readFileSync(new URL('../resources/js/Components/BuffPlus.vue', import.meta.url), 'utf8');
+    const template = parse(source).descriptor.template!.content;
+    const renderText = (text: string) => renderToString(createSSRApp({template, setup: () => ({text})}));
+
+    const branded = await renderText('View Buff+ plans. Buff+ is active.');
+    const ordinary = await renderText('Purchase cancelled.');
+    const untrusted = await renderText('<img src=x onerror=alert(1)> Buff+');
+
+    assert.equal((branded.match(/class="sr-only">Buff Plus/g) ?? []).length, 2);
+    assert.equal((branded.match(/<svg /g) ?? []).length, 2);
+    assert.match(branded, /View /);
+    assert.match(branded, / plans\. /);
+    assert.match(branded, / is active\./);
+    assert.doesNotMatch(ordinary, /<svg|Buff Plus/);
+    assert.match(ordinary, /Purchase cancelled\./);
+    assert.doesNotMatch(untrusted, /<img/);
+    assert.match(untrusted, /&lt;img/);
 });
 
 test('labels only the purchased package as the current plan', () => {
@@ -344,7 +365,7 @@ test('keeps unlock server-authoritative and renders the required store controls'
     assert.match(page, /axios\.post\('\/subscription\/refresh'\)/);
     assert.match(page, /isSubscriptionActive\(account\.value\?\.subscription\)/);
     assert.match(page, /platformResolved && platform === 'unsupported'/);
-    assert.match(page, /<SettingsPageHeader>Buff\+<\/SettingsPageHeader>/);
+    assert.match(page, /<SettingsPageHeader><BuffPlus \/><\/SettingsPageHeader>/);
     assert.match(page, /AI meal analysis and follow-ups/);
     assert.match(page, /No ads/);
     assert.doesNotMatch(page, /Buff\+ inactive/);
@@ -372,6 +393,10 @@ test('shows plan pricing and renewal terms only before subscribing, with store a
             components: {
                 Head: {template: '<span />'},
                 SettingsPageHeader: {template: '<h1><slot /></h1>'},
+                BuffPlus: {
+                    props: {text: {default: 'Buff+'}},
+                    template: parse(readFileSync(new URL('../resources/js/Components/BuffPlus.vue', import.meta.url), 'utf8')).descriptor.template!.content,
+                },
                 Button: {template: '<button><slot /></button>'},
                 Check: {template: '<svg />'},
                 ExternalLink: {template: '<svg />'},
@@ -389,7 +414,8 @@ test('shows plan pricing and renewal terms only before subscribing, with store a
         assert.match(html, /Manage subscription/);
         assert.match(html, /Restore purchases/);
         if (active) {
-            assert.match(html, /Buff\+ active/);
+            assert.match(html, /Buff Plus/);
+            assert.match(html, / active/);
             assert.doesNotMatch(html, /Choose annual|Auto-renews|Subscribe in the mobile app/);
         } else {
             assert.match(html, /£24\.99/);

@@ -14,6 +14,7 @@ import type FoodEditorSheetComponent from '../Components/Add/FoodEditorSheet.vue
 import type {FoodSearchResult, MealType} from '../foodLogging';
 import PhotoUpgradePrompt from '../Components/Add/PhotoUpgradePrompt.vue';
 import BuffLogo from '../Components/BuffLogo.vue';
+import BuffPlus from '../Components/BuffPlus.vue';
 import OfflineStatus from '../Components/OfflineStatus.vue';
 import PullToRefresh from '../Components/PullToRefresh.vue';
 import PageTransition from '../Components/PageTransition.vue';
@@ -768,7 +769,7 @@ onUnmounted(() => {
                         </aside>
                         <PageTransition :path="path" :scroll-region="usesExpandedPhone || (usesTabletLandscape || usesUnfoldedPhone || usesWideFloatingNavigation) && wideSettings && (path === '/settings' || isSettingsSubpage) || undefined">
                             <section v-if="page.props.settingsLoadingTitle" class="settings-editor flex flex-1 flex-col gap-6" aria-busy="true" aria-label="Loading settings">
-                                <SettingsPageHeader>{{ page.props.settingsLoadingTitle }}</SettingsPageHeader>
+                                <SettingsPageHeader><BuffPlus v-if="page.props.settingsLoadingTitle === 'Buff+'" /><template v-else>{{ page.props.settingsLoadingTitle }}</template></SettingsPageHeader>
                                 <div class="grid w-full max-w-xl gap-6 motion-safe:animate-pulse" aria-hidden="true">
                                     <div class="h-12 rounded-xl bg-muted/50" />
                                     <div class="h-32 rounded-2xl bg-muted/50" />

@@ -11,6 +11,7 @@ use App\Http\Controllers\MacroController;
 use App\Http\Controllers\McpApprovalController;
 use App\Http\Controllers\MealAnalysisController;
 use App\Http\Controllers\MealController;
+use App\Http\Controllers\MealRoutineDismissalController;
 use App\Http\Controllers\NativeNavigationController;
 use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\OpenOfflineFoodsController;
@@ -128,6 +129,8 @@ Route::middleware(EnsureBuffAccount::class)->group(function (): void {
     Route::delete('/progress/body-metrics/{bodyMetric}/photos/{photo}', [BodyMetricPhotoController::class, 'destroy']);
 
     Route::get('/meals/recent', [MealController::class, 'recentFoods']);
+    Route::post('/meal-routines/{routineKey}/dismiss', [MealRoutineDismissalController::class, 'store'])
+        ->where('routineKey', '[a-f0-9]{64}')->name('meal-routines.dismiss');
     Route::get('/custom-foods', [MealController::class, 'customFoods']);
     Route::post('/meals/quick-log', [QuickLogController::class, 'store'])->name('meals.quick-log');
     Route::delete('/meals/quick-log/{token}', [QuickLogController::class, 'destroy'])->whereUuid('token')->name('meals.quick-log.undo');

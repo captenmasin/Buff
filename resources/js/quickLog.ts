@@ -24,6 +24,16 @@ export interface RecentMeal {
     entries: RecentFood[];
 }
 
+export interface MealRoutine {
+    id: string;
+    meal_type: MealType;
+    name: string;
+    reason: string;
+    calories: number;
+    protein_g: number;
+    entries: RecentFood[];
+}
+
 export function currentMealType(hour = new Date().getHours()): MealType {
     if (hour < 10) return 'breakfast';
     if (hour < 14) return 'lunch';

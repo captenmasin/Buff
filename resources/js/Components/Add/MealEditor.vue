@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BuffPlus from '../BuffPlus.vue';
 import CloseButton from '../CloseButton.vue';
 import {Link, useForm} from '@inertiajs/vue3';
 import axios from 'axios';
@@ -652,7 +653,7 @@ onBeforeUnmount(() => {
                     </div>
                 </div>
 
-                <Button v-if="subscriptionRequired" :as="Link" href="/settings/subscription" variant="surface">View Buff+</Button>
+                <Button v-if="subscriptionRequired" :as="Link" href="/settings/subscription" variant="surface"><BuffPlus text="View Buff+" /></Button>
             </div>
         </section>
 
@@ -887,8 +888,8 @@ onBeforeUnmount(() => {
                     :disabled="analysisFollowUpLoading"
                     @update:model-value="analysisFollowUpError = ''"
                 />
-                <p v-if="analysisFollowUpError" id="analysis-follow-up-error" class="text-sm text-destructive" role="alert">{{ analysisFollowUpError }}</p>
-                <Button v-if="subscriptionRequired" :as="Link" href="/settings/subscription" variant="surface" class="w-full">View Buff+</Button>
+                <p v-if="analysisFollowUpError" id="analysis-follow-up-error" class="text-sm text-destructive" role="alert"><BuffPlus :text="analysisFollowUpError" /></p>
+                <Button v-if="subscriptionRequired" :as="Link" href="/settings/subscription" variant="surface" class="w-full"><BuffPlus text="View Buff+" /></Button>
                 <Button
                     class="w-full"
                     :loading="analysisFollowUpLoading"

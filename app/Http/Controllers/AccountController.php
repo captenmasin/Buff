@@ -231,6 +231,7 @@ class AccountController extends Controller
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'max:255'],
             'timezone' => ['required', 'timezone:all'],
+            'marketing_emails_enabled' => ['sometimes', 'required', 'boolean'],
         ]);
         $previousEmail = $this->credentials->account()['email'] ?? null;
         $emailChanged = ! is_string($previousEmail)

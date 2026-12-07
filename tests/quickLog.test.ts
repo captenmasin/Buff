@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
 import {createSSRApp, nextTick, reactive, ref, watch} from 'vue';
 import {renderToString} from 'vue/server-renderer';
+import type {toast} from '@yusufceng1z/ding-vue';
 import {currentMealType, foodPortionLabel, portionNutrition, type RecentFood} from '../resources/js/quickLog.ts';
 import {formatDisplayDate} from '../resources/js/dateFormat.ts';
 
@@ -41,7 +42,7 @@ test('preserves the selected meal when switching food entry methods', () => {
 
 function quickLogControls(meal: string | null = null) {
     const source = readFileSync(new URL('../resources/js/Components/Add/QuickFoodLog.vue', import.meta.url), 'utf8');
-    const declarations = ['add', 'repeat', 'reviewMeal', 'openPortion', 'savePortion'].map(name => {
+    const declarations = ['add', 'undo', 'repeat', 'reviewMeal', 'openPortion', 'savePortion'].map(name => {
         const declaration = source.match(new RegExp(`(?:async )?function ${name}\\([^]*?\\n\\}`))?.[0];
         assert.ok(declaration, name);
         return declaration;
@@ -51,24 +52,105 @@ function quickLogControls(meal: string | null = null) {
     const mealWatcher = source.match(/watch\(\(\) => props.meal,[^]*?\n\}\);/)?.[0];
     assert.ok(mealWatcher);
     const calls: {url: string; payload: Record<string, unknown>; method: string}[] = [];
+    const notifications: {type: string; message: string; options?: Parameters<typeof toast.success>[1]}[] = [];
+    const updates: {id: string; patch: Parameters<typeof toast.update>[1]}[] = [];
+    let failUndo = false;
     const props = reactive({date: '2026-12-01', meal});
-    const controls = new Function('props', 'ref', 'watch', 'axios', `
+    const controls = new Function('props', 'ref', 'watch', 'axios', 'toast', `
         const currentMealType = () => 'breakfast';
         ${stripTypeScriptTypes(selection)}
         ${stripTypeScriptTypes(mealWatcher)}
-        const busy = ref(false), error = ref(''), editorError = ref(''), result = ref(null), notice = ref(''), editor = ref(null), reviewingMeal = ref(null), quantity = ref(0);
+        const busy = ref(false), error = ref(''), editorError = ref(''), result = ref(null), editor = ref(null), reviewingMeal = ref(null), quantity = ref(0);
         const hapticImpact = () => {}, refresh = async () => {}, responseErrorMessage = () => 'Failed';
         ${stripTypeScriptTypes(declarations.join('\n'))}
-        return {selectedMealType, editor, reviewingMeal, quantity, editorError, result, openPortion, savePortion, reviewMeal, repeat};
+        return {selectedMealType, busy, editor, reviewingMeal, quantity, editorError, result, openPortion, savePortion, reviewMeal, repeat};
     `)(props, ref, watch, {post: async (url: string, payload: Record<string, unknown>) => {
         calls.push({url, payload, method: 'post'});
-        return {data: {entries: [], undo_token: 'undo'}};
+        return {data: {entries: (payload.meal_ids as string[]).map(id => ({...food, id: `logged-${id}`, meal_type: payload.meal_type})), undo_token: `undo-${calls.length}`}};
     }, put: async (url: string, payload: Record<string, unknown>) => {
         calls.push({url, payload, method: 'put'});
-        return {data: {entry: {...food, ...payload}}};
-    }});
-    return {controls, calls, props};
+        return {data: {entry: {...food, ...payload, id: url.split('/').at(-1)}}};
+    }, delete: async (url: string) => {
+        calls.push({url, payload: {}, method: 'delete'});
+        if (failUndo) throw new Error('Failed');
+    }}, {
+        success: (message, options) => notifications.push({type: 'success', message, options}),
+        error: (message, options) => notifications.push({type: 'error', message, options}),
+        update: (id, patch) => updates.push({id, patch}),
+    });
+    return {controls, calls, props, notifications, updates, setFailUndo: (value: boolean) => {failUndo = value;}};
 }
+
+test('uses Ding actions to edit a logged food and undo its addition after saving changes', async () => {
+    const {controls, calls, notifications, updates} = quickLogControls();
+    controls.openPortion(food);
+    await controls.savePortion();
+
+    const notification = notifications[0];
+    assert.equal(notification.message, 'Bowl added');
+    assert.equal(notification.options?.action?.label, 'Undo');
+    assert.equal(notification.options?.secondary?.label, 'Edit');
+    assert.deepEqual(notification.options!.secondary!.onClick(), {});
+    assert.equal(controls.editor.value.food.id, 'logged-food');
+    controls.quantity.value = 150;
+    await controls.savePortion();
+
+    assert.equal(calls[1].url, '/meals/logged-food');
+    assert.deepEqual(updates, [{id: 'quick-log:undo-1', patch: {title: 'Food updated.'}}]);
+    notification.options!.secondary!.onClick();
+    assert.equal(controls.quantity.value, 150);
+    controls.editor.value = null;
+    await notification.options!.action!.onClick();
+    assert.equal(calls[2].url, '/meals/quick-log/undo-1');
+    assert.equal(notifications.at(-1)?.message, 'Undone');
+});
+
+test('repeated meals offer Undo without a single-food Edit action', async () => {
+    const {controls, notifications} = quickLogControls();
+    controls.reviewMeal({name: 'Lunch', meal_type: 'lunch', entries: [food, {...food, id: 'other'}]});
+    await controls.repeat();
+
+    assert.equal(notifications[0].message, 'Lunch added · 2 foods');
+    assert.equal(notifications[0].options?.action?.label, 'Undo');
+    assert.equal(notifications[0].options?.secondary, undefined);
+});
+
+test('older Ding actions retain their own addition after another food is logged', async () => {
+    const {controls, calls, notifications} = quickLogControls();
+    controls.openPortion(food);
+    await controls.savePortion();
+    controls.openPortion({...food, id: 'other'});
+    await controls.savePortion();
+
+    controls.busy.value = true;
+    assert.deepEqual(notifications[0].options!.action!.onClick(), {});
+    assert.equal(calls.length, 2);
+    controls.busy.value = false;
+    await notifications[0].options!.action!.onClick();
+    assert.equal(calls[2].url, '/meals/quick-log/undo-1');
+    assert.equal(controls.result.value.undo_token, 'undo-2');
+    await notifications[1].options!.action!.onClick();
+    assert.equal(calls[3].url, '/meals/quick-log/undo-2');
+    assert.equal(controls.result.value, null);
+});
+
+test('failed Undo offers the same action again through Ding', async () => {
+    const {controls, calls, notifications, setFailUndo} = quickLogControls();
+    controls.openPortion(food);
+    await controls.savePortion();
+    setFailUndo(true);
+    await notifications[0].options!.action!.onClick();
+
+    const retry = notifications.at(-1)!;
+    assert.equal(retry.type, 'error');
+    assert.equal(retry.message, 'Failed');
+    assert.equal(controls.busy.value, false);
+    setFailUndo(false);
+    await retry.options!.action!.onClick();
+
+    assert.deepEqual(calls.slice(1).map(call => call.url), ['/meals/quick-log/undo-1', '/meals/quick-log/undo-1']);
+    assert.equal(notifications.at(-1)?.message, 'Undone');
+});
 
 test('opens recent food review without logging and saves the selected meal and portion on confirmation', async () => {
     const {controls, calls} = quickLogControls();
