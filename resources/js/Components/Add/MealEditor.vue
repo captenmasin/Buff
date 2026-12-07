@@ -32,6 +32,7 @@ const props = withDefaults(defineProps<{
     meal?: MealType | null;
     photo?: boolean;
     photoKind?: 'meal' | 'nutrition_label';
+    rewardedScanId?: string | null;
     embedded?: boolean;
     active?: boolean;
     previousCustomMeals?: PreviousMeal[];
@@ -415,7 +416,7 @@ async function analyzePhotos() {
         const photos = await Promise.all(selectedPhotos.value.map(({file}) => photoDataUrl(file)));
         if (disposed) return;
         toast.update(notification, {title: photos.length === 1 ? 'Uploading photo…' : 'Uploading photos…'});
-        const response = await axios.post('/meal-analyses', {photos, note: photoNote.value, kind: photoKind.value}, {
+        const response = await axios.post('/meal-analyses', {photos, note: photoNote.value, kind: photoKind.value, rewarded_scan_id: props.rewardedScanId}, {
             onUploadProgress: ({progress}) => {
                 if (!disposed && progress === 1) {
                     toast.update(notification, {title: photoKind.value === 'nutrition_label' ? 'Reading label…' : 'Analyzing photo…'});
@@ -698,9 +699,9 @@ onBeforeUnmount(() => {
 
             <form class="flex flex-1 flex-col" :class="[analysisContext ? 'gap-4' : 'gap-3', {'mt-4': previousCustomMeals.length && !analysisContext}]" :aria-label="analysisContext ? 'Review meal estimate' : 'Custom food'" @submit.prevent="addCustomMeal" v-form-feedback="customMealForm">
                 <div :class="analysisContext ? 'flex items-start gap-3' : ''">
-                    <FoodThumbnail v-if="analysisContext" :src="selectedPhotos[0]?.preview" icon="custom" class="size-14" :icon-size="26" />
+                    <FoodThumbnail v-if="analysisContext && selectedPhotos[0]?.preview" :src="selectedPhotos[0].preview" icon="custom" class="mt-6 size-14" :icon-size="26" />
                     <label :for="mealNameId" class="block min-w-0 flex-1">
-                        <span :class="analysisContext ? 'sr-only' : 'field-label'">Name</span>
+                        <span class="field-label">Name</span>
                         <Textarea
                             v-if="analysisContext"
                             :id="mealNameId"
@@ -709,7 +710,7 @@ onBeforeUnmount(() => {
                             required
                             maxlength="120"
                             rows="2"
-                            class="min-h-14 resize-none border-0 bg-transparent p-0 text-lg font-semibold leading-tight"
+                            class="mt-1 min-h-14 resize-none"
                             @update:model-value="customMealForm.clearErrors('name')"
                         />
                         <Input
@@ -772,7 +773,7 @@ onBeforeUnmount(() => {
 
                 <MacroSummary v-if="analysisContext" :macros="{calories: customCalories, protein_g: Number(customMealForm.protein_g), carbs_g: Number(customMealForm.carbs_g), fat_g: Number(customMealForm.fat_g)}" />
 
-                <Button v-if="analysisContext && !isLabelReview" type="button" variant="surface" class="w-full" @click="openFollowUpModal">
+                <Button v-if="analysisContext && !isLabelReview && !rewardedScanId" type="button" variant="surface" class="w-full" @click="openFollowUpModal">
                     <Pencil :size="18" aria-hidden="true" />
                     Describe changes
                 </Button>
@@ -824,7 +825,7 @@ onBeforeUnmount(() => {
 
                 <MealTypePicker v-if="!analysisContext" v-model="selectedMealType" :meal-types="mealTypes" compact @update:model-value="setMealType" />
 
-                <div v-if="analysisContext && !isLabelReview" class="analysis-details t-acc text-sm" :data-open="analysisDetailsOpen">
+                <div v-if="analysisContext && !isLabelReview && !rewardedScanId" class="analysis-details t-acc text-sm" :data-open="analysisDetailsOpen">
                     <button type="button" class="t-acc-head flex min-h-12 w-full items-center justify-between gap-2 text-left text-muted-foreground" :aria-expanded="analysisDetailsOpen" :aria-controls="analysisDetailsId" @click="analysisDetailsOpen = !analysisDetailsOpen">
                         Analysis details
                         <span class="t-acc-chevron" aria-hidden="true">

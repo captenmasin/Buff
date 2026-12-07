@@ -13,9 +13,9 @@ class BannerAd extends AdBuilder
         return self::FORMAT;
     }
 
-    public function load(): self
+    public function load(int $rightInset = 0): self
     {
-        $this->dispatch('Admob.LoadBanner');
+        $this->dispatch('Admob.LoadBanner', ['right_inset' => max(0, $rightInset)]);
 
         return $this;
     }
@@ -27,7 +27,7 @@ class BannerAd extends AdBuilder
      *                            calibration is added to measured/null values;
      *                            zero explicitly opts out for desktop layouts.
      */
-    public function show(string $position = 'bottom', ?int $offset = null): self
+    public function show(string $position = 'bottom', ?int $offset = null, int $rightInset = 0): self
     {
         $calibration = $offset === 0 ? 0 : (int) config("admob.banner.offset.{$position}", 0);
         $offset = max(0, ($offset ?? 0) + $calibration);
@@ -36,6 +36,7 @@ class BannerAd extends AdBuilder
             'position' => $position,
             'offset' => $offset,
             'safe_area' => (bool) config('admob.banner.safe_area', true),
+            'right_inset' => max(0, $rightInset),
         ]);
 
         return $this;

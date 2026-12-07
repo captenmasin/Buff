@@ -25,13 +25,18 @@ export interface BannerResult extends CallResult {
 }
 
 export interface AdmobApi {
+    observe?(listener: (event: string, payload: Record<string, unknown>) => void): Promise<() => void>;
     enabled(): Promise<boolean>;
     configurePolicy(policy: Policy): Promise<CallResult>;
     initialize(): Promise<CallResult>;
     banner(slot: string): {
-        load(): Promise<BannerResult>;
-        show(position?: BannerPosition, offset?: number | null): Promise<CallResult>;
+        load(rightInset?: number): Promise<BannerResult>;
+        show(position?: BannerPosition, offset?: number | null, rightInset?: number): Promise<CallResult>;
         hide(): Promise<CallResult>;
+    };
+    rewarded(slot: string): {
+        load(customData: string): Promise<CallResult>;
+        show(customData: string): Promise<CallResult & {earned?: boolean}>;
     };
     ump: {
         requestInfo(): Promise<ConsentResult>;

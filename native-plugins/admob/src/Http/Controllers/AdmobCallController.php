@@ -9,8 +9,9 @@ use BlessedZulu\NativePhpAdmob\Facades\Admob;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
-/** Same-origin endpoint for Buff's banner-only AdMob coordinator. */
+/** Same-origin endpoint for Buff's allowlisted ad placements. */
 class AdmobCallController
 {
     public function __invoke(Request $request): JsonResponse
@@ -58,15 +59,38 @@ class AdmobCallController
         $format = (string) $request->input('format');
         $slot = (string) $request->input('slot');
 
+        if ($format === 'rewarded' && $slot === 'meal_scan') {
+            if (! config('admob.rewarded_scans_enabled') || ! Admob::enabled()) {
+                return $this->error('rewarded_scans_disabled');
+            }
+            $customData = $request->input('custom_data');
+            if (! is_string($customData) || ! Str::isUuid($customData)) {
+                return $this->error('invalid_reward_data');
+            }
+            $rewarded = Admob::rewarded($slot);
+
+            return match ((string) $request->input('action')) {
+                'load' => $this->ok(fn () => $rewarded->load($customData)),
+                'show' => $this->result($rewarded->present($customData)),
+                default => $this->error('invalid_action'),
+            };
+        }
+
         if ($format !== 'banner' || $slot !== 'app_shell') {
             return $this->error('invalid_ad_request');
+        }
+
+        $rightInset = $request->input('right_inset', 0);
+
+        if (! is_numeric($rightInset) || $rightInset < 0 || $rightInset > 10000) {
+            return $this->error('invalid_right_inset');
         }
 
         $banner = Admob::banner($slot);
 
         return match ((string) $request->input('action')) {
-            'load' => $this->ok(fn () => $banner->load()),
-            'show' => $this->ok(fn () => $banner->show($this->position($request), $this->offset($request))),
+            'load' => $this->ok(fn () => $banner->load((int) ceil((float) $rightInset))),
+            'show' => $this->ok(fn () => $banner->show($this->position($request), $this->offset($request), (int) ceil((float) $rightInset))),
             'hide' => $this->ok(fn () => $banner->hide()),
             default => $this->error('invalid_action'),
         };

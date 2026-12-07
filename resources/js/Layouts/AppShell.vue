@@ -71,6 +71,7 @@ const photoDrawerOpen = ref(false);
 const photoBusy = ref(false);
 const photoReviewing = ref(false);
 const photoSession = ref(0);
+const rewardedScanId = ref<string | null>(null);
 const photoContext = ref<{date: string; meal: MealType | null; kind: 'meal' | 'nutrition_label'} | null>(null);
 const photoTitle = computed(() => photoContext.value?.kind === 'nutrition_label' ? 'Nutrition label' : photoReviewing.value ? 'Review meal' : 'Take a photo');
 const workoutDrawerOpen = ref(false);
@@ -159,6 +160,7 @@ const syncStatus = computed(() => buffSyncStatus(page.props.buff.sync, syncInPro
 
 function handleDeviceLayoutChange() {
     nativeDuoLayout.value = document.documentElement.dataset.nativeDuoLayout;
+    handleViewportChange();
 }
 
 async function detectNativePhone() {
@@ -239,6 +241,7 @@ function openPhotoMeal(meal: MealType | null = selectedAddMeal.value, kind: 'mea
     hapticImpact();
     photoReturn = returnToScanner ?? barcodeScanner.value?.suspendLoggingSheet() ?? null;
     photoContext.value = {date: barcodeDate.value, meal, kind};
+    rewardedScanId.value = null;
     photoSession.value++;
     photoBusy.value = false;
     photoReviewing.value = false;
@@ -512,11 +515,14 @@ async function reconcileAds(
 ) {
     await nextTick();
     updateMobileNavOffset();
+    const contentRight = document.querySelector('.app-main')?.getBoundingClientRect().right ?? window.innerWidth;
     await adCoordinator.reconcile({
         account,
         url: addDrawerOpen.value || adOverlayOpen ? '/overlay' : url,
         audience,
         bottomOffset: mobileNavOffset.value,
+        rightInset: Math.max(0, Math.ceil(window.innerWidth - contentRight)),
+        viewportWidth: window.innerWidth,
     });
 }
 
@@ -533,6 +539,7 @@ function handleViewportChange() {
 
 async function syncOnResume() {
     applyReducedMotion();
+    adCoordinator.invalidate();
     void reconcileAds();
     if (document.documentElement.dataset.nativePlatform) {
         void axios.post('/settings/reminders/refresh').catch(() => {});
@@ -824,11 +831,12 @@ onUnmounted(() => {
                 </div>
                 <div data-photo-content class="flex flex-col min-h-0 flex-1 overflow-y-auto overscroll-contain pb-(--drawer-bottom-padding)">
                     <MealEditor
-                        v-if="photoContext && subscriptionActive"
+                        v-if="photoContext && (subscriptionActive || rewardedScanId)"
                         :key="photoSession"
                         :date="photoContext.date"
                         :meal="photoContext.meal"
                         :photo-kind="photoContext.kind"
+                        :rewarded-scan-id="rewardedScanId"
                         :active="photoDrawerOpen"
                         :meal-types="page.props.mealTypes ?? ['breakfast', 'lunch', 'dinner', 'snacks']"
                         photo
@@ -837,7 +845,7 @@ onUnmounted(() => {
                         @reviewing="photoReviewing = $event"
                         @saved="finishPhotoMeal"
                     />
-                    <PhotoUpgradePrompt v-else :kind="photoContext?.kind ?? 'meal'" @upgrade="closeDrawerImmediately" />
+                    <PhotoUpgradePrompt v-else :kind="photoContext?.kind ?? 'meal'" :audience="page.props.buff.ad_audience ?? 'teen'" @busy="photoBusy = $event" @unlocked="rewardedScanId = $event" @upgrade="closeDrawerImmediately" />
                 </div>
             </AppSheet>
         </Teleport>

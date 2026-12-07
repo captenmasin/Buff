@@ -119,9 +119,9 @@ composer run setup
 
 **The checked-in `.env.example` points `BUFF_API_URL` at the production API.** Before creating accounts or test data, deliberately choose one of:
 
-- production: `https://api.usebuff.app/api/v1`;
+- production for v2, after the v2 server is deployed and verified: `https://api.usebuff.app/api/v2`;
 - an isolated HTTPS staging API with its own database, cache, queue, storage, OAuth credentials, and RevenueCat webhook; or
-- the local sibling server, normally `https://buff-server.test/api/v1`, for host-browser development.
+- the local sibling server, normally `https://buff-server.test/api/v2`, for host-browser development.
 
 Do not invent a staging URL in the app: deploy it, record its owner, and verify it first. A phone or simulator cannot normally reach the host's `.test` address without additional networking. Keep `BUFF_ALLOW_REMOTE_HTTP=false` except for controlled local development, and never submit a build with it enabled.
 
@@ -148,6 +148,10 @@ The **release environment** is the ignored `.env` or injected CI environment rea
 The app's bundle ID and Android application ID are both `com.spacemancodes.buff`. Changing that value creates a different store app and disconnects existing installs, subscriptions, associated domains, and signing configuration.
 
 Native configuration uses `NATIVEPHP_APP_ID`, `NATIVEPHP_APP_VERSION`, `NATIVEPHP_APP_VERSION_CODE`, and `NATIVEPHP_DEEPLINK_SCHEME`. Set `NATIVEPHP_APP_ID=com.spacemancodes.buff` before the first native installation. Never archive or submit while `NATIVEPHP_APP_VERSION=DEBUG`; use a semantic release version such as `1.0.0` and a unique, increasing build number/version code.
+
+The v2 candidate uses version `2.0.0` and build `67`. Before packaging, set `APP_ENV=production`, `APP_DEBUG=false`, `BUFF_PLUS_ENABLED=false`, `ADMOB_TEST_MODE=false`, and `NATIVEPHP_START_URL=/native`; clear `VITE_REVENUECAT_TEST_PUBLIC_SDK_KEY`. Keep the platform-specific RevenueCat keys and production AdMob IDs configured. Switch both API and MCP URLs to production only after verifying the v2 server deployment. Confirm the final build number after packaging, since NativePHP can increment it.
+
+The v2 release requires a paid Buff+ subscription. The production server must also use `BUFF_PLUS_ENABLED=false` and `SUBSCRIPTIONS_ENFORCE_AI_MEAL_ANALYSIS=true`; disabling the client override alone does not enforce paid access on the API. Follow the existing review-account sandbox procedure before submission.
 
 After choosing a platform and completing its environment values, the release operator—not an automated agent—runs the applicable installation command:
 
@@ -303,16 +307,17 @@ The API is deployed separately from this repository. Source and full setup are i
 
 | Purpose | URL |
 | --- | --- |
-| API base | `https://api.usebuff.app/api/v1` |
+| API base for v2 | `https://api.usebuff.app/api/v2` |
+| API base for released v1 apps | `https://api.usebuff.app/api/v1` |
 | Health check | `https://api.usebuff.app/up` |
 | MCP endpoint | `https://api.usebuff.app/mcp/buff` |
 | RevenueCat webhook | `https://api.usebuff.app/api/v1/webhooks/revenuecat` |
 | Google OAuth callback | `https://api.usebuff.app/api/v1/auth/google/callback` |
 | Apple OAuth callback | `https://api.usebuff.app/api/v1/auth/apple/callback` |
 
-`APP_URL` is the origin `https://api.usebuff.app`, without `/api/v1`. The client uses `BUFF_API_URL=https://api.usebuff.app/api/v1` and `BUFF_MCP_URL=https://api.usebuff.app/mcp/buff`. Production must use valid HTTPS and `BUFF_ALLOW_REMOTE_HTTP=false`.
+The server's `APP_URL` is the origin `https://api.usebuff.app`, without an API version path. The v2 client uses `BUFF_API_URL=https://api.usebuff.app/api/v2` and `BUFF_MCP_URL=https://api.usebuff.app/mcp/buff`. Released v1 apps remain pinned to `/api/v1`; keep that API and the existing webhook and OAuth callback URLs working. Deploy and verify the v2 server before switching the v2 client's release URLs. Production must use valid HTTPS and `BUFF_ALLOW_REMOTE_HTTP=false`.
 
-Mobile `/api/v1` account requests use Sanctum personal access tokens. The stable Passport key pair supports the optional MCP OAuth server; `MCP_ENABLED` defaults to `false`, so MCP is not a store-release prerequisite unless Connected Assistants is enabled or advertised.
+Mobile `/api/v1` and `/api/v2` account requests use Sanctum personal access tokens. The stable Passport key pair supports the optional MCP OAuth server; `MCP_ENABLED` defaults to `false`, so MCP is not a store-release prerequisite unless Connected Assistants is enabled or advertised.
 
 The social-auth chain is Google `GET` callback or Apple `POST` callback → API account exchange → `buff://account/social/callback`. Password recovery returns to `buff://reset-password`. Register the exact HTTPS provider callbacks above and keep these custom-scheme return values aligned with `SOCIAL_AUTH_CALLBACK_URL`, `BUFF_RESET_PASSWORD_URL`, and the native deep-link scheme.
 

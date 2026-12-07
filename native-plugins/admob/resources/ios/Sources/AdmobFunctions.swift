@@ -107,27 +107,37 @@ enum AdmobFunctions {
                 return AdmobFunctions.notImplemented("admob_not_ready")
             }
 
+            let rightInset = max(0, (parameters["right_inset"] as? NSNumber)?.doubleValue ?? 0)
+
             DispatchQueue.main.async {
+                guard let window = AdmobFunctions.keyWindow() else { return }
+                let screenWidth = min(window.windowScene?.screen.bounds.width ?? window.bounds.width, UIScreen.main.bounds.width)
+                let width = max(1, min(window.bounds.width - rightInset, screenWidth))
+                let size = currentOrientationAnchoredAdaptiveBanner(width: width)
                 let bannerView: BannerView
-                if let existing = BannerRegistry.shared.get(slot: slot) {
+                if let existing = BannerRegistry.shared.get(slot: slot), existing.adSize.size == size.size {
                     bannerView = existing
                 } else {
-                    let width = AdmobFunctions.keyWindow()?.bounds.width ?? UIScreen.main.bounds.width
-                    let size = currentOrientationAnchoredAdaptiveBanner(width: width)
+                    BannerRegistry.shared.remove(slot: slot)
                     bannerView = BannerView(adSize: size)
                     bannerView.adUnitID = unitId
-                    bannerView.rootViewController = AdmobFunctions.rootViewController()
+                    bannerView.rootViewController = window.rootViewController
 
                     let delegate = BannerDelegate(slot: slot)
+                    bannerView.paidEventHandler = { value in
+                        AdmobFunctions.dispatch("AdPaid", ["slot": slot, "format": "banner",
+                            "revenue_micros": NSDecimalNumber(decimal: value.value.decimalValue * 1_000_000).int64Value,
+                            "currency": value.currencyCode])
+                    }
                     bannerView.delegate = delegate
                     objc_setAssociatedObject(bannerView, &BannerDelegate.associationKey, delegate, .OBJC_ASSOCIATION_RETAIN)
 
                     BannerRegistry.shared.put(slot: slot, ad: bannerView)
                 }
 
-                let width = AdmobFunctions.keyWindow()?.bounds.width ?? UIScreen.main.bounds.width
-                bannerView.adSize = currentOrientationAnchoredAdaptiveBanner(width: width)
-                bannerView.load(AdmobInit.bannerRequest())
+                let request = AdmobInit.bannerRequest()
+                request.scene = window.windowScene
+                bannerView.load(request)
             }
 
             return AdmobFunctions.success()
@@ -153,6 +163,7 @@ enum AdmobFunctions {
             let position = (parameters["position"] as? String) ?? "bottom"
             let offset = (parameters["offset"] as? NSNumber)?.doubleValue ?? 0
             let safeArea = (parameters["safe_area"] as? Bool) ?? true
+            let rightInset = max(0, (parameters["right_inset"] as? NSNumber)?.doubleValue ?? 0)
 
             DispatchQueue.main.async {
                 guard let bannerView = BannerRegistry.shared.get(slot: slot) else {
@@ -165,14 +176,27 @@ enum AdmobFunctions {
                     return
                 }
                 guard let window = AdmobFunctions.keyWindow() else { return }
+                let availableWidth = max(1, window.bounds.width - rightInset)
+
+                guard bannerView.adSize.size.width <= availableWidth else {
+                    AdmobFunctions.dispatch("AdFailedToShow", [
+                        "slot": slot,
+                        "format": "banner",
+                        "errorMessage": "banner_exceeds_content_width",
+                    ])
+                    return
+                }
 
                 if let existing = BannerRegistry.shared.removeContainer(slot: slot) {
                     existing.removeFromSuperview()
                 }
 
                 bannerView.removeFromSuperview()
+                let container = UIView()
+                container.translatesAutoresizingMaskIntoConstraints = false
                 bannerView.translatesAutoresizingMaskIntoConstraints = false
-                window.addSubview(bannerView)
+                window.addSubview(container)
+                container.addSubview(bannerView)
 
                 // safeArea=true anchors to the safe-area guide (clears the notch /
                 // home indicator); false anchors to the raw window edge.
@@ -180,15 +204,19 @@ enum AdmobFunctions {
                 let bottomAnchor = safeArea ? window.safeAreaLayoutGuide.bottomAnchor : window.bottomAnchor
 
                 NSLayoutConstraint.activate([
-                    bannerView.centerXAnchor.constraint(equalTo: window.centerXAnchor),
-                    bannerView.widthAnchor.constraint(equalToConstant: bannerView.adSize.size.width),
-                    bannerView.heightAnchor.constraint(equalToConstant: bannerView.adSize.size.height),
+                    container.centerXAnchor.constraint(equalTo: window.centerXAnchor, constant: -rightInset / 2),
+                    container.widthAnchor.constraint(equalToConstant: bannerView.adSize.size.width),
+                    container.heightAnchor.constraint(equalToConstant: bannerView.adSize.size.height),
+                    bannerView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                    bannerView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                    bannerView.topAnchor.constraint(equalTo: container.topAnchor),
+                    bannerView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
                     position == "top"
-                        ? bannerView.topAnchor.constraint(equalTo: topAnchor, constant: offset)
-                        : bannerView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -offset),
+                        ? container.topAnchor.constraint(equalTo: topAnchor, constant: offset)
+                        : container.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -offset),
                 ])
 
-                BannerRegistry.shared.putContainer(slot: slot, container: bannerView)
+                BannerRegistry.shared.putContainer(slot: slot, container: container)
                 AdmobFunctions.dispatch("AdShown", ["slot": slot, "format": "banner"])
             }
 
@@ -305,7 +333,15 @@ enum AdmobFunctions {
                 return AdmobFunctions.notImplemented("LoadRewarded: unit_id missing")
             }
 
-            RewardedAd.load(with: unitId, request: Request()) { ad, error in
+            guard AdmobInit.canLoadBanner(),
+                  let customData = parameters["custom_data"] as? String,
+                  UUID(uuidString: customData) != nil else {
+                AdmobFunctions.dispatch("AdFailedToLoad", ["slot": slot, "format": "rewarded", "errorMessage": "admob_not_ready"])
+                return AdmobFunctions.notImplemented("admob_not_ready")
+            }
+            let request = AdmobInit.bannerRequest()
+            request.scene = AdmobFunctions.keyWindow()?.windowScene
+            RewardedAd.load(with: unitId, request: request) { ad, error in
                 if let error = error {
                     RewardedRegistry.shared.remove(slot: slot)
                     let nsError = error as NSError
@@ -318,6 +354,14 @@ enum AdmobFunctions {
                     return
                 }
                 guard let ad = ad else { return }
+                let verification = ServerSideVerificationOptions()
+                verification.customRewardText = customData
+                ad.serverSideVerificationOptions = verification
+                ad.paidEventHandler = { value in
+                    AdmobFunctions.dispatch("AdPaid", ["slot": slot, "format": "rewarded",
+                        "revenue_micros": NSDecimalNumber(decimal: value.value.decimalValue * 1_000_000).int64Value,
+                        "currency": value.currencyCode])
+                }
                 let delegate = RewardedDelegate(slot: slot)
                 ad.fullScreenContentDelegate = delegate
                 RewardedRegistry.shared.put(slot: slot, ad: ad, delegate: delegate)
@@ -343,6 +387,10 @@ enum AdmobFunctions {
                 return AdmobFunctions.notImplemented("ShowRewarded: slot missing")
             }
 
+            guard AdmobInit.canLoadBanner() else {
+                AdmobFunctions.dispatch("AdFailedToShow", ["slot": slot, "format": "rewarded", "errorMessage": "admob_not_ready"])
+                return AdmobFunctions.notImplemented("admob_not_ready")
+            }
             DispatchQueue.main.async {
                 guard let ad = RewardedRegistry.shared.get(slot: slot) else {
                     AdmobFunctions.dispatch("AdFailedToShow", [
@@ -700,6 +748,12 @@ private final class BannerDelegate: NSObject, BannerViewDelegate {
 
     func bannerView(_ bannerView: BannerView, didFailToReceiveAdWithError error: Error) {
         let nsError = error as NSError
+        NSLog("AdMob banner load failed (%ld): %@; ad=%@ window=%@ screen=%@ primary=%@",
+              nsError.code, error.localizedDescription,
+              String(describing: bannerView.adSize.size),
+              String(describing: AdmobFunctions.keyWindow()?.bounds.size ?? .zero),
+              String(describing: AdmobFunctions.keyWindow()?.windowScene?.screen.bounds.size ?? .zero),
+              String(describing: UIScreen.main.bounds.size))
         dispatch("AdFailedToLoad", [
             "slot": slot,
             "format": "banner",

@@ -18,6 +18,7 @@ use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Inertia\Testing\AssertableInertia as Assert;
 
 beforeEach(function (): void {
@@ -96,6 +97,31 @@ it('still records server errors when a network connection is available', functio
         ->and(SyncState::current()->last_error)->toBe('Temporarily unavailable.');
     Http::assertSentCount(1);
 });
+
+it('explains and logs sync errors without a server message and keeps changes for retry', function (string $body, int $status): void {
+    Http::preventStrayRequests();
+    Http::fake(['*/sync' => Http::response($body, $status)]);
+    Log::spy();
+    $log = DailyLog::query()->create(['date' => '2026-12-04', 'burned_calories' => 250]);
+
+    $this->postJson('/sync')->assertServiceUnavailable()->assertJsonPath('status', BuffApiStatus::Failed->name);
+
+    $this->assertDatabaseHas('sync_states', [
+        'cursor' => 0,
+        'last_error' => "Buff returned HTTP {$status}. Try again.",
+        'last_succeeded_at' => null,
+    ]);
+    $this->assertDatabaseHas('sync_outboxes', ['record_id' => $log->id]);
+    Log::shouldHaveReceived('warning')->once()->with('Buff sync request failed.', [
+        'status' => BuffApiStatus::Failed->name,
+        'http_status' => $status,
+        'code' => null,
+    ]);
+    Http::assertSentCount(1);
+})->with([
+    'gateway HTML' => ['<html>Bad Gateway</html>', 502],
+    'empty response' => ['', 503],
+]);
 
 it('shares pending and failed sync state with the app shell', function (): void {
     AppPreference::withoutEvents(fn () => AppPreference::current());

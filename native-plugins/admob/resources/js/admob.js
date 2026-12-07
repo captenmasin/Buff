@@ -1,6 +1,10 @@
 let endpoint = '/_admob/call';
 
 export const Events = {
+    AdPaid: 'BlessedZulu\\NativePhpAdmob\\Events\\AdPaid',
+    AdImpression: 'BlessedZulu\\NativePhpAdmob\\Events\\AdImpression',
+    AdDismissed: 'BlessedZulu\\NativePhpAdmob\\Events\\AdDismissed',
+    UserEarnedReward: 'BlessedZulu\\NativePhpAdmob\\Events\\UserEarnedReward',
     AdLoaded: 'BlessedZulu\\NativePhpAdmob\\Events\\AdLoaded',
     AdFailedToLoad: 'BlessedZulu\\NativePhpAdmob\\Events\\AdFailedToLoad',
     AdShown: 'BlessedZulu\\NativePhpAdmob\\Events\\AdShown',
@@ -97,6 +101,16 @@ async function waitForNativeResult(outcomes, start, matches = () => true) {
 }
 
 export const Admob = {
+    async observe(listener) {
+        const {On, Off} = await import('#nativephp');
+        const names = {AdLoaded: 'loaded', AdFailedToLoad: 'load_failed', AdShown: 'shown', AdFailedToShow: 'show_failed', AdImpression: 'impression', AdPaid: 'paid', UserEarnedReward: 'reward_earned'};
+        const listeners = Object.entries(names).map(([event, name]) => {
+            const callback = payload => listener(name, normalizePayload(payload));
+            On(Events[event], callback);
+            return {event: Events[event], callback};
+        });
+        return () => listeners.forEach(({event, callback}) => Off(event, callback));
+    },
     enabled: () => call({kind: 'lifecycle', action: 'enabled'}).then((result) => result.enabled === true),
     configurePolicy: (policy) => call({
         kind: 'lifecycle',
@@ -107,12 +121,12 @@ export const Admob = {
     }),
     initialize: () => call({kind: 'lifecycle', action: 'initialize'}),
     banner: (slot) => ({
-        load: () => waitForNativeResult(
+        load: (rightInset = 0) => waitForNativeResult(
             {[Events.AdLoaded]: true, [Events.AdFailedToLoad]: false},
-            () => call({kind: 'ad', format: 'banner', slot, action: 'load'}),
+            () => call({kind: 'ad', format: 'banner', slot, action: 'load', right_inset: rightInset}),
             (payload) => payload.slot === slot && payload.format === 'banner',
         ),
-        show: (position = 'bottom', offset = null) => waitForNativeResult(
+        show: (position = 'bottom', offset = null, rightInset = 0) => waitForNativeResult(
             {[Events.AdShown]: true, [Events.AdFailedToShow]: false},
             () => call({
                 kind: 'ad',
@@ -120,11 +134,38 @@ export const Admob = {
                 slot,
                 action: 'show',
                 position,
+                right_inset: rightInset,
                 ...(offset == null ? {} : {offset}),
             }),
             (payload) => payload.slot === slot && payload.format === 'banner',
         ),
         hide: () => call({kind: 'ad', format: 'banner', slot, action: 'hide'}),
+    }),
+    rewarded: (slot) => ({
+        load: (customData) => waitForNativeResult(
+            {[Events.AdLoaded]: true, [Events.AdFailedToLoad]: false},
+            () => call({kind: 'ad', format: 'rewarded', slot, action: 'load', custom_data: customData}),
+            payload => payload.slot === slot && payload.format === 'rewarded',
+        ),
+        async show(customData) {
+            const {On, Off} = await import('#nativephp');
+            let earned = false;
+            const listener = (payload) => {
+                const reward = normalizePayload(payload);
+                if (reward.slot === slot && reward.format === 'rewarded') earned = true;
+            };
+            On(Events.UserEarnedReward, listener);
+            try {
+                const result = await waitForNativeResult(
+                    {[Events.AdDismissed]: true, [Events.AdFailedToShow]: false},
+                    () => call({kind: 'ad', format: 'rewarded', slot, action: 'show', custom_data: customData}),
+                    payload => payload.slot === slot && payload.format === 'rewarded',
+                );
+                return {...result, earned};
+            } finally {
+                Off(Events.UserEarnedReward, listener);
+            }
+        },
     }),
     ump: {
         requestInfo: () => waitForNativeResult(

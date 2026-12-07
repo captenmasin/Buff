@@ -53,7 +53,7 @@ it('proxies a bounded multipart analysis without exposing the bearer token to Vu
         ->assertJsonPath('analysis.draft.name', 'Chicken rice bowl')
         ->assertJsonPath('quota_remaining', 4);
 
-    Http::assertSent(fn (ClientRequest $request): bool => $request->url() === 'https://api.usebuff.app/api/v1/meal-analyses'
+    Http::assertSent(fn (ClientRequest $request): bool => $request->url() === 'https://api.usebuff.app/api/v2/meal-analyses'
         && $request->hasHeader('Authorization', 'Bearer photo-token')
         && $request->hasFile('photos[]', filename: 'meal.jpg'));
 });
@@ -98,7 +98,7 @@ it('sends nutrition label photos to the label reader and preserves printed nutri
         ->assertJsonPath('analysis.draft.calories', 180)
         ->assertJsonPath('analysis.draft.portion_unit', 'serving');
 
-    Http::assertSent(fn (ClientRequest $request): bool => $request->url() === 'https://api.usebuff.app/api/v1/nutrition-labels'
+    Http::assertSent(fn (ClientRequest $request): bool => $request->url() === 'https://api.usebuff.app/api/v2/nutrition-labels'
         && $request->hasHeader('Authorization', 'Bearer photo-token')
         && $request->hasFile('photos[]'));
     Http::assertSentCount(1);
@@ -170,7 +170,7 @@ it('proxies a follow-up correction to revise the draft', function (): void {
         'correction' => 'It was blue cheese, not feta.',
     ])->assertOk()->assertJsonPath('analysis.draft.name', 'Chicken and blue cheese salad');
 
-    Http::assertSent(fn (ClientRequest $request): bool => $request->url() === "https://api.usebuff.app/api/v1/meal-analyses/{$analysisId}/follow-up"
+    Http::assertSent(fn (ClientRequest $request): bool => $request->url() === "https://api.usebuff.app/api/v2/meal-analyses/{$analysisId}/follow-up"
         && $request['correction'] === 'It was blue cheese, not feta.');
 });
 
@@ -340,4 +340,15 @@ it('proxies cancellation and temporary meal photo URLs without storing them', fu
         ->assertJsonPath('photos.0.url', $temporaryUrl);
 
     expect(json_encode($meal->fresh()->getAttributes()))->not->toContain($temporaryUrl);
+});
+
+it('forwards a rewarded scan credit only to the meal photo endpoint', function (): void {
+    Http::preventStrayRequests();
+    Http::fake(['*/meal-analyses' => Http::response(['analysis' => ['id' => 'draft']], 201)]);
+    $id = '10000000-0000-4000-8000-000000000001';
+    $this->post('/meal-analyses', ['photos' => [UploadedFile::fake()->image('meal.jpg')], 'rewarded_scan_id' => $id])->assertOk();
+    Http::assertSent(fn (ClientRequest $request): bool => str_ends_with($request->url(), '/meal-analyses') && $request->hasFile('rewarded_scan_id', $id));
+    $this->withHeader('Accept', 'application/json')->post('/meal-analyses', ['kind' => 'nutrition_label', 'photos' => [UploadedFile::fake()->image('label.jpg')], 'rewarded_scan_id' => $id])
+        ->assertUnprocessable()->assertJsonValidationErrors('rewarded_scan_id');
+    Http::assertSentCount(1);
 });

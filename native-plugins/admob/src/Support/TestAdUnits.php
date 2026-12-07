@@ -20,13 +20,16 @@ class TestAdUnits
 {
     public const BANNER = 'ca-app-pub-3940256099942544/6300978111';
 
+    public const BANNER_IOS = 'ca-app-pub-3940256099942544/2435281174';
+
     public const INTERSTITIAL = 'ca-app-pub-3940256099942544/1033173712';
+
+    public const REWARDED_IOS = 'ca-app-pub-3940256099942544/1712485313';
 
     public const REWARDED = 'ca-app-pub-3940256099942544/5224354917';
 
     public const REWARDED_INTERSTITIAL = 'ca-app-pub-3940256099942544/5354046379';
 
-    // App Open test IDs are the only ones that differ per platform.
     public const APP_OPEN_ANDROID = 'ca-app-pub-3940256099942544/9257395921';
 
     public const APP_OPEN_IOS = 'ca-app-pub-3940256099942544/5662855259';
@@ -50,12 +53,19 @@ class TestAdUnits
     }
 
     /**
-     * Like for(), but resolves the platform-specific test ID where it matters.
-     * Only App Open diverges across platforms; every other format is universal,
-     * so they fall through to for(). $platform is 'ios' | 'android' | null.
+     * Resolves platform-specific demo units for banners and App Open.
+     * $platform is 'ios' | 'android' | null.
      */
     public static function forPlatform(string $format, ?string $platform): string
     {
+        if ($format === 'banner' && $platform === 'ios') {
+            return self::BANNER_IOS;
+        }
+
+        if ($format === 'rewarded' && $platform === 'ios') {
+            return self::REWARDED_IOS;
+        }
+
         if ($format === 'app_open') {
             return $platform === 'ios' ? self::APP_OPEN_IOS : self::APP_OPEN_ANDROID;
         }

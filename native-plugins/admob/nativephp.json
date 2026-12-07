@@ -70,6 +70,16 @@
             "name": "Admob.AttStatus",
             "ios": "AdmobFunctions.AttStatus",
             "android": "com.blessedzulu.nativephp.admob.AdmobFunctions.AttStatus"
+        },
+        {
+            "name": "Admob.LoadRewarded",
+            "ios": "AdmobFunctions.LoadRewarded",
+            "android": "com.blessedzulu.nativephp.admob.AdmobFunctions.LoadRewarded"
+        },
+        {
+            "name": "Admob.ShowRewarded",
+            "ios": "AdmobFunctions.ShowRewarded",
+            "android": "com.blessedzulu.nativephp.admob.AdmobFunctions.ShowRewarded"
         }
     ],
     "events": [
@@ -83,7 +93,11 @@
         "BlessedZulu\\NativePhpAdmob\\Events\\ConsentChanged",
         "BlessedZulu\\NativePhpAdmob\\Events\\PrivacyOptionsFormDismissed",
         "BlessedZulu\\NativePhpAdmob\\Events\\TrackingAuthorizationGranted",
-        "BlessedZulu\\NativePhpAdmob\\Events\\TrackingAuthorizationDenied"
+        "BlessedZulu\\NativePhpAdmob\\Events\\TrackingAuthorizationDenied",
+        "BlessedZulu\\NativePhpAdmob\\Events\\AdImpression",
+        "BlessedZulu\\NativePhpAdmob\\Events\\AdDismissed",
+        "BlessedZulu\\NativePhpAdmob\\Events\\UserEarnedReward",
+        "BlessedZulu\\NativePhpAdmob\\Events\\AdPaid"
     ],
     "android": {
         "permissions": [
@@ -112,8 +126,14 @@
         },
         "dependencies": {
             "pods": [
-                {"name": "Google-Mobile-Ads-SDK", "version": "~> 13.4"},
-                {"name": "GoogleUserMessagingPlatform", "version": "~> 2.7"}
+                {
+                    "name": "Google-Mobile-Ads-SDK",
+                    "version": "~> 13.4"
+                },
+                {
+                    "name": "GoogleUserMessagingPlatform",
+                    "version": "~> 2.7"
+                }
             ]
         },
         "min_version": "18.0"

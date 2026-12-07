@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace BlessedZulu\NativePhpAdmob\Builders;
 
-use Illuminate\Support\Facades\Log;
-
 class RewardedAd extends AdBuilder
 {
     public const FORMAT = 'rewarded';
@@ -15,9 +13,9 @@ class RewardedAd extends AdBuilder
         return self::FORMAT;
     }
 
-    public function load(): self
+    public function load(string $customData = ''): self
     {
-        $this->dispatch('Admob.LoadRewarded');
+        $this->dispatch('Admob.LoadRewarded', ['custom_data' => $customData]);
 
         return $this;
     }
@@ -29,21 +27,25 @@ class RewardedAd extends AdBuilder
         return (bool) ($response['data']['ready'] ?? false);
     }
 
-    public function show(): self
+    public function show(string $customData = ''): self
     {
-        if (! $this->manager->canRequestAds()) {
-            Log::warning('Admob: rewarded show() skipped, consent not granted.', ['slot' => $this->slot]);
-
-            return $this;
-        }
-
-        if (! $this->passesFrequencyCap()) {
-            return $this;
-        }
-
-        $this->dispatch('Admob.ShowRewarded');
-        $this->recordShow();
+        $this->present($customData);
 
         return $this;
+    }
+
+    /** @return array{success: bool, data?: mixed, error?: ?string} */
+    public function present(string $customData): array
+    {
+        if (! $this->passesFrequencyCap()) {
+            return ['success' => false, 'error' => 'ad_show_throttled'];
+        }
+
+        $result = $this->dispatch('Admob.ShowRewarded', ['custom_data' => $customData]);
+        if (($result['success'] ?? false) === true) {
+            $this->recordShow();
+        }
+
+        return $result;
     }
 }

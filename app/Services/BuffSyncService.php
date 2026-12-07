@@ -22,6 +22,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Native\Mobile\AsyncTask;
 use Native\Mobile\PendingAsyncTask;
@@ -183,7 +184,15 @@ class BuffSyncService
                 }
 
                 if ($response->status !== BuffApiStatus::ConnectionFailed) {
-                    $state->update(['last_error' => $response->message ?? $response->code ?? $response->status->name]);
+                    $state->update(['last_error' => $response->message ?? $response->code
+                        ?? ($response->httpStatus !== null
+                            ? "Buff returned HTTP {$response->httpStatus}. Try again."
+                            : 'Buff could not sync. Try again.')]);
+                    Log::warning('Buff sync request failed.', [
+                        'status' => $response->status->name,
+                        'http_status' => $response->httpStatus,
+                        'code' => $response->code,
+                    ]);
                 }
 
                 return $response;

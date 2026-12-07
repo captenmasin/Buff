@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AccountController;
+use App\Http\Controllers\AdEventController;
 use App\Http\Controllers\AppleHealthController;
 use App\Http\Controllers\BodyMetricPhotoController;
 use App\Http\Controllers\BrowserOfflineFoodController;
@@ -20,6 +21,7 @@ use App\Http\Controllers\ProgressPhotoController;
 use App\Http\Controllers\QuickLogController;
 use App\Http\Controllers\RecipeController;
 use App\Http\Controllers\ReminderController;
+use App\Http\Controllers\RewardedScanController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\SubscriptionController;
 use App\Http\Controllers\SyncController;
@@ -68,6 +70,8 @@ Route::middleware(EnsureBuffAccount::class)->group(function (): void {
     Route::get('/', DashboardController::class);
     Route::get('/workouts', DashboardController::class)->name('workouts.index');
     Route::get('/weekly', WeeklySummaryController::class);
+    Route::post('/ad-events', AdEventController::class);
+    Route::match(['get', 'post'], '/rewarded-scans', RewardedScanController::class);
     Route::get('/macros/{macro}', MacroController::class);
 
     Route::get('/goals', fn (Request $request): RedirectResponse => redirect()->route('settings.goals', $request->query()));

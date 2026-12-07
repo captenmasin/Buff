@@ -21,6 +21,7 @@ import com.google.android.gms.ads.appopen.AppOpenAd
 import com.google.android.gms.ads.interstitial.InterstitialAd
 import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
 import com.google.android.gms.ads.rewarded.RewardedAd
+import com.google.android.gms.ads.rewarded.ServerSideVerificationOptions
 import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
 import com.google.android.gms.ads.rewardedinterstitial.RewardedInterstitialAd
 import com.google.android.gms.ads.rewardedinterstitial.RewardedInterstitialAdLoadCallback
@@ -76,9 +77,9 @@ object AdmobFunctions {
         }
     }
 
-    private fun adaptiveBannerSize(activity: FragmentActivity): AdSize {
+    private fun adaptiveBannerSize(activity: FragmentActivity, rightInsetDp: Int): AdSize {
         val display = activity.resources.displayMetrics
-        val widthDp = (display.widthPixels / display.density).toInt()
+        val widthDp = ((display.widthPixels / display.density).toInt() - rightInsetDp).coerceAtLeast(1)
         return AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(activity, widthDp)
     }
 
@@ -135,6 +136,7 @@ object AdmobFunctions {
         override fun execute(parameters: Map<String, Any>): Map<String, Any> {
             val slot = parameters["slot"] as? String ?: return notImplemented("LoadBanner: slot missing")
             val unitId = parameters["unit_id"] as? String ?: return notImplemented("LoadBanner: unit_id missing")
+            val rightInsetDp = ((parameters["right_inset"] as? Number)?.toInt() ?: 0).coerceAtLeast(0)
 
             if (!AdmobInit.canLoadBanner(activity)) {
                 dispatchEvent(activity, "AdFailedToLoad", mapOf(
@@ -147,10 +149,18 @@ object AdmobFunctions {
             }
 
             runOnUiThread {
-                val existing = BannerRegistry.get(slot)
+                val size = adaptiveBannerSize(activity, rightInsetDp)
+                val existing = BannerRegistry.get(slot)?.takeIf { it.adSize == size }
+                if (existing == null) {
+                    BannerRegistry.remove(slot)
+                }
                 val adView = existing ?: AdView(activity).also { newAdView ->
-                    newAdView.setAdSize(adaptiveBannerSize(activity))
+                    newAdView.setAdSize(size)
                     newAdView.adUnitId = unitId
+                    newAdView.setOnPaidEventListener { value ->
+                        dispatchEvent(activity, "AdPaid", mapOf("slot" to slot, "format" to "banner",
+                            "revenue_micros" to value.valueMicros, "currency" to value.currencyCode))
+                    }
                     newAdView.adListener = object : AdListener() {
                         override fun onAdLoaded() {
                             dispatchEvent(activity, "AdLoaded", mapOf(
@@ -204,6 +214,7 @@ object AdmobFunctions {
             val position = (parameters["position"] as? String) ?: "bottom"
             val offsetDp = (parameters["offset"] as? Number)?.toInt() ?: 0
             val safeArea = parameters["safe_area"] as? Boolean ?: true
+            val rightInsetDp = ((parameters["right_inset"] as? Number)?.toInt() ?: 0).coerceAtLeast(0)
 
             runOnUiThread {
                 val adView = BannerRegistry.get(slot) ?: run {
@@ -227,6 +238,16 @@ object AdmobFunctions {
                 (adView.parent as? ViewGroup)?.removeView(adView)
 
                 val decorContent = activity.findViewById<ViewGroup>(android.R.id.content)
+                val rightInsetPx = (rightInsetDp * activity.resources.displayMetrics.density).toInt()
+
+                if ((adView.adSize?.getWidthInPixels(activity) ?: 0) > (decorContent?.width ?: 0) - rightInsetPx) {
+                    dispatchEvent(activity, "AdFailedToShow", mapOf(
+                        "slot" to slot,
+                        "format" to "banner",
+                        "errorMessage" to "banner_exceeds_content_width",
+                    ))
+                    return@runOnUiThread
+                }
 
                 // Inset past the OS system bars (status bar / nav-or-gesture bar)
                 // so the banner isn't clipped behind them. The configured offset
@@ -247,6 +268,7 @@ object AdmobFunctions {
                 ).apply {
                     gravity = if (position == "top") Gravity.TOP else Gravity.BOTTOM
                     if (position == "top") topMargin = offsetPx else bottomMargin = offsetPx
+                    rightMargin = rightInsetPx
                 }
 
                 val adViewParams = FrameLayout.LayoutParams(
@@ -405,13 +427,23 @@ object AdmobFunctions {
             val slot = parameters["slot"] as? String ?: return notImplemented("LoadRewarded: slot missing")
             val unitId = parameters["unit_id"] as? String ?: return notImplemented("LoadRewarded: unit_id missing")
 
+            val customData = parameters["custom_data"] as? String
+            if (!AdmobInit.canLoadBanner(activity) || customData == null || !Regex("[a-fA-F0-9-]{36}").matches(customData)) {
+                dispatchEvent(activity, "AdFailedToLoad", mapOf("slot" to slot, "format" to "rewarded", "errorMessage" to "admob_not_ready"))
+                return failure("admob_not_ready")
+            }
             runOnUiThread {
                 RewardedAd.load(
                     activity,
                     unitId,
-                    AdRequest.Builder().build(),
+                    AdmobInit.bannerRequest(),
                     object : RewardedAdLoadCallback() {
                         override fun onAdLoaded(ad: RewardedAd) {
+                            ad.setServerSideVerificationOptions(ServerSideVerificationOptions.Builder().setCustomData(customData).build())
+                            ad.setOnPaidEventListener { value ->
+                                dispatchEvent(activity, "AdPaid", mapOf("slot" to slot, "format" to "rewarded",
+                                    "revenue_micros" to value.valueMicros, "currency" to value.currencyCode))
+                            }
                             RewardedRegistry.put(slot, ad)
                             dispatchEvent(activity, "AdLoaded", mapOf("slot" to slot, "format" to "rewarded"))
                         }
@@ -448,6 +480,10 @@ object AdmobFunctions {
         override fun execute(parameters: Map<String, Any>): Map<String, Any> {
             val slot = parameters["slot"] as? String ?: return notImplemented("ShowRewarded: slot missing")
 
+            if (!AdmobInit.canLoadBanner(activity)) {
+                dispatchEvent(activity, "AdFailedToShow", mapOf("slot" to slot, "format" to "rewarded", "errorMessage" to "admob_not_ready"))
+                return failure("admob_not_ready")
+            }
             runOnUiThread {
                 val ad = RewardedRegistry.get(slot) ?: run {
                     dispatchEvent(

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Buff store screenshot</title>
+<style>
+@font-face{font-family:Plex;src:url('__FONT_DATA_URL__');font-weight:600}
+*{box-sizing:border-box}html,body{margin:0;overflow:hidden;background:#b6ff51;color:#0f1125;font-family:Plex,sans-serif}
+.artwork{position:relative;width:var(--w);height:var(--h);overflow:hidden;isolation:isolate;background:#b6ff51}
+.background{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none}
+h1{position:absolute;margin:0;line-height:1.01;font-weight:600;letter-spacing:-.055em;z-index:3}
+h1 span{display:block;white-space:nowrap}
+.device{position:absolute;background:linear-gradient(110deg,#373a40,#11131a 40%,#292d36);box-shadow:inset 0 0 0 2px #8d9195,0 var(--shadow-y) var(--shadow-blur) #23340640}
+.display{position:relative;width:100%;padding:0;overflow:hidden;isolation:isolate;clip-path:inset(0 round var(--screen-radius));border-radius:var(--screen-radius);background:transparent}
+.native{display:block;width:100%;height:auto;aspect-ratio:var(--native-ratio)}
+</style></head><body>
+<main class="artwork"><img class="background" alt="" aria-hidden="true"><h1></h1><div class="device"><div class="display"><img class="native" alt=""></div></div></main>
+<script id="capture-config" type="application/json">__CAPTURE_CONFIG__</script>
+<script>
+const c=JSON.parse(document.getElementById('capture-config').textContent);
+const W=c.width,H=c.height,wide=W/H>1.15,compact=!wide&&H/W<1.6,portrait=!wide&&!compact,shortPhone=portrait&&H/W<1.9;
+const artwork=document.querySelector('.artwork'),heading=document.querySelector('h1'),device=document.querySelector('.device'),display=document.querySelector('.display'),image=document.querySelector('.native'),background=document.querySelector('.background');
+artwork.style.setProperty('--w',W+'px');artwork.style.setProperty('--h',H+'px');document.documentElement.style.width=W+'px';document.documentElement.style.height=H+'px';
+artwork.style.setProperty('--native-ratio',W+'/'+H);
+artwork.style.setProperty('--shadow-y',W/24+'px');artwork.style.setProperty('--shadow-blur',W*110/1080+'px');
+background.src=c.background;image.src=c.capture;image.width=W;image.height=H;image.alt=c.headings.join(' ');
+const margin=portrait?W*70/1080:W*.06;
+let font=portrait?W*(shortPhone?.108:130/1080):compact?W*.085:Math.min(W*.095,H*.18);
+Object.assign(heading.style,{left:margin+'px',top:H*(portrait?140/2348:compact?.05:.065)+'px',width:W-2*margin+'px',fontSize:font+'px'});
+for(const line of wide?[c.headings.join(' ')]:c.headings){const span=document.createElement('span');span.textContent=line;heading.append(span);}
+const frameW=W*(portrait?(shortPhone?.82:948/1080):compact&&W/H<=.9?.86:.9),bezel=portrait?W/60:Math.min(W,H)*.012,innerW=frameW-2*bezel,imageH=innerW*H/W;
+let outerRadius=portrait?frameW*142/948:Math.min(frameW,imageH+2*bezel)*.085,innerRadius=outerRadius-bezel;
+artwork.style.setProperty('--screen-radius',innerRadius+'px');
+Object.assign(device.style,{left:(W-frameW)/2+'px',width:frameW+'px',padding:bezel+'px',borderRadius:outerRadius+'px'});
+window.artworkReady=(async()=>{
+ await document.fonts.ready;await Promise.all([background.decode(),image.decode()]);
+ if(image.naturalWidth!==W||image.naturalHeight!==H)throw new Error('Capture dimensions do not match canvas');
+ // Fit the corner mask around original status-bar pixels; never insert display space.
+ let cornerLimit=Infinity;
+ if(/^(android|ipad)/.test(c.variant)){
+  const strip=document.createElement('canvas'),stripH=Math.ceil(Math.min(W,H)*.04);strip.width=W;strip.height=stripH;
+  const ctx=strip.getContext('2d',{willReadFrequently:true});ctx.drawImage(image,0,0);
+  const pixels=ctx.getImageData(0,0,W,stripH).data,mid=Math.floor(W/2)*4,bg=[pixels[mid],pixels[mid+1],pixels[mid+2]];
+  for(let y=0;y<stripH;y++)for(let x=0;x<W;x++){
+   if(x>W*.15&&x<W*.85)continue;
+   const i=(y*W+x)*4;if(pixels[i+3]<240)continue;
+   const contrast=Math.abs(pixels[i]-bg[0])+Math.abs(pixels[i+1]-bg[1])+Math.abs(pixels[i+2]-bg[2]);if(contrast<100)continue;
+   const dx=Math.min(x+.5,W-x-.5),dy=y+.5;cornerLimit=Math.min(cornerLimit,(dx+dy+Math.sqrt(2*dx*dy))*innerW/W-2);
+  }
+  innerRadius=Math.max(0,Math.min(innerRadius,cornerLimit));outerRadius=innerRadius+bezel;
+  artwork.style.setProperty('--screen-radius',innerRadius+'px');device.style.borderRadius=outerRadius+'px';
+ }
+ const max=Math.max(...[...heading.children].map(s=>s.scrollWidth)),available=heading.clientWidth;
+ if(max>available){font*=available/max;heading.style.fontSize=font+'px';}
+ const title=heading.getBoundingClientRect(),nominalTop=H*(portrait?590/2348:compact?(W/H>.9?.28:.2):.25),gap=portrait?W*24/1080:Math.min(W,H)*.024;
+ device.style.top=Math.max(nominalTop,title.bottom+gap)+'px';
+ const frame=device.getBoundingClientRect(),native=image.getBoundingClientRect();
+ return {width:W,height:H,frame:{x:frame.x,y:frame.y,right:frame.right,bottom:frame.bottom},title:{bottom:title.bottom,right:title.right},font,bezel,displayInset:native.y-display.getBoundingClientRect().y,paddingTop:parseFloat(getComputedStyle(display).paddingTop),screenRadius:innerRadius,cornerLimit,ratio:native.width/native.height,nativeTop:native.y,croppedBottom:Math.max(0,frame.bottom-H),headingFits:[...heading.children].every(s=>s.scrollWidth<=s.clientWidth+1)};
+})();
+</script></body></html>

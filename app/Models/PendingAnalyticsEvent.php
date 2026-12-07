@@ -18,12 +18,13 @@ class PendingAnalyticsEvent extends Model
         'id',
         'account_id',
         'name',
+        'metadata',
         'occurred_at',
     ];
 
     protected function casts(): array
     {
-        return ['occurred_at' => 'datetime'];
+        return ['occurred_at' => 'datetime', 'metadata' => 'array'];
     }
 
     public function getDateFormat(): string

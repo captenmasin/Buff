@@ -18,13 +18,14 @@ class MealAnalysisController extends Controller
         $normalizer->normalize($request);
 
         $validated = $request->validate([
+            'rewarded_scan_id' => ['nullable', 'uuid', 'prohibited_if:kind,nutrition_label'],
             'kind' => ['sometimes', Rule::in(['meal', 'nutrition_label'])],
             'photos' => ['required', 'array', 'min:1', $request->input('kind') === 'nutrition_label' ? 'max:1' : 'max:3'],
             'photos.*' => ['required', File::image()->types(['jpg', 'jpeg', 'png', 'webp'])->max(5 * 1024)],
             'note' => ['nullable', 'string', 'max:1000'],
         ]);
 
-        return $this->buffApiResponse($api->analyzeMeal($validated['photos'], $validated['note'] ?? null, $validated['kind'] ?? 'meal'));
+        return $this->buffApiResponse($api->analyzeMeal($validated['photos'], $validated['note'] ?? null, $validated['kind'] ?? 'meal', $validated['rewarded_scan_id'] ?? null));
     }
 
     public function destroy(string $analysis, BuffApiClient $api): JsonResponse

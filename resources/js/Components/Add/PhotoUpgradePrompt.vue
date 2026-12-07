@@ -1,17 +1,82 @@
 <script setup lang="ts">
+import {onMounted, onUnmounted, ref} from 'vue';
+import axios from 'axios';
+import {subscriptionPlatform} from '../../subscriptions';
+import {showRewardedMealScan, type AdAudience} from '../../ads';
 import BuffPlus from '../BuffPlus.vue';
 import {Link} from '@inertiajs/vue3';
 import {PhArrowRight as ArrowRight} from '@phosphor-icons/vue';
 import {publicAssetUrl} from '../../publicAssetUrl';
 import Button from '../ui/button/Button.vue';
 
-defineProps<{
+const props = defineProps<{
     kind: 'meal' | 'nutrition_label';
+    audience: AdAudience;
 }>();
 
 const emit = defineEmits<{
     upgrade: [];
+    unlocked: [creditId: string];
+    busy: [busy: boolean];
 }>();
+const available = ref(false);
+const ready = ref(false);
+const busy = ref(false);
+const error = ref('');
+const status = ref('');
+let disposed = false;
+let platform: 'ios' | 'android' | 'unsupported' = 'unsupported';
+
+onMounted(async () => {
+    if (props.kind !== 'meal') return;
+    platform = await subscriptionPlatform();
+    if (disposed || platform === 'unsupported') return;
+    try {
+        const {data} = await axios.get(`/rewarded-scans?${new URLSearchParams({platform})}`);
+        if (!disposed) {
+            available.value = data.available === true;
+            ready.value = data.verified === true;
+        }
+    } catch {
+        // Keep the existing subscription option when the offer is unavailable.
+    }
+});
+onUnmounted(() => { disposed = true; });
+
+async function unlockScan() {
+    if (busy.value || platform === 'unsupported') return;
+    busy.value = true;
+    emit('busy', true);
+    error.value = '';
+    status.value = 'Preparing ad…';
+    try {
+        let {data} = await axios.post('/rewarded-scans', {platform});
+        if (!data.available || !data.id) throw new Error('A free scan is not available right now.');
+        if (!data.verified) {
+            if (!await showRewardedMealScan(props.audience, data.id)) {
+                throw new Error('The ad was not completed. You can try again when an ad is available.');
+            }
+            status.value = 'Confirming your scan…';
+            const creditId = data.id;
+            for (let attempt = 0; attempt < 15 && !disposed; attempt++) {
+                ({data} = await axios.get(`/rewarded-scans?${new URLSearchParams({platform})}`));
+                if (data.verified && data.id === creditId) break;
+                await new Promise(resolve => setTimeout(resolve, 2000));
+            }
+            if (!data.verified || data.id !== creditId) {
+                throw new Error('Your scan is still being confirmed. Try again shortly; a confirmed scan won’t require another ad.');
+            }
+        }
+        if (!disposed) emit('unlocked', data.id);
+    } catch (exception) {
+        if (!disposed) error.value = axios.isAxiosError(exception)
+            ? exception.response?.data?.message || 'Could not confirm your scan. Check your connection and try again.'
+            : exception instanceof Error ? exception.message : 'Could not unlock a scan. Try again.';
+    } finally {
+        busy.value = false;
+        emit('busy', false);
+    }
+}
 </script>
 
 <template>
@@ -63,7 +128,15 @@ const emit = defineEmits<{
             <p class="text-sm leading-normal text-muted-foreground"><BuffPlus :text="kind === 'nutrition_label' ? 'Buff+ reads calories, macros and serving sizes from the label. Review the values before saving.' : 'Buff+ estimates calories and macros from your meal photos. Review and edit before you log.'" /></p>
         </div>
 
-        <Button :as="Link" href="/settings/subscription" class="mt-auto w-full" @start="emit('upgrade')">
+        <div v-if="available" class="mt-auto flex flex-col gap-2">
+            <Button type="button" class="w-full" :disabled="busy" @click="unlockScan">
+                {{ busy ? status : ready ? 'Use your free meal scan' : 'Watch an ad for 1 meal scan' }}
+            </Button>
+            <p class="text-center text-xs text-muted-foreground">One free scan per day.</p>
+            <p v-if="busy" role="status" class="sr-only">{{ status }}</p>
+            <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
+        </div>
+        <Button :as="Link" href="/settings/subscription" :disabled="busy" :class="available ? 'w-full' : 'mt-auto w-full'" @start="emit('upgrade')">
             <BuffPlus text="View Buff+" /> <ArrowRight :size="18" aria-hidden="true" />
         </Button>
     </div>

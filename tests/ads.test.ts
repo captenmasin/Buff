@@ -7,6 +7,7 @@ import {
     hideAppShellBanner,
     isAdRoute,
     showAdPrivacyOptions,
+    showRewardedMealScan,
     type AdAudience,
 } from '../resources/js/ads.ts';
 
@@ -18,9 +19,12 @@ function fakeAdmob(options: {
     requestConsent?: () => Promise<ConsentResult>;
     trackingStatus?: TrackingStatus;
     loadResults?: BannerResult[];
+    rewardEarned?: boolean;
+    rewardLoadOk?: boolean;
 } = {}) {
     const calls: string[] = [];
     const policies: Policy[] = [];
+    const insets = {load: [] as number[], show: [] as number[]};
     const loadResults = [...(options.loadResults ?? [{ok: true, height: 50}])];
     const api: AdmobApi = {
         async enabled() {
@@ -38,18 +42,26 @@ function fakeAdmob(options: {
         },
         banner() {
             return {
-                async load() {
+                async load(rightInset = 0) {
                     calls.push('load');
+                    insets.load.push(rightInset);
                     return loadResults.shift() ?? {ok: true, height: 50};
                 },
-                async show() {
+                async show(_position, _offset, rightInset = 0) {
                     calls.push('show');
+                    insets.show.push(rightInset);
                     return {ok: true};
                 },
                 async hide() {
                     calls.push('hide');
                     return {ok: true};
                 },
+            };
+        },
+        rewarded() {
+            return {
+                load: async () => { calls.push('reward:load'); return {ok: options.rewardLoadOk ?? true}; },
+                show: async () => { calls.push('reward:show'); return {ok: true, earned: options.rewardEarned ?? true}; },
             };
         },
         ump: {
@@ -89,7 +101,7 @@ function fakeAdmob(options: {
         },
     };
 
-    return {api, calls, policies};
+    return {api, calls, policies, insets};
 }
 
 function harness(options: {
@@ -102,6 +114,7 @@ function harness(options: {
     const admob = options.admob ?? fakeAdmob();
     const heights: number[] = [];
     let bridgeLoads = 0;
+    let now = 0;
     const coordinator = createAdCoordinator({
         platform: async () => options.platform ?? 'android',
         loadBridge: async () => {
@@ -112,6 +125,7 @@ function harness(options: {
             ? {data: {subscription: {entitled: options.entitled}}}
             : nonEntitled),
         setBannerHeight: (height) => heights.push(height),
+        now: () => now,
     });
     const input = {
         account: {id: 'account-1'},
@@ -120,12 +134,24 @@ function harness(options: {
         bottomOffset: 64,
     } as const;
 
-    return {admob, coordinator, heights, input, bridgeLoads: () => bridgeLoads};
+    return {admob, coordinator, heights, input, bridgeLoads: () => bridgeLoads, advance: () => { now += 60_001; }};
 }
 
-test('allowlists only the three exact top-level routes', () => {
+test('sizes and positions banners inside the content when a right rail is present', async () => {
+    const state = harness();
+
+    await state.coordinator.reconcile({...state.input, rightInset: 88});
+    await state.coordinator.reconcile({...state.input, rightInset: 0});
+
+    assert.deepEqual(state.admob.insets, {load: [88, 0], show: [88, 0]});
+});
+
+test('allowlists the four browsing routes and keeps goals and editors ad-free', () => {
     assert.equal(isAdRoute('/'), true);
-    assert.equal(isAdRoute('/settings/goals?tab=macros'), true);
+    assert.equal(isAdRoute('/settings/goals?tab=macros'), false);
+    assert.equal(isAdRoute('/workouts'), true);
+    assert.equal(isAdRoute('/weekly'), true);
+    assert.equal(isAdRoute('/workouts/1/edit'), false);
     assert.equal(isAdRoute('/progress'), true);
     assert.equal(isAdRoute('/?add=food&scan=1'), false);
     assert.equal(isAdRoute('/settings/goals/edit'), false);
@@ -209,6 +235,7 @@ test('a later subscription hides the existing banner without another load', asyn
     }});
 
     await state.coordinator.reconcile(state.input);
+    state.advance();
     await state.coordinator.reconcile(state.input);
 
     assert.equal(state.admob.calls.filter((call) => call === 'load').length, 1);
@@ -247,7 +274,7 @@ test('the master switch stops privacy controls before consent work', async () =>
     assert.deepEqual(admob.calls, ['enabled', 'enabled']);
 });
 
-test('a visible banner is hidden while fresh eligibility is pending', async () => {
+test('a visible banner stays in place during a fresh eligibility check', async () => {
     let finishRefresh: (value: unknown) => void = () => {};
     let refreshes = 0;
     const state = harness({refresh: () => {
@@ -263,11 +290,12 @@ test('a visible banner is hidden while fresh eligibility is pending', async () =
     }});
 
     await state.coordinator.reconcile(state.input);
+    state.advance();
     const pending = state.coordinator.reconcile(state.input);
     await new Promise((resolve) => setImmediate(resolve));
 
-    assert.equal(state.heights.at(-1), 0);
-    assert.equal(state.admob.calls.at(-1), 'hide');
+    assert.equal(state.heights.at(-1), 50);
+    assert.equal(state.admob.calls.at(-1), 'show');
 
     finishRefresh(nonEntitled);
     await pending;
@@ -302,6 +330,7 @@ test('an explicit non-entitled adult completes consent before initialization and
         'ump:form',
         'configure',
         'initialize',
+        'hide',
         'load',
         'show',
     ]);
@@ -365,7 +394,7 @@ test('banner height reserves space and load failure clears it', async () => {
     await state.coordinator.reconcile(state.input);
     assert.equal(state.heights.at(-1), 62);
 
-    await state.coordinator.reconcile(state.input);
+    await state.coordinator.reconcile({...state.input, viewportWidth: 1024});
     assert.equal(state.heights.at(-1), 0);
 });
 
@@ -463,4 +492,78 @@ test('native policy and consent work is serialized across coordinator instances'
     await Promise.all([first, second]);
 
     assert.equal(secondState.bridgeLoads(), 1);
+});
+
+
+test('navigation and closing an overlay reuse the loaded banner and session consent', async () => {
+    let refreshes = 0;
+    const state = harness({refresh: async () => { refreshes++; return nonEntitled; }});
+    await state.coordinator.reconcile(state.input);
+    await state.coordinator.reconcile({...state.input, url: '/workouts'});
+    await state.coordinator.beforeNavigation('/overlay');
+    await state.coordinator.reconcile({...state.input, url: '/weekly'});
+    assert.equal(refreshes, 1);
+    assert.equal(state.admob.calls.filter(call => call === 'load').length, 1);
+    assert.equal(state.admob.calls.filter(call => call === 'ump:info').length, 1);
+    assert.equal(state.admob.calls.filter(call => call === 'show').length, 2);
+});
+
+test('a known subscription hides immediately even within the eligibility cache', async () => {
+    const state = harness();
+    await state.coordinator.reconcile(state.input);
+    await state.coordinator.reconcile({...state.input, account: {id: 'account-1', subscription: {entitled: true}}});
+    assert.equal(state.heights.at(-1), 0);
+    assert.equal(state.admob.calls.at(-1), 'hide');
+});
+
+test('resume invalidation refreshes eligibility and consent before requesting another banner', async () => {
+    const state = harness();
+    await state.coordinator.reconcile(state.input);
+    state.coordinator.invalidate();
+    await state.coordinator.reconcile(state.input);
+    assert.equal(state.admob.calls.filter(call => call === 'load').length, 2);
+    assert.equal(state.admob.calls.filter(call => call === 'ump:info').length, 2);
+});
+
+
+test('rewarded scans require consent before loading and a completed ad before verification', async () => {
+    for (const options of [{}, {rewardEarned: false}, {rewardLoadOk: false}, {consent: {ok: true, status: 'unknown' as const, canRequestAds: true}}]) {
+        const admob = fakeAdmob(options);
+        const earned = await showRewardedMealScan('adult', 'credit-id', {platform: async () => 'ios', loadBridge: async () => admob.api});
+        assert.equal(earned, !('rewardEarned' in options || 'rewardLoadOk' in options || 'consent' in options));
+        if (admob.calls.includes('reward:load')) assert.ok(admob.calls.indexOf('ump:info') < admob.calls.indexOf('reward:load'));
+        if ('consent' in options) assert.equal(admob.calls.includes('reward:load'), false);
+    }
+});
+
+test('SDK impressions are attributed to the visible browsing placement and observers are cleaned up', async () => {
+    const admob = fakeAdmob();
+    let listener: (event: string, payload: Record<string, unknown>) => void = () => {};
+    let stopped = false;
+    admob.api.observe = async callback => { listener = callback; return () => { stopped = true; }; };
+    const events: Record<string, unknown>[] = [];
+    const coordinator = createAdCoordinator({platform: async () => 'ios', loadBridge: async () => admob.api,
+        refreshSubscription: async () => nonEntitled, setBannerHeight: () => {}, recordEvent: event => events.push(event)});
+    const input = {account: {id: '1'}, url: '/', audience: 'adult' as const, bottomOffset: 0};
+    await coordinator.reconcile(input);
+    listener('impression', {slot: 'app_shell', format: 'banner'});
+    await coordinator.reconcile({...input, url: '/workouts'});
+    listener('impression', {slot: 'app_shell', format: 'banner'});
+    listener('reward_earned', {slot: 'meal_scan', format: 'rewarded'});
+    assert.deepEqual(events.map(event => event.placement), ['today', 'workouts', 'meal_scan']);
+    await coordinator.destroy();
+    assert.equal(stopped, true);
+});
+
+test('an hour-old creative is replaced while session consent is retained', async () => {
+    const admob = fakeAdmob();
+    let now = 0;
+    const coordinator = createAdCoordinator({platform: async () => 'ios', loadBridge: async () => admob.api,
+        refreshSubscription: async () => nonEntitled, setBannerHeight: () => {}, now: () => now});
+    const input = {account: {id: '1'}, url: '/', audience: 'adult' as const, bottomOffset: 0};
+    await coordinator.reconcile(input);
+    now = 60 * 60_000;
+    await coordinator.reconcile(input);
+    assert.equal(admob.calls.filter(call => call === 'load').length, 2);
+    assert.equal(admob.calls.filter(call => call === 'ump:info').length, 1);
 });

@@ -1,8 +1,8 @@
 # API backwards compatibility
 
 - Released apps use `/api/v1` in `buff-server`. Preserve its request and response contracts, including field names, types, required inputs, status codes, error codes, and sync behavior, for users who have not updated the app.
-- Put incompatible API changes under a new explicit version, starting with `/api/v1.1`. Keep `/api/v1` working; never rename it, redirect it to the new version, or silently replace its behavior.
-- Use separate controllers, requests, or resources for contracts that differ. Shared services and database changes must remain compatible with every supported API version. Compatible additions, bug fixes, and internal performance improvements may remain in the existing version when older clients continue to work.
+- The released app baseline is commit `a32df250266f014726d24998fc22726882ff8b71`. Put new functionality and incompatible API changes under `/api/v2`. Keep `/api/v1` working; never rename it, redirect it to the new version, or silently replace its behavior.
+- Use separate controllers, requests, or resources for contracts that differ. Shared services and database changes must remain compatible with every supported API version. Compatible bug fixes and internal performance improvements may remain in the existing version when older clients continue to work; new features belong in `/api/v2`.
 - Pin each app release to its supported API version through `BUFF_API_URL`. Deploy and verify the server version before changing the app URL; do not switch released apps automatically to the latest version.
 - When introducing a new API version, add regression tests for both the legacy contract and the new behavior. Do not retire an older version without an explicit support decision.
 

@@ -14,7 +14,8 @@ class AnalyticsEventService
         private readonly BuffCredentialStore $credentials,
     ) {}
 
-    public function record(string $name): void
+    /** @param array<string, mixed> $metadata */
+    public function record(string $name, array $metadata = [], bool $sync = true): void
     {
         $accountId = $this->accountId();
 
@@ -28,6 +29,7 @@ class AnalyticsEventService
                 'account_id' => $accountId,
                 'name' => $name,
                 'occurred_at' => Date::now(),
+                'metadata' => $metadata ?: null,
             ]);
         } catch (Throwable $exception) {
             report($exception);
@@ -35,7 +37,9 @@ class AnalyticsEventService
             return;
         }
 
-        app(BuffSyncService::class)->deferSync();
+        if ($sync) {
+            app(BuffSyncService::class)->deferSync();
+        }
     }
 
     public function flush(): void
@@ -63,6 +67,7 @@ class AnalyticsEventService
                         'id' => $event->id,
                         'name' => $event->name,
                         'occurred_at' => $event->occurred_at->copy()->utc()->format('Y-m-d\TH:i:s.u\Z'),
+                        ...($event->metadata ? ['metadata' => $event->metadata] : []),
                     ])->all(),
                 ]);
 

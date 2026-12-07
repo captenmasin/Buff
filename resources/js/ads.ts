@@ -1,3 +1,4 @@
+import axios from 'axios';
 import {backgroundPost} from './backgroundGet.ts';
 import type {AdmobApi, Policy} from '../../native-plugins/admob/resources/js/admob.js';
 import {subscriptionPlatform, type SubscriptionAccount, type SubscriptionPlatform} from './subscriptions.ts';
@@ -9,6 +10,8 @@ export interface AdReconciliation {
     url: string;
     audience: AdAudience;
     bottomOffset: number | null;
+    rightInset?: number;
+    viewportWidth?: number;
 }
 
 export interface AdCoordinatorDependencies {
@@ -16,9 +19,12 @@ export interface AdCoordinatorDependencies {
     loadBridge?: () => Promise<AdmobApi>;
     refreshSubscription?: () => Promise<unknown>;
     setBannerHeight: (height: number) => void;
+    now?: () => number;
+    recordEvent?: (data: Record<string, unknown>) => void;
 }
 
-const adRoutes = new Set(['/', '/settings/goals', '/progress']);
+const adRoutes = new Set(['/', '/progress', '/workouts', '/weekly']);
+let privacyRevision = 0;
 let nativeOperationTail = Promise.resolve();
 
 function serializeNativeOperation<T>(operation: () => Promise<T>): Promise<T> {
@@ -87,20 +93,134 @@ function isExplicitlyNonEntitled(result: unknown): boolean {
         && (data as {subscription?: {entitled?: unknown}}).subscription?.entitled === false;
 }
 
+async function prepareAdmob(
+    bridge: AdmobApi,
+    nativePlatform: Exclude<SubscriptionPlatform, 'unsupported'>,
+    audience: AdAudience,
+    isCurrent: () => boolean = () => true,
+): Promise<Policy | null> {
+    const underAge = audience !== 'adult';
+    let policy: Policy = {
+        underAgeOfConsent: underAge,
+        nonPersonalized: underAge,
+        maxContentRating: 'T',
+    };
+
+    if (!(await bridge.configurePolicy(policy)).ok) {
+        return null;
+    }
+
+    let consent = await bridge.ump.requestInfo();
+
+    if (consent.ok && consent.status === 'required') {
+        consent = await bridge.ump.showForm();
+    }
+
+    if (
+        !isCurrent()
+        || !consent.ok
+        || consent.canRequestAds !== true
+        || (consent.status !== 'obtained' && consent.status !== 'not_required')
+    ) {
+        return null;
+    }
+
+    if (!underAge && nativePlatform === 'ios') {
+        let trackingStatus = 'unsupported';
+
+        try {
+            trackingStatus = await bridge.att.status();
+
+            if (trackingStatus === 'notDetermined') {
+                const tracking = await bridge.att.request();
+                trackingStatus = tracking.status ?? 'unsupported';
+            }
+        } catch {
+            trackingStatus = 'unsupported';
+        }
+
+        policy = {...policy, nonPersonalized: trackingStatus !== 'authorized'};
+    }
+
+    if (!isCurrent() || !(await bridge.configurePolicy(policy)).ok) {
+        return null;
+    }
+
+    if (!(await bridge.initialize()).ok) {
+        return null;
+    }
+
+    if (!isCurrent()) {
+        return null;
+    }
+    return policy;
+}
+
+export async function showRewardedMealScan(
+    audience: AdAudience, creditId: string,
+    dependencies: Pick<AdCoordinatorDependencies, 'platform' | 'loadBridge'> = {},
+): Promise<boolean> {
+    const platform = await (dependencies.platform ?? subscriptionPlatform)();
+    if (platform === 'unsupported') return false;
+
+    return serializeNativeOperation(async () => {
+        const bridge = await (dependencies.loadBridge ?? loadAdmob)();
+        if (!await bridge.enabled() || !await prepareAdmob(bridge, platform, audience)) return false;
+        const ad = bridge.rewarded('meal_scan');
+        if (!(await ad.load(creditId)).ok) return false;
+        const result = await ad.show(creditId);
+        return result.ok && result.earned === true;
+    });
+}
+
 export function createAdCoordinator(dependencies: AdCoordinatorDependencies) {
     const platform = dependencies.platform ?? subscriptionPlatform;
     const bridgeLoader = dependencies.loadBridge ?? loadAdmob;
     const refresh = dependencies.refreshSubscription ?? refreshSubscription;
     let bridge: AdmobApi | null = null;
-    let initialized = false;
     let activeAccountId: string | null = null;
+    let activeAudience: AdAudience | null = null;
     let generation = 0;
     let inFlight: {key: string; promise: Promise<void>} | null = null;
     let operationTail = Promise.resolve();
     let destroyed = false;
+    const now = dependencies.now ?? Date.now;
+    let eligibility: {account: string; expires: number} | null = null;
+    let consentKey: string | null = null;
+    let cachedPolicy: Policy | null = null;
+    let loadedBanner: {key: string; height: number; expires: number} | null = null;
+    let visibleKey: string | null = null;
+    let stopObserving: (() => void) | null = null;
+    let placement: string | null = null;
+    const placements: Record<string, string> = {'/': 'today', '/workouts': 'workouts', '/progress': 'progress', '/weekly': 'weekly'};
+
+    async function observe(nativePlatform: string): Promise<void> {
+        if (stopObserving || !bridge?.observe) return;
+        stopObserving = await bridge.observe((event, payload) => {
+            const rewarded = payload.format === 'rewarded' && payload.slot === 'meal_scan';
+            if (destroyed || !activeAccountId || (!rewarded && (payload.format !== 'banner' || payload.slot !== 'app_shell' || !placement))) return;
+            const data = {
+                event, placement: rewarded ? 'meal_scan' : placement, platform: nativePlatform, format: payload.format,
+                ...(Number.isInteger(payload.errorCode) ? {error_code: payload.errorCode} : {}),
+                ...(Number.isSafeInteger(payload.revenue_micros) ? {revenue_micros: payload.revenue_micros} : {}),
+                ...(typeof payload.currency === 'string' ? {currency: payload.currency} : {}),
+            };
+            if (dependencies.recordEvent) dependencies.recordEvent(data);
+            else void axios.post('/ad-events', data).catch(() => undefined);
+        });
+        if (destroyed) stopObserving();
+    }
+
+    function invalidate(): void {
+        eligibility = null;
+        consentKey = null;
+        cachedPolicy = null;
+        loadedBanner = null;
+    }
 
     async function hide(loadNativeBridge = false): Promise<void> {
         dependencies.setBannerHeight(0);
+        visibleKey = null;
 
         if (loadNativeBridge && !bridge) {
             try {
@@ -139,85 +259,54 @@ export function createAdCoordinator(dependencies: AdCoordinatorDependencies) {
             return;
         }
 
-        const underAge = input.audience !== 'adult';
-        let policy: Policy = {
-            underAgeOfConsent: underAge,
-            nonPersonalized: underAge,
-            maxContentRating: 'T',
-        };
+        await observe(nativePlatform);
+        placement = placements[new URL(input.url, 'https://buff.local').pathname] ?? null;
+        const nextConsentKey = JSON.stringify([expectedAccountId, input.audience, privacyRevision]);
 
-        if (!(await bridge.configurePolicy(policy)).ok) {
-            await hide();
-            return;
-        }
-
-        let consent = await bridge.ump.requestInfo();
-
-        if (consent.ok && consent.status === 'required') {
-            consent = await bridge.ump.showForm();
-        }
-
-        if (
-            !isCurrent(expectedGeneration, expectedAccountId)
-            || !consent.ok
-            || consent.canRequestAds !== true
-            || (consent.status !== 'obtained' && consent.status !== 'not_required')
-        ) {
-            await hide();
-            return;
-        }
-
-        if (!underAge && nativePlatform === 'ios') {
-            let trackingStatus = 'unsupported';
-
-            try {
-                trackingStatus = await bridge.att.status();
-
-                if (trackingStatus === 'notDetermined') {
-                    const tracking = await bridge.att.request();
-                    trackingStatus = tracking.status ?? 'unsupported';
-                }
-            } catch {
-                trackingStatus = 'unsupported';
-            }
-
-            policy = {...policy, nonPersonalized: trackingStatus !== 'authorized'};
-        }
-
-        if (!isCurrent(expectedGeneration, expectedAccountId) || !(await bridge.configurePolicy(policy)).ok) {
-            await hide();
-            return;
-        }
-
-        if (!initialized) {
-            const initialization = await bridge.initialize();
-
-            if (!initialization.ok) {
+        if (consentKey !== nextConsentKey) {
+            const policy = await prepareAdmob(bridge, nativePlatform, input.audience,
+                () => isCurrent(expectedGeneration, expectedAccountId));
+            if (!policy) {
                 await hide();
                 return;
             }
-
-            initialized = true;
-        }
-
-        if (!isCurrent(expectedGeneration, expectedAccountId)) {
+            consentKey = nextConsentKey;
+            cachedPolicy = policy;
+            loadedBanner = null;
+        } else if (!cachedPolicy || !(await bridge.configurePolicy(cachedPolicy)).ok) {
             await hide();
             return;
         }
 
         const banner = bridge.banner('app_shell');
-        const loaded = await banner.load();
-        const height = Number(loaded.height);
+        const sizeKey = JSON.stringify([nextConsentKey, input.rightInset ?? 0, input.viewportWidth]);
 
-        if (!loaded.ok || !Number.isFinite(height) || height <= 0 || !isCurrent(expectedGeneration, expectedAccountId)) {
+        if (!loadedBanner || loadedBanner.key !== sizeKey || loadedBanner.expires <= now()) {
             await hide();
+            const loaded = await banner.load(input.rightInset ?? 0);
+            const height = Number(loaded.height);
+
+            if (!loaded.ok || !Number.isFinite(height) || height <= 0 || !isCurrent(expectedGeneration, expectedAccountId)) {
+                loadedBanner = null;
+                await hide();
+                return;
+            }
+
+            loadedBanner = {key: sizeKey, height: Math.ceil(height), expires: now() + 55 * 60_000};
+        }
+
+        const positionKey = JSON.stringify([sizeKey, input.bottomOffset]);
+        dependencies.setBannerHeight(loadedBanner.height);
+
+        if (visibleKey === positionKey) {
             return;
         }
 
-        dependencies.setBannerHeight(Math.ceil(height));
-
-        if (!(await banner.show('bottom', input.bottomOffset)).ok || !isCurrent(expectedGeneration, expectedAccountId)) {
+        if (!(await banner.show('bottom', input.bottomOffset, input.rightInset ?? 0)).ok || !isCurrent(expectedGeneration, expectedAccountId)) {
+            loadedBanner = null;
             await hide();
+        } else {
+            visibleKey = positionKey;
         }
     }
 
@@ -228,12 +317,16 @@ export function createAdCoordinator(dependencies: AdCoordinatorDependencies) {
         expectedAccountId: string,
     ): Promise<void> {
         try {
-            await hide();
-            const refreshed = await refresh();
+            if (eligibility?.account !== expectedAccountId || eligibility.expires <= now()) {
+                const refreshed = await refresh();
 
-            if (!isCurrent(expectedGeneration, expectedAccountId) || !isExplicitlyNonEntitled(refreshed)) {
-                await hide();
-                return;
+                if (!isCurrent(expectedGeneration, expectedAccountId) || !isExplicitlyNonEntitled(refreshed)) {
+                    eligibility = null;
+                    await hide();
+                    return;
+                }
+
+                eligibility = {account: expectedAccountId, expires: now() + 60_000};
             }
 
             await serializeNativeOperation(async () => {
@@ -256,20 +349,26 @@ export function createAdCoordinator(dependencies: AdCoordinatorDependencies) {
 
         const nextAccountId = accountId(input.account);
 
-        if (!nextAccountId || !isAdRoute(input.url)) {
+        if (!nextAccountId || (input.account?.subscription?.entitled === true || input.account?.subscription?.override_enabled === true) || !isAdRoute(input.url)) {
             generation++;
+            if (activeAccountId !== nextAccountId || (input.account?.subscription?.entitled === true || input.account?.subscription?.override_enabled === true)) {
+                invalidate();
+            }
             activeAccountId = nextAccountId;
             inFlight = null;
             await hide(true);
             return;
         }
 
-        const accountChanged = activeAccountId !== nextAccountId;
-        const reconciliationKey = JSON.stringify([nextAccountId, input.audience, input.bottomOffset]);
+        const accountChanged = activeAccountId !== nextAccountId || activeAudience !== input.audience;
+        const reconciliationKey = JSON.stringify([nextAccountId, input.audience, input.bottomOffset, input.rightInset ?? 0, input.viewportWidth]);
 
         if (accountChanged) {
+            invalidate();
+            placement = null;
             generation++;
             activeAccountId = nextAccountId;
+            activeAudience = input.audience;
             void hide();
         }
 
@@ -317,13 +416,14 @@ export function createAdCoordinator(dependencies: AdCoordinatorDependencies) {
 
     async function destroy(): Promise<void> {
         destroyed = true;
+        stopObserving?.();
         generation++;
         activeAccountId = null;
         inFlight = null;
         await hide();
     }
 
-    return {reconcile, beforeNavigation, destroy};
+    return {reconcile, beforeNavigation, destroy, invalidate};
 }
 
 export async function adPrivacyOptionsRequired(
@@ -383,6 +483,7 @@ export async function showAdPrivacyOptions(
                 return false;
             }
 
+            privacyRevision++;
             return (await bridge.ump.showPrivacyOptionsForm()).ok;
         });
     } catch {

@@ -87,7 +87,7 @@ class BuffApiClient
     /**
      * @param  array<int, UploadedFile>  $photos
      */
-    public function analyzeMeal(array $photos, ?string $note, string $kind = 'meal'): BuffApiResult
+    public function analyzeMeal(array $photos, ?string $note, string $kind = 'meal', ?string $rewardedScanId = null): BuffApiResult
     {
         $request = $this->request(config('buff.http.meal_analysis_timeout'));
 
@@ -107,7 +107,7 @@ class BuffApiClient
         try {
             return $this->result($request->post(
                 $kind === 'nutrition_label' ? 'nutrition-labels' : 'meal-analyses',
-                $kind === 'nutrition_label' ? [] : ['note' => $note],
+                $kind === 'nutrition_label' ? [] : array_filter(['note' => $note, 'rewarded_scan_id' => $rewardedScanId], static fn (mixed $value): bool => $value !== null),
             ));
         } catch (ConnectionException) {
             return new BuffApiResult(
