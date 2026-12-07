@@ -38,6 +38,8 @@
     --brand-white: #ffffff;
     --brand-acid: #b6ff51;
     --brand-violet: #7361ff;
+    --header-background: var(--brand-acid);
+    --header-foreground: var(--brand-night);
     --background: var(--brand-white);
     --foreground: var(--brand-night);
     --card: var(--brand-white);
@@ -102,6 +104,8 @@
 }
 
 .dark {
+    --header-background: #000000;
+    --header-foreground: var(--brand-white);
     --background: #171818;
     --foreground: var(--brand-white);
     --card: #1c1d1d;
@@ -165,6 +169,8 @@
     --color-brand-white: var(--brand-white);
     --color-brand-acid: var(--brand-acid);
     --color-brand-violet: var(--brand-violet);
+    --color-header: var(--header-background);
+    --color-header-foreground: var(--header-foreground);
     --color-primary-container: var(--primary-container);
     --color-primary-container-foreground: var(--primary-container-foreground);
     --text-page-title: 1.5rem;
@@ -235,12 +241,12 @@
 
 html,
 body {
-    background: var(--brand-acid);
+    background: var(--header-background);
     touch-action: manipulation;
 }
 
 #app {
-    background: var(--brand-acid);
+    background: var(--header-background);
 }
 
 body {
@@ -381,7 +387,7 @@ html[data-native-platform='ios'] body::before {
     inset: 0 0 auto;
     z-index: 30;
     height: var(--app-inset-top);
-    background: var(--brand-acid);
+    background: var(--header-background);
     pointer-events: none;
 }
 
@@ -400,7 +406,7 @@ html[data-native-platform='ios'] #app::before {
     inset: 0;
     height: 100dvh;
     overflow: clip;
-    background: var(--brand-acid);
+    background: var(--header-background);
     transform-origin: center bottom;
     transform: translateY(0) scale(1);
     transition: transform var(--duration-drawer-background) var(--ease-drawer), border-radius var(--duration-drawer-background) var(--ease-drawer);

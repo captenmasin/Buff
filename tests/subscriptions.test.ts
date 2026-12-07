@@ -69,9 +69,9 @@ test('grants Plus through the override without requiring or changing an expiry',
 test('shows Plus beside the Buff logo only for active subscribers', async () => {
     const source = readFileSync(new URL('../resources/js/Components/BuffLogo.vue', import.meta.url), 'utf8');
     const template = parse(source).descriptor.template!.content;
-    const renderLogo = (subscriptionActive: boolean) => renderToString(createSSRApp({
+    const renderLogo = (subscriptionActive: boolean, onAccent = false) => renderToString(createSSRApp({
         template,
-        setup: () => ({subscriptionActive, large: false, publicAssetUrl}),
+        setup: () => ({subscriptionActive, large: false, onAccent, publicAssetUrl}),
     }));
 
     const active = await renderLogo(true);
@@ -81,6 +81,8 @@ test('shows Plus beside the Buff logo only for active subscribers', async () => 
     assert.match(active, /aria-hidden="true">\s*Plus\s*<\/span>/);
     assert.match(inactive, /alt="Buff"/);
     assert.doesNotMatch(inactive, /Plus/);
+    // The badge inverts with the header to keep its text readable in both appearances.
+    assert.match(await renderLogo(true, true), /bg-brand-night text-brand-acid dark:bg-brand-acid dark:text-brand-night/);
 });
 
 test('labels only the purchased package as the current plan', () => {

@@ -51,15 +51,44 @@ class InstallNativeShellIntegrationsCommand extends NativePluginHookCommand
         $green = hexdec(substr($background, 2, 2)) / 255;
         $blue = hexdec(substr($background, 4, 2)) / 255;
 
+        $colors = [];
+        foreach (['background', 'background_dark'] as $key) {
+            $hex = ltrim((string) config('enhanced-splash.ios.'.$key), '#');
+            $color = [
+                'idiom' => 'universal',
+                'color' => ['color-space' => 'srgb', 'components' => [
+                    'red' => (string) (hexdec(substr($hex, 0, 2)) / 255),
+                    'green' => (string) (hexdec(substr($hex, 2, 2)) / 255),
+                    'blue' => (string) (hexdec(substr($hex, 4, 2)) / 255),
+                    'alpha' => '1.000',
+                ]],
+            ];
+            if ($key === 'background_dark') {
+                $color['appearances'] = [['appearance' => 'luminosity', 'value' => 'dark']];
+            }
+            $colors[] = $color;
+        }
+        $colorset = $this->buildPath().'/NativePHP/Assets.xcassets/BuffLaunchBackground.colorset';
+        if (! is_dir($colorset)) {
+            mkdir($colorset, 0755, true);
+        }
+        file_put_contents($colorset.'/Contents.json', json_encode([
+            'colors' => $colors,
+            'info' => ['author' => 'xcode', 'version' => 1],
+        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n");
+
         $this->patchFile($this->buildPath().'/NativePHP/SplashView.swift', fn (string $content): string => str_replace(
-            ['Color.white', '.aspectRatio(contentMode: .fill)', '.frame(width: geometry.size.width, height: geometry.size.height)'],
-            ["Color(red: {$red}, green: {$green}, blue: {$blue})", '.aspectRatio(contentMode: .fit)', '.frame(width: min(geometry.size.width, 420), height: geometry.size.height)'],
+            ['Color.white', "Color(red: {$red}, green: {$green}, blue: {$blue})", '.aspectRatio(contentMode: .fill)', '.frame(width: geometry.size.width, height: geometry.size.height)'],
+            ['Color("BuffLaunchBackground")', 'Color("BuffLaunchBackground")', '.aspectRatio(contentMode: .fit)', '.frame(width: min(geometry.size.width, 420), height: geometry.size.height)'],
             $content,
         ));
 
         $this->patchFile($this->buildPath().'/NativePHP/LaunchScreen.storyboard', function (string $content) use ($red, $green, $blue): string {
             $content = str_replace('contentMode="scaleAspectFill"', 'contentMode="scaleAspectFit"', $content);
-            $content = str_replace('red="1" green="1" blue="1"', "red=\"{$red}\" green=\"{$green}\" blue=\"{$blue}\"", $content);
+            $content = preg_replace('/<color key="backgroundColor"[^>]*\/>/', '<color key="backgroundColor" name="BuffLaunchBackground"/>', $content) ?? $content;
+            if (! str_contains($content, '<namedColor name="BuffLaunchBackground">')) {
+                $content = str_replace('</resources>', '<namedColor name="BuffLaunchBackground"><color red="'.$red.'" green="'.$green.'" blue="'.$blue.'" alpha="1" colorSpace="custom" customColorSpace="sRGB"/></namedColor>'."\n    </resources>", $content);
+            }
             $content = str_replace(
                 '<constraint firstItem="splash-image" firstAttribute="leading" secondItem="Ze5-6b-2t3" secondAttribute="leading" id="leading"/>',
                 '<constraint firstItem="splash-image" firstAttribute="centerX" secondItem="Ze5-6b-2t3" secondAttribute="centerX" id="logo-center"/>',
@@ -399,8 +428,10 @@ SWIFT, $phpWebView, $injectionCount);
         $red = hexdec(substr($background, 0, 2)) / 255;
         $green = hexdec(substr($background, 2, 2)) / 255;
         $blue = hexdec(substr($background, 4, 2)) / 255;
+        $lightBackground = "UIColor(red: {$red}, green: {$green}, blue: {$blue}, alpha: 1)";
+        $adaptiveBackground = "UIColor(dynamicProvider: { traits in traits.userInterfaceStyle == .dark ? .black : {$lightBackground} })";
         $surface = <<<SWIFT
-        let buffBackground = UIColor(red: {$red}, green: {$green}, blue: {$blue}, alpha: 1)
+        let buffBackground = {$adaptiveBackground}
         webView.backgroundColor = buffBackground
         webView.underPageBackgroundColor = buffBackground
         webView.scrollView.backgroundColor = buffBackground
@@ -412,7 +443,7 @@ SWIFT;
 
         $this->patchFile(
             $this->buildPath().'/NativePHP/Bridge/Plugins/NativeUI/NativeUIWebviewRenderer.swift',
-            function (string $content) use ($surface): string {
+            function (string $content) use ($surface, $lightBackground, $adaptiveBackground): string {
                 $content = str_replace(
                     <<<'SWIFT'
         webView.scrollView.alwaysBounceVertical = true
@@ -428,7 +459,7 @@ SWIFT,
                 $content = str_replace("            webView.scrollView.refreshControl?.endRefreshing()\n", '', $content);
 
                 if (str_contains($content, 'let buffBackground = UIColor(')) {
-                    return $content;
+                    return str_replace('let buffBackground = '.$lightBackground, 'let buffBackground = '.$adaptiveBackground, $content);
                 }
 
                 [$phpWebView, $sandboxedWebView] = explode('private struct WebViewContainer: UIViewRepresentable {', $content, 2);
@@ -440,7 +471,7 @@ SWIFT,
 
         $this->patchFile(
             $this->buildPath().'/NativePHP/ContentView.swift',
-            function (string $content) use ($surface): string {
+            function (string $content) use ($surface, $lightBackground, $adaptiveBackground): string {
                 $content = str_replace(
                     <<<'SWIFT'
         @objc func refreshWebView(_ refreshControl: UIRefreshControl) {
@@ -455,7 +486,7 @@ SWIFT,
                 $content = str_replace("            webView.scrollView.refreshControl?.endRefreshing()\n", '', $content);
 
                 if (str_contains($content, 'let buffBackground = UIColor(')) {
-                    return $content;
+                    return str_replace('let buffBackground = '.$lightBackground, 'let buffBackground = '.$adaptiveBackground, $content);
                 }
 
                 $content = str_replace(
@@ -704,9 +735,9 @@ PLIST;
     {
         $statusBar = <<<'PLIST'
 	<key>UIStatusBarStyle</key>
-	<string>UIStatusBarStyleDarkContent</string>
+	<string>UIStatusBarStyleDefault</string>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
-	<false/>
+	<true/>
 PLIST;
 
         foreach (['NativePHP/Info.plist', 'NativePHP-simulator-Info.plist'] as $plist) {

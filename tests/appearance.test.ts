@@ -226,7 +226,7 @@ test('shared tabs label the group and mark only the selected option', async () =
 test('labels weekly targets, selected days, and range errors accurately', () => {
     assert.match(weeklyPageSource, /Daily calorie average/);
     assert.match(weeklyPageSource, /Daily macro averages/);
-    assert.match(weeklyPageSource, /Targets use your current goal and update when that goal changes\./);
+    assert.match(weeklyPageSource, /\{\{ macro\.goal \}\} g target/);
     assert.match(weeklyPageSource, /:aria-current="day\.is_selected \? 'date' : undefined"/);
     assert.match(weeklyPageSource, /page\.props\.errors\?\.start_date/);
     assert.match(weeklyPageSource, /page\.props\.errors\?\.end_date/);

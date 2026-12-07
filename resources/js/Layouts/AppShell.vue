@@ -710,7 +710,7 @@ onUnmounted(() => {
 
 <template>
     <div
-        class="app-shell flex bg-brand-acid"
+        class="app-shell flex bg-header"
         :class="{'settings-subpage': isSettingsSubpage, 'settings-split': path === '/settings' || isSettingsSubpage, 'settings-columns': wideSettings && (path === '/settings' || isSettingsSubpage), 'without-bottom-nav': hideBottomNavigation, 'native-navigation': page.props.buff.native_navigation, 'native-phone-layout': nativePhone, 'native-tablet-layout': nativeTablet, 'native-tabs': usesNativeTabs, 'floating-navigation': !page.props.buff.native_navigation || isNativeAndroid, 'tablet-landscape-layout': usesTabletLandscape, 'tablet-settings-navigation': usesTabletSettingsNavigation, 'right-rail-navigation': usesRightRail, 'expanded-phone-layout': usesExpandedPhone, 'unfolded-phone-layout': usesUnfoldedPhone, 'custom-native-navigation': isNativeAndroid}"
         :style="{'--ad-banner-height': `${adBannerHeight}px`, '--app-header-height': `${appHeaderHeight}px`}"
     >
@@ -721,8 +721,8 @@ onUnmounted(() => {
             :refresh="syncOnResume"
         >
             <template #header>
-                <div ref="appHeaderFrame" class="app-header-frame sticky top-0 z-0 bg-brand-acid">
-                    <header class="app-header mx-auto flex w-full max-w-md items-center gap-3 pr-4 pl-[max(1rem,var(--window-header-inset-left,0px))] pt-[calc(var(--app-inset-top)+0.75rem)] pb-3 text-brand-night sm:max-w-3xl sm:pr-6 sm:pl-[max(1.5rem,var(--window-header-inset-left,0px))] lg:max-w-5xl lg:pr-8 lg:pl-[max(2rem,var(--window-header-inset-left,0px))]">
+                <div ref="appHeaderFrame" class="app-header-frame sticky top-0 z-0 bg-header">
+                    <header class="app-header mx-auto flex w-full max-w-md items-center gap-3 pr-4 pl-[max(1rem,var(--window-header-inset-left,0px))] pt-[calc(var(--app-inset-top)+0.75rem)] pb-3 text-header-foreground sm:max-w-3xl sm:pr-6 sm:pl-[max(1.5rem,var(--window-header-inset-left,0px))] lg:max-w-5xl lg:pr-8 lg:pl-[max(2rem,var(--window-header-inset-left,0px))]">
                         <Link href="/" class="inline-flex min-h-11 items-center rounded-lg" :aria-label="subscriptionActive ? 'Buff Plus home' : 'Buff home'">
                             <BuffLogo :subscription-active="subscriptionActive" on-accent class="app-header-logo sm:[&>span:first-child]:w-24" />
                         </Link>
@@ -732,7 +732,7 @@ onUnmounted(() => {
                                 v-if="showsHeaderSettings"
                                 href="/settings"
                                 aria-label="Settings"
-                                class="grid size-11 shrink-0 place-items-center rounded-full hover:bg-brand-night/10"
+                                class="grid size-11 shrink-0 place-items-center rounded-full hover:bg-header-foreground/10"
                             >
                                 <Settings :size="20" aria-hidden="true" />
                             </Link>

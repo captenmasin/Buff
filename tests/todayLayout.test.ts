@@ -55,7 +55,7 @@ function render(template: string, values: Record<string, unknown>) {
     }).provide('weight', 'duotone').provide('size', 24));
 }
 
-test('shows the shared green header with a home link and the account’s Plus status', async () => {
+test('shows the shared themed header with a home link and the account’s Plus status', async () => {
     const shell = readFileSync(new URL('../resources/js/Layouts/AppShell.vue', import.meta.url), 'utf8');
     const header = shell.match(/<header class="app-header[^]*?<\/header>/)?.[0];
     assert.ok(header);
@@ -65,6 +65,7 @@ test('shows the shared green header with a home link and the account’s Plus st
 
         assert.match(html, /<a href="\/"[^>]*aria-label="Buff(?: Plus)? home"/);
         assert.match(html, /src="\/logo-ink.svg"/);
+        assert.match(html, /src="\/logo-green.svg"[^>]*class="hidden h-auto w-full dark:block"/);
         assert.doesNotMatch(html, /logo-dark.svg|Select date|aria-haspopup|<button/);
         assert.equal(html.includes('aria-hidden="true"> Plus'), subscriptionActive);
     }

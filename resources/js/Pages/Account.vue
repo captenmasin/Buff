@@ -357,29 +357,29 @@ async function signInWith(provider: SocialProvider) {
 <template>
     <div :class="{'flex flex-1 flex-col': screen === 'forgot' && localAccountEmail !== null}">
         <Head :title="title" />
-        <OfflineStatus v-if="screen !== 'forgot' || !localAccountEmail" class="fixed right-4 top-[calc(var(--app-inset-top)+0.75rem)] z-40 text-brand-night" />
+        <OfflineStatus v-if="screen !== 'forgot' || !localAccountEmail" class="fixed right-4 top-[calc(var(--app-inset-top)+0.75rem)] z-40 text-header-foreground" />
 
         <main
             v-if="screen === 'login' || screen === 'register'"
-            class="grid min-h-dvh bg-brand-acid text-foreground"
+            class="grid min-h-dvh bg-header text-foreground"
             :class="compactAccountHeader ? 'grid-rows-[clamp(7.5rem,20dvh,10rem)_1fr]' : 'grid-rows-[clamp(9rem,28dvh,15rem)_1fr] sm:grid-rows-[minmax(12rem,38dvh)_1fr]'"
         >
             <div class="relative grid place-items-center px-6 pt-[max(1rem,var(--app-inset-top))] pb-5">
                 <div
                     role="img"
                     aria-label="Buff"
-                    class="aspect-[1024/468] bg-brand-night mask-contain mask-center mask-no-repeat"
+                    class="aspect-[1024/468] bg-brand-night dark:bg-brand-acid mask-contain mask-center mask-no-repeat"
                     :class="compactAccountHeader ? 'w-32' : 'w-[clamp(9rem,18vw,15rem)]'"
                     :style="{ maskImage: `url('${publicAssetUrl('/logo.svg')}')` }"
                 />
                 <div
                     v-if="screen === 'register'"
-                    class="absolute bottom-3.5 h-1 w-32 overflow-hidden rounded-full bg-brand-night/20"
+                    class="absolute bottom-3.5 h-1 w-32 overflow-hidden rounded-full bg-brand-night/20 dark:bg-brand-acid/20"
                     role="progressbar"
                     aria-label="Account setup progress"
                     :aria-valuenow="registrationProgress"
                 >
-                    <div class="h-full rounded-full bg-brand-night" :style="{ width: registrationProgress + '%' }" />
+                    <div class="h-full rounded-full bg-brand-night dark:bg-brand-acid" :style="{ width: registrationProgress + '%' }" />
                 </div>
             </div>
             <div class="rounded-t-[1.75rem] bg-card px-6 pt-8 pb-[calc(var(--app-inset-bottom)+2rem)] sm:rounded-t-4xl">
@@ -585,7 +585,7 @@ async function signInWith(provider: SocialProvider) {
             </div>
         </main>
 
-        <component :is="localAccountEmail ? 'section' : 'main'" v-else-if="screen === 'forgot'" class="flex flex-1 flex-col" :class="localAccountEmail ? 'settings-editor' : 'min-h-dvh bg-brand-acid text-foreground'">
+        <component :is="localAccountEmail ? 'section' : 'main'" v-else-if="screen === 'forgot'" class="flex flex-1 flex-col" :class="localAccountEmail ? 'settings-editor' : 'min-h-dvh bg-header text-foreground'">
             <header v-if="!localAccountEmail" class="w-full px-4 pt-[calc(var(--app-inset-top)+0.75rem)] pb-3 sm:px-6">
                 <div class="mx-auto flex min-h-11 w-full max-w-xl items-center">
                     <BuffLogo :subscription-active="false" on-accent />

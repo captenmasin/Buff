@@ -397,6 +397,9 @@ it('installs the iOS shell integrations', function (): void {
     $asyncFunctionsPath = $buildPath.'/NativePHP/Bridge/Functions/AsyncFunctions.swift';
 
     $files->ensureDirectoryExists(dirname($appDelegatePath));
+    foreach (['SplashView.swift', 'LaunchScreen.storyboard'] as $filename) {
+        $files->copy(base_path('vendor/nativephp/mobile/resources/xcode/NativePHP/'.$filename), $buildPath.'/NativePHP/'.$filename);
+    }
     $files->ensureDirectoryExists(dirname($embeddedWebViewPath));
     $files->ensureDirectoryExists(dirname($asyncFunctionsPath));
     $files->copy(
@@ -486,7 +489,7 @@ it('installs the iOS shell integrations', function (): void {
             ->not->toContain('label.text = "Loading…"')
             ->not->toContain('UIActivityIndicatorView');
         expect($embeddedWebView)
-            ->toContain('let buffBackground = UIColor(')
+            ->toContain('let buffBackground = UIColor(dynamicProvider: { traits in traits.userInterfaceStyle == .dark ? .black : UIColor(')
             ->toContain('webView.backgroundColor = buffBackground')
             ->toContain('webView.underPageBackgroundColor = buffBackground')
             ->toContain('webView.scrollView.backgroundColor = buffBackground')
@@ -525,6 +528,12 @@ it('installs the iOS shell integrations', function (): void {
 
         expect($files->get($toastPath))->toBe($toast);
         expect($files->get($embeddedWebViewPath))->toBe($embeddedWebView);
+
+        expect($files->get($buildPath.'/NativePHP/SplashView.swift'))->toContain('Color("BuffLaunchBackground")');
+        expect($files->get($buildPath.'/NativePHP/LaunchScreen.storyboard'))->toContain('<color key="backgroundColor" name="BuffLaunchBackground"/>');
+        $colors = json_decode($files->get($buildPath.'/NativePHP/Assets.xcassets/BuffLaunchBackground.colorset/Contents.json'), true, flags: JSON_THROW_ON_ERROR)['colors'];
+        expect($colors[1]['appearances'])->toBe([['appearance' => 'luminosity', 'value' => 'dark']]);
+        expect($colors[1]['color']['components'])->toBe(['red' => '0', 'green' => '0', 'blue' => '0', 'alpha' => '1.000']);
         expect($files->get($tabsRendererPath))->toBe($tabsRenderer);
         expect($files->get($schemeHandlerPath))->toBe($schemeHandler);
         expect($files->get($updateManagerPath))->toBe($updateManager);
@@ -546,8 +555,8 @@ it('installs the iOS shell integrations', function (): void {
         foreach ([$infoPlistPath, $simulatorInfoPlistPath] as $plistPath) {
             $plist = $files->get($plistPath);
             expect($plist)
-                ->toMatch('~<key>UIStatusBarStyle</key>\s*<string>UIStatusBarStyleDarkContent</string>~')
-                ->toMatch('~<key>UIViewControllerBasedStatusBarAppearance</key>\s*<false/>~');
+                ->toMatch('~<key>UIStatusBarStyle</key>\s*<string>UIStatusBarStyleDefault</string>~')
+                ->toMatch('~<key>UIViewControllerBasedStatusBarAppearance</key>\s*<true/>~');
             expect(substr_count($plist, '<key>UIStatusBarStyle</key>'))->toBe(1);
             expect(substr_count($plist, '<key>UIViewControllerBasedStatusBarAppearance</key>'))->toBe(1);
         }

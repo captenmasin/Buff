@@ -29,9 +29,11 @@ it('builds a vector launch image for iOS', function (): void {
 
         expect($contents['images'])->toBe([
             ['idiom' => 'universal', 'filename' => 'splash.svg'],
+            ['idiom' => 'universal', 'filename' => 'splash-dark.svg', 'appearances' => [['appearance' => 'luminosity', 'value' => 'dark']]],
         ]);
         expect($contents['properties']['preserves-vector-representation'])->toBeTrue();
         expect($files->get($imageset.'/splash.svg'))->toBe($files->get(public_path('splash.svg')));
+        expect($files->get($imageset.'/splash-dark.svg'))->toBe($files->get(public_path('splash-dark.svg')));
         expect($files->glob($imageset.'/*.png'))->toBeEmpty();
     } finally {
         $files->deleteDirectory($buildPath);
@@ -60,13 +62,13 @@ it('shows the full-logo Android splash alongside Buff shell integrations', funct
 
         expect($activity)
             ->toContain('visible = showSplash,')
-            ->toContain('.background(if (isSystemInDarkTheme()) Color(0xFFB6FF51) else Color(0xFFB6FF51)), // enhanced-splash')
+            ->toContain('.background(if (isSystemInDarkTheme()) Color(0xFF000000) else Color(0xFFB6FF51)), // enhanced-splash')
             ->not->toContain('installSplashScreen()')
             ->toContain('fun finishPullRefresh()');
 
-        foreach (['values', 'values-night'] as $directory) {
+        foreach (['values' => '#FFB6FF51', 'values-night' => '#FF000000'] as $directory => $color) {
             expect($files->get($buildPath.'/app/src/main/res/'.$directory.'/enhanced_splash.xml'))
-                ->toContain('<item name="android:windowSplashScreenBackground">#FFB6FF51</item>');
+                ->toContain('<item name="android:windowSplashScreenBackground">'.$color.'</item>');
         }
 
         expect($files->get($buildPath.'/app/src/main/AndroidManifest.xml'))
@@ -83,20 +85,20 @@ it('shows the full-logo Android splash alongside Buff shell integrations', funct
     }
 });
 
-it('uses an acid background with a navy logo', function (string $filename): void {
+it('uses contrasting splash backgrounds and logos for each appearance', function (string $filename, array $background, array $logo): void {
     $image = imagecreatefrompng(public_path($filename));
 
     foreach ([[0, 0], [2159, 3839]] as [$x, $y]) {
         expect(imagecolorsforindex($image, imagecolorat($image, $x, $y)))
-            ->toBe(['red' => 182, 'green' => 255, 'blue' => 81, 'alpha' => 0]);
+            ->toBe($background);
     }
 
     expect(imagecolorsforindex($image, imagecolorat($image, 700, 1700)))
-        ->toBe(['red' => 15, 'green' => 17, 'blue' => 37, 'alpha' => 0]);
+        ->toBe($logo);
 
     expect(imagecolorsforindex($image, imagecolorat($image, 1590, 2050)))
-        ->toBe(['red' => 15, 'green' => 17, 'blue' => 37, 'alpha' => 0]);
+        ->toBe($logo);
 })->with([
-    'light mode' => 'splash.png',
-    'dark mode' => 'splash-dark.png',
+    'light mode' => ['splash.png', ['red' => 182, 'green' => 255, 'blue' => 81, 'alpha' => 0], ['red' => 15, 'green' => 17, 'blue' => 37, 'alpha' => 0]],
+    'dark mode' => ['splash-dark.png', ['red' => 0, 'green' => 0, 'blue' => 0, 'alpha' => 0], ['red' => 182, 'green' => 255, 'blue' => 81, 'alpha' => 0]],
 ]);

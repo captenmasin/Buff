@@ -33,7 +33,7 @@ return [
     'ios' => [
         'mode' => env('ENHANCED_SPLASH_IOS_MODE', 'image'),
         'background' => env('ENHANCED_SPLASH_IOS_BACKGROUND', '#B6FF51'),
-        'background_dark' => env('ENHANCED_SPLASH_IOS_BACKGROUND_DARK', '#B6FF51'),
+        'background_dark' => env('ENHANCED_SPLASH_IOS_BACKGROUND_DARK', '#000000'),
         'icon_size' => env('ENHANCED_SPLASH_IOS_ICON_SIZE', 160),
         'icon_rounded' => env('ENHANCED_SPLASH_IOS_ICON_ROUNDED', true),
         'icon_shadow' => env('ENHANCED_SPLASH_IOS_ICON_SHADOW', false),
@@ -53,7 +53,7 @@ return [
     |                  #RRGGBBAA to carry an alpha channel.
     | background_dark: Splash window background color (dark mode).
     |
-    | Both use Buff's acid background in light and dark appearances.
+    | Both use acid green in light mode and black in dark mode.
     |
     | The colors apply under either mode. Under 'image' they paint all three
     | surfaces a cold start crosses — system splash, app window, and the
@@ -65,7 +65,7 @@ return [
     'android' => [
         'mode' => env('ENHANCED_SPLASH_ANDROID_MODE', 'image'),
         'background' => env('ENHANCED_SPLASH_ANDROID_BACKGROUND', '#B6FF51'),
-        'background_dark' => env('ENHANCED_SPLASH_ANDROID_BACKGROUND_DARK', '#B6FF51'),
+        'background_dark' => env('ENHANCED_SPLASH_ANDROID_BACKGROUND_DARK', '#000000'),
     ],
 
 ];

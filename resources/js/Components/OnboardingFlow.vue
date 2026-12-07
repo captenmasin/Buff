@@ -59,11 +59,11 @@ function next(): void {
 </script>
 
 <template>
-    <main class="onboarding-flow bg-brand-acid text-foreground">
+    <main class="onboarding-flow bg-header text-foreground">
         <form v-form-feedback.toast="formFeedback" action="/onboarding" method="post" novalidate @submit.prevent="next">
-            <header class="flow-header text-brand-night">
+            <header class="flow-header text-header-foreground">
                 <BuffLogo :subscription-active="false" on-accent class="[&>span:first-child]:w-22" />
-                <div class="flex items-center gap-3"><OfflineStatus /><p class="text-sm font-semibold tabular-nums">{{ stepIndex + 1 }} <span class="font-normal text-brand-night/60">/ {{ stepCount }}</span></p></div>
+                <div class="flex items-center gap-3"><OfflineStatus /><p class="text-sm font-semibold tabular-nums">{{ stepIndex + 1 }} <span class="font-normal text-header-foreground/60">/ {{ stepCount }}</span></p></div>
             </header>
             <div class="flow-card" :style="{ paddingBottom: `${keyboardInset}px` }">
                 <div class="flow-progress" role="progressbar" aria-label="Setup progress" :aria-valuenow="stepIndex" :aria-valuemax="stepCount" aria-valuemin="0">

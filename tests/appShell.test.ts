@@ -766,7 +766,7 @@ test('compiles the app shell template', () => {
     assert.deepEqual(compileTemplate({ source: descriptor.template!.content, filename: 'AppShell.vue', id: 'app-shell' }).errors, []);
 });
 
-test('keeps an acid green non-interactive top safe-area backing on every page including authentication', () => {
+test('keeps a themed non-interactive top safe-area backing on every page including authentication', () => {
     const styles = readFileSync(new URL('../resources/css/app.css', import.meta.url), 'utf8');
     const backing = styles.match(/#app::before,\s*html\[data-native-platform='ios'\] body::before\s*\{([^}]+)\}/)?.[1];
 
@@ -775,7 +775,7 @@ test('keeps an acid green non-interactive top safe-area backing on every page in
     assert.match(backing, /position:\s*fixed;/);
     assert.match(backing, /inset:\s*0 0 auto;/);
     assert.match(backing, /height:\s*var\(--app-inset-top\);/);
-    assert.match(backing, /background:\s*var\(--brand-acid\);/);
+    assert.match(backing, /background:\s*var\(--header-background\);/);
     assert.match(backing, /pointer-events:\s*none;/);
     assert.doesNotMatch(backing, /(?:padding|margin|transform|opacity):/);
 });
