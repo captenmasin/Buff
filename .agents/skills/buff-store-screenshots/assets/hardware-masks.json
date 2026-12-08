@@ -1,0 +1,53 @@
+[
+  {
+    "variant": "iphone",
+    "dimensions": [
+      1206,
+      2622
+    ],
+    "bounds": [
+      459,
+      40,
+      747,
+      154
+    ],
+    "source": "Native iOS 27.2 capture on 2026-12-07",
+    "method": "Existing native Dynamic Island against its uniform status background",
+    "profile": "iPhone 18 Pro",
+    "asset": "iphone-hardware-mask.png"
+  },
+  {
+    "variant": "iphone-large",
+    "dimensions": [
+      1260,
+      2736
+    ],
+    "bounds": [
+      441,
+      59,
+      819,
+      171
+    ],
+    "source": "Native iOS 27.2 capture on 2026-12-07",
+    "method": "Native masked/ignored capture difference",
+    "profile": "iPhone Air",
+    "asset": "iphone-large-hardware-mask.png"
+  },
+  {
+    "variant": "duo-outer",
+    "dimensions": [
+      1398,
+      2034
+    ],
+    "bounds": [
+      1198,
+      87,
+      1311,
+      200
+    ],
+    "source": "Native iOS 27.2 capture on 2026-12-07",
+    "method": "Native masked/ignored capture difference",
+    "profile": "iPhone Duo closed outer display",
+    "asset": "duo-outer-hardware-mask.png"
+  }
+]

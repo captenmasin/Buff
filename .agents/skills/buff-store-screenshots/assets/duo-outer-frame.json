@@ -1,0 +1,26 @@
+{
+  "profile": "iPhone Duo, closed outer portrait",
+  "source": "Xcode 27.2 /Library/Developer/DeviceKit/Chrome/phone15.devicechrome/Contents/Resources",
+  "displayMaskSource": "iPhone Duo.simdevicetype framebufferMask 1C896A2B-F0D7-405C-8D0F-66E4B80AD044.pdf",
+  "image": "duo-outer-device-frame.png",
+  "mask": "duo-outer-display-mask.png",
+  "width": 1545,
+  "height": 2139,
+  "screen": {
+    "x": 78,
+    "y": 63,
+    "width": 1398,
+    "height": 2034
+  },
+  "nativeChromeScale": 3,
+  "bodyTop": 21,
+  "buttons": {
+    "volumeX": [
+      708,
+      948
+    ],
+    "volumeY": 0,
+    "powerX": 1497,
+    "powerY": 627
+  }
+}

@@ -13,6 +13,7 @@ Dimensions are native full-display pixels, width × height. Use matching export 
 | `duo-outer` | iPhone Duo | Closed, portrait, outer `primary` | 1398 × 2034 |
 | `duo-inner` | Separate iPhone Duo profile | Fully open, landscape, inner `primary-1` | 2853 × 2007 |
 | `ipad` | iPad Pro 13-inch (M5) | Portrait, full screen | 2064 × 2752 |
+| `ipad-landscape` | iPad Pro 13-inch (M5) | Landscape, full screen after actual native rotation | 2752 × 2064 |
 | `android-phone` | Medium_Phone or matching profile | Portrait | 1080 × 1920 |
 | `android-tablet` | Buff_Tablet_API37, medium_tablet or matching profile | Landscape | 2560 × 1600 |
 | `android-fold-square` | Matching square inner-display AVD | Fully unfolded, square | 2106 × 2106 |
@@ -20,6 +21,8 @@ Dimensions are native full-display pixels, width × height. Use matching export 
 | `android-fold-outer` | Matching foldable outer display | Folded, portrait | 1260 × 2016 |
 
 Existing Novogamer AVD names are `Novo_Play_foldable_1_1` and `Novo_Play_foldable_4_3`; they are discovery hints, not Buff prerequisites. Inspect availability and existing sessions before reusing devices. Prefer separate Duo simulators for inner/outer captures. Follow local instructions when creating or reconfiguring shared profiles.
+
+A default complete set has **11 variants and 44 screenshots**: four per row, including both iPad orientations. Check the actual variant names against this table before delivery; a total image count alone can hide an omitted orientation. The folder names for iPad are `ipad-portrait-light` and `ipad-landscape-light`.
 
 The historical Buff store export used 1320 × 2868, matching iPhone 16 Pro Max. Capture a matching native profile when that specific refresh is requested; do not resize another device's pixels to supply it. Historical exports do not establish current store acceptance.
 

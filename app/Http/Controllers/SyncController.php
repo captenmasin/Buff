@@ -28,7 +28,7 @@ class SyncController extends Controller
             return response()->json(['task_id' => $task->getId()], 202);
         }
 
-        return $this->response($sync->resume());
+        return $this->response($sync->resume(singlePage: true));
     }
 
     private function response(BuffApiResult $result): JsonResponse

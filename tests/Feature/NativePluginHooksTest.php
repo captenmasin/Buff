@@ -53,6 +53,7 @@ it('patches the NativePHP v4 Android shell', function (string $version, string $
     config([
         'nativephp.version' => 'stale-version',
         'nativephp.version_code' => 41,
+        'nativephp.android.build.obfuscate' => true,
     ]);
 
     expect($files->copyDirectory(
@@ -60,6 +61,7 @@ it('patches the NativePHP v4 Android shell', function (string $version, string $
         $buildPath,
     ))->toBeTrue();
 
+    $files->append($buildPath.'/app/proguard-rules.pro', "\n-dontobfuscate\n");
     $files->put($buildPath.'/.env', "NATIVEPHP_APP_VERSION=next-build\nNATIVEPHP_APP_VERSION_CODE=43\n");
     $files->ensureDirectoryExists($assetsPath);
     $files->put($assetsPath.'/bundle_meta.json', json_encode([
@@ -105,6 +107,13 @@ XML,
 
         $mainActivity = $files->get($buildPath.'/app/src/main/java/com/nativephp/mobile/ui/MainActivity.kt');
         $webViewManager = $files->get($buildPath.'/app/src/main/java/com/nativephp/mobile/network/WebViewManager.kt');
+
+        expect($files->get($buildPath.'/app/build.gradle.kts'))
+            ->not->toContain('keepDebugSymbols.add("**/*.so")')
+            ->toContain('debugSymbolLevel');
+        expect($files->get($buildPath.'/app/proguard-rules.pro'))
+            ->not->toContain('-dontobfuscate')
+            ->toContain('-keepclasseswithmembers class *');
 
         expect(substr_count($webViewManager, 'fun finishEmbeddedCameraPermissionRequest('))->toBe(1);
         expect(substr_count($webViewManager, 'fun finishFileChooserResult('))->toBe(1);

@@ -2,6 +2,7 @@
 
 use App\Services\BuffCredentialStore;
 use App\Services\BuffSyncService;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia as Assert;
 use Native\Mobile\AsyncTask;
@@ -102,6 +103,35 @@ it('drops background sync if the account changes before the task runs', function
         $async->assertDispatchedTimes(1);
         Http::assertNothingSent();
     } finally {
+        AsyncTask::clearFake();
+    }
+});
+
+it('returns pagination and lock contention through native completion results', function (): void {
+    Http::preventStrayRequests();
+    Http::fake(['*/sync' => Http::response(['changes' => [], 'acknowledged' => [], 'cursor' => 500, 'has_more' => true])]);
+    app(BuffCredentialStore::class)->store('sync-token', ['id' => 'account']);
+    $async = AsyncTask::fake();
+    $lock = Cache::lock('buff-sync', 120);
+
+    try {
+        $result = null;
+        app(BuffSyncService::class)->backgroundTask(resume: true)
+            ->finished(function (array $data) use (&$result): void {
+                $result = $data;
+            })->start();
+        expect($result)->toMatchArray(['status' => 'Success', 'cursor' => 500, 'has_more' => true]);
+        Http::assertSentCount(1);
+
+        $lock->get();
+        app(BuffSyncService::class)->backgroundTask(resume: true)
+            ->finished(function (array $data) use (&$result): void {
+                $result = $data;
+            })->start();
+        expect($result)->toBe(['status' => 'Success', 'busy' => true]);
+        Http::assertSentCount(1);
+    } finally {
+        $lock->release();
         AsyncTask::clearFake();
     }
 });

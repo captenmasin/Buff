@@ -556,7 +556,11 @@ async function syncOnResume() {
 
     activeSync = (async () => {
         try {
-            await resumeSync(document.documentElement.hasAttribute('data-native-navigation') ? await import('#nativephp') : undefined);
+            await resumeSync(document.documentElement.hasAttribute('data-native-navigation') ? await import('#nativephp') : undefined, undefined, async () => {
+                if (page.url === syncUrl && !navigationPending) {
+                    await new Promise<void>(resolve => router.reload({onFinish: () => resolve()}));
+                }
+            });
         } catch {
             // Reload local data and the retryable sync status even when cloud sync fails.
         }

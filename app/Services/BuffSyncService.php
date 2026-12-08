@@ -44,14 +44,18 @@ class BuffSyncService
     {
         $accountId = $this->credentials->account()['id'] ?? null;
 
-        return AsyncTask::dispatch(static function () use ($accountId, $resume): void {
+        return AsyncTask::dispatch(static function () use ($accountId, $resume): array {
             $credentials = app(BuffCredentialStore::class);
             $credentials->refresh();
 
             if (($credentials->account()['id'] ?? null) === $accountId) {
                 $sync = app(BuffSyncService::class);
-                $resume ? $sync->resume() : $sync->sync();
+                $result = $resume ? $sync->resume(singlePage: true) : $sync->sync();
+
+                return ['status' => $result->status->name, ...$result->data];
             }
+
+            return ['status' => BuffApiStatus::Unauthenticated->name];
         });
     }
 
@@ -72,7 +76,7 @@ class BuffSyncService
         }, 'buff-sync');
     }
 
-    public function resume(): BuffApiResult
+    public function resume(bool $singlePage = false): BuffApiResult
     {
         if (request()->header('X-Buff-Online') === 'false') {
             return BuffApiResult::success(['skipped' => 'offline']);
@@ -100,10 +104,10 @@ class BuffSyncService
             }
         }
 
-        return $this->sync();
+        return $this->sync(singlePage: $singlePage);
     }
 
-    public function sync(bool $stopAfterOnboarding = false): BuffApiResult
+    public function sync(bool $stopAfterOnboarding = false, bool $singlePage = false): BuffApiResult
     {
         if (request()->header('X-Buff-Online') === 'false') {
             return BuffApiResult::success(['skipped' => 'offline']);
@@ -114,7 +118,7 @@ class BuffSyncService
         }
 
         try {
-            $result = Cache::lock('buff-sync', 120)->get(fn (): BuffApiResult => $this->run($stopAfterOnboarding));
+            $result = Cache::lock('buff-sync', 120)->get(fn (): BuffApiResult => $this->run($stopAfterOnboarding, $singlePage));
         } catch (Throwable $exception) {
             report($exception);
             SyncState::query()->first()?->update(['last_error' => 'Sync could not be applied locally.']);
@@ -152,7 +156,7 @@ class BuffSyncService
         }
     }
 
-    private function run(bool $stopAfterOnboarding): BuffApiResult
+    private function run(bool $stopAfterOnboarding, bool $singlePage): BuffApiResult
     {
         $this->recipeConverter->convert();
         $accountId = $this->credentials->account()['id'] ?? null;
@@ -214,6 +218,10 @@ class BuffSyncService
             $state->refresh();
             $pullOnly = (bool) ($response->data['has_more'] ?? false);
 
+            if ($singlePage && $pullOnly) {
+                break;
+            }
+
             if ($stopAfterOnboarding && $pullOnly && DailyGoal::query()->exists()) {
                 $this->deferSync();
 
@@ -221,13 +229,16 @@ class BuffSyncService
             }
         } while ($pullOnly);
 
-        $this->recipeConverter->convert();
-        $this->retryPendingConfirmations();
-        $this->bodyMetricPhotos->flushPending();
-        $this->progressPhotos->flushPending();
+        if (! $pullOnly) {
+            $this->recipeConverter->convert();
+            $this->retryPendingConfirmations();
+            $this->bodyMetricPhotos->flushPending();
+            $this->progressPhotos->flushPending();
+        }
 
         return BuffApiResult::success([
             'cursor' => $state->cursor,
+            'has_more' => $pullOnly,
             'last_succeeded_at' => $state->last_succeeded_at?->toISOString(),
         ]);
     }

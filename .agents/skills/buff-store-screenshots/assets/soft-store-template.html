@@ -8,8 +8,15 @@
 h1{position:absolute;margin:0;line-height:1.01;font-weight:600;letter-spacing:-.055em;z-index:3}
 h1 span{display:block;white-space:nowrap}
 .device{position:absolute;background:linear-gradient(110deg,#373a40,#11131a 40%,#292d36);box-shadow:inset 0 0 0 2px #8d9195,0 var(--shadow-y) var(--shadow-blur) #23340640}
-.display{position:relative;width:100%;padding:0;overflow:hidden;isolation:isolate;clip-path:inset(0 round var(--screen-radius));border-radius:var(--screen-radius);background:transparent}
+.display{position:relative;width:100%;padding:6px 0 0;overflow:hidden;isolation:isolate;clip-path:inset(0 round var(--screen-radius));border-radius:var(--screen-radius);background:transparent}
 .native{display:block;width:100%;height:auto;aspect-ratio:var(--native-ratio)}
+.status-left{position:absolute;left:0;top:6px;overflow:hidden;pointer-events:none}
+.status-left img{position:absolute;left:8px;top:0;max-width:none}
+.hardware-mask{position:absolute;left:0;top:6px;width:100%;height:auto;pointer-events:none}
+.android-camera{position:absolute;z-index:2;pointer-events:none}
+.device.native-frame{background:none;box-shadow:none;border-radius:0;filter:drop-shadow(0 var(--shadow-y) var(--shadow-blur) #23340640)}
+.device-body{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.native-frame .display{position:absolute;border-radius:0;clip-path:none;z-index:1;-webkit-mask-image:var(--device-mask);mask-image:var(--device-mask);-webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
 </style></head><body>
 <main class="artwork"><img class="background" alt="" aria-hidden="true"><h1></h1><div class="device"><div class="display"><img class="native" alt=""></div></div></main>
 <script id="capture-config" type="application/json">__CAPTURE_CONFIG__</script>
@@ -25,33 +32,88 @@ const margin=portrait?W*70/1080:W*.06;
 let font=portrait?W*(shortPhone?.108:130/1080):compact?W*.085:Math.min(W*.095,H*.18);
 Object.assign(heading.style,{left:margin+'px',top:H*(portrait?140/2348:compact?.05:.065)+'px',width:W-2*margin+'px',fontSize:font+'px'});
 for(const line of wide?[c.headings.join(' ')]:c.headings){const span=document.createElement('span');span.textContent=line;heading.append(span);}
-const frameW=W*(portrait?(shortPhone?.82:948/1080):compact&&W/H<=.9?.86:.9),bezel=portrait?W/60:Math.min(W,H)*.012,innerW=frameW-2*bezel,imageH=innerW*H/W;
+const frameW=W*(portrait?(shortPhone?.82:948/1080):compact&&W/H<=.9?.86:.9);let bezel=portrait?W/60:Math.min(W,H)*.012;const innerW=frameW-2*bezel,imageH=innerW*H/W;
 let outerRadius=portrait?frameW*142/948:Math.min(frameW,imageH+2*bezel)*.085,innerRadius=outerRadius-bezel;
 artwork.style.setProperty('--screen-radius',innerRadius+'px');
 Object.assign(device.style,{left:(W-frameW)/2+'px',width:frameW+'px',padding:bezel+'px',borderRadius:outerRadius+'px'});
 window.artworkReady=(async()=>{
  await document.fonts.ready;await Promise.all([background.decode(),image.decode()]);
  if(image.naturalWidth!==W||image.naturalHeight!==H)throw new Error('Capture dimensions do not match canvas');
- // Fit the corner mask around original status-bar pixels; never insert display space.
- let cornerLimit=Infinity;
+ let nativeFrame=false;
+ if(c.variant.startsWith('duo-outer-')){
+  const f=c.deviceFrame;if(!f||f.screen.width!==W||f.screen.height!==H)throw new Error('Missing matching native Duo frame');
+  if(!CSS.supports('mask-image','url("data:image/png;base64,")')&&!CSS.supports('-webkit-mask-image','url("data:image/png;base64,")'))throw new Error('Native frame masking is unavailable');
+  const body=new Image(),outline=new Image();body.src=f.image;outline.src=f.mask;await Promise.all([body.decode(),outline.decode()]);
+  if(body.naturalWidth!==f.width||body.naturalHeight!==f.height||outline.naturalWidth!==W||outline.naturalHeight!==H)throw new Error('Native Duo frame asset dimensions do not match');
+  const scale=frameW/f.width;body.className='device-body';body.alt='';device.prepend(body);device.classList.add('native-frame');
+  Object.assign(device.style,{height:f.height*scale+'px',padding:'0',borderRadius:'0'});
+  Object.assign(display.style,{left:f.screen.x*scale+'px',top:f.screen.y*scale+'px',width:f.screen.width*scale+'px',height:f.screen.height*scale+'px'});
+  display.style.setProperty('--device-mask','url("'+f.mask+'")');bezel=f.screen.y*scale;nativeFrame=true;
+ }
+ const sample=document.createElement('canvas');sample.width=sample.height=1;const sampleCtx=sample.getContext('2d');sampleCtx.drawImage(image,Math.floor(W/2),0,1,1,0,0,1,1);const topColor=sampleCtx.getImageData(0,0,1,1).data;display.style.backgroundColor='rgb('+[...topColor].slice(0,3).join(',')+')';
+ // Keep the requested 6px top inset; fit rounding around original status pixels.
+ let cornerLimit=Infinity,statusBounds=null;
  if(/^(android|ipad)/.test(c.variant)){
   const strip=document.createElement('canvas'),stripH=Math.ceil(Math.min(W,H)*.04);strip.width=W;strip.height=stripH;
   const ctx=strip.getContext('2d',{willReadFrequently:true});ctx.drawImage(image,0,0);
   const pixels=ctx.getImageData(0,0,W,stripH).data,mid=Math.floor(W/2)*4,bg=[pixels[mid],pixels[mid+1],pixels[mid+2]];
+  let top=Infinity,bottom=-1,rightStart=W;
   for(let y=0;y<stripH;y++)for(let x=0;x<W;x++){
    if(x>W*.15&&x<W*.85)continue;
    const i=(y*W+x)*4;if(pixels[i+3]<240)continue;
    const contrast=Math.abs(pixels[i]-bg[0])+Math.abs(pixels[i+1]-bg[1])+Math.abs(pixels[i+2]-bg[2]);if(contrast<100)continue;
+   top=Math.min(top,y);bottom=Math.max(bottom,y);if(x>W*.5)rightStart=Math.min(rightStart,x);
    const dx=Math.min(x+.5,W-x-.5),dy=y+.5;cornerLimit=Math.min(cornerLimit,(dx+dy+Math.sqrt(2*dx*dy))*innerW/W-2);
   }
   innerRadius=Math.max(0,Math.min(innerRadius,cornerLimit));outerRadius=innerRadius+bezel;
   artwork.style.setProperty('--screen-radius',innerRadius+'px');device.style.borderRadius=outerRadius+'px';
+  if(c.variant.startsWith('android')){if(bottom<top)throw new Error('Android status pixels could not be located');statusBounds={top,bottom:bottom+1,rightStart};}
  }
  const max=Math.max(...[...heading.children].map(s=>s.scrollWidth)),available=heading.clientWidth;
  if(max>available){font*=available/max;heading.style.fontSize=font+'px';}
  const title=heading.getBoundingClientRect(),nominalTop=H*(portrait?590/2348:compact?(W/H>.9?.28:.2):.25),gap=portrait?W*24/1080:Math.min(W,H)*.024;
- device.style.top=Math.max(nominalTop,title.bottom+gap)+'px';
+ device.style.top=Math.max(nominalTop,title.bottom+gap)+(nativeFrame?W*.04:0)+'px';
  const frame=device.getBoundingClientRect(),native=image.getBoundingClientRect();
- return {width:W,height:H,frame:{x:frame.x,y:frame.y,right:frame.right,bottom:frame.bottom},title:{bottom:title.bottom,right:title.right},font,bezel,displayInset:native.y-display.getBoundingClientRect().y,paddingTop:parseFloat(getComputedStyle(display).paddingTop),screenRadius:innerRadius,cornerLimit,ratio:native.width/native.height,nativeTop:native.y,croppedBottom:Math.max(0,frame.bottom-H),headingFits:[...heading.children].every(s=>s.scrollWidth<=s.clientWidth+1)};
+ let statusPatch=null,statusLeftShift=0;
+ if(c.variant.startsWith('android')){
+  // Reposition the original left status pixels only in the artwork, keeping the raw capture intact.
+  const patch=document.createElement('div'),statusImage=document.createElement('img');patch.className='status-left';statusImage.alt='';
+  Object.assign(patch.style,{width:native.width*.25+8+'px',height:Math.ceil(Math.min(W,H)*.04)*native.width/W+'px',backgroundColor:display.style.backgroundColor});
+  Object.assign(statusImage.style,{width:native.width+'px',height:native.height+'px'});statusImage.src=image.src;
+  patch.append(statusImage);display.append(patch);await statusImage.decode();
+  const bounds=patch.getBoundingClientRect();statusPatch={x:bounds.x,y:bounds.y,width:bounds.width,height:bounds.height};statusLeftShift=statusImage.getBoundingClientRect().x-native.x;
+ }
+ const needsHardwareMask=/^(iphone-|duo-outer-)/.test(c.variant);
+ let hardwareAdded=false,hardwareCoverage=null;
+ if(needsHardwareMask){
+  if(!c.hardwareMask)throw new Error('Missing device-specific hardware mask');
+  const mask=new Image();mask.src=c.hardwareMask;await mask.decode();
+  if(mask.naturalWidth!==W||mask.naturalHeight!==H)throw new Error('Hardware mask dimensions do not match native display');
+  const probe=document.createElement('canvas'),probeH=Math.ceil(H*.2);probe.width=W;probe.height=probeH;const ctx=probe.getContext('2d',{willReadFrequently:true});
+  ctx.drawImage(mask,0,0);const maskPixels=ctx.getImageData(0,0,W,probeH).data;ctx.clearRect(0,0,W,probeH);ctx.drawImage(image,0,0);const sourcePixels=ctx.getImageData(0,0,W,probeH).data;
+  let opaque=0,filled=0;for(let i=0;i<maskPixels.length;i+=4)if(maskPixels[i+3]>250){opaque++;if(Math.max(sourcePixels[i],sourcePixels[i+1],sourcePixels[i+2])<24)filled++;}
+  if(opaque<1000)throw new Error('Hardware mask contains no verified cutout');
+  hardwareCoverage=filled/opaque;
+  // An already-captured island must not be drawn twice.
+  if(hardwareCoverage<.995){mask.className='hardware-mask';mask.alt='';display.append(mask);hardwareAdded=true;}
+ }
+ let androidCamera=null;
+ if(c.variant.startsWith('android')){
+  const a=c.androidCamera;if(!a)throw new Error('Missing Android camera artwork');
+  const lens=new Image();lens.src=a.image;await lens.decode();lens.className='android-camera';lens.alt='';
+  if(lens.naturalWidth!==a.bounds[2]-a.bounds[0]||lens.naturalHeight!==a.bounds[3]-a.bounds[1])throw new Error('Android camera asset dimensions do not match');
+  if(a.placement==='bezel'){
+   const size=bezel*.65;Object.assign(lens.style,{left:(frame.width-size)/2+'px',top:(bezel-size)/2+'px',width:size+'px',height:size+'px'});device.append(lens);
+  }else{
+   const [sourceW,sourceH]=a.sourceSize,[cx]=a.center,factor=a.key==='fold-inner'?Math.min(W,H)/Math.min(sourceW,sourceH):W/sourceW,pixelScale=native.width/W;
+   const centerY=(statusBounds.top+statusBounds.bottom)/2,diameter=Math.min(lens.naturalHeight*factor,(statusBounds.bottom-statusBounds.top)*1.6,(centerY-2)*2),scale=diameter/lens.naturalHeight*pixelScale;
+   const width=lens.naturalWidth*scale,height=lens.naturalHeight*scale;
+   let centerX=a.key==='fold-inner'?native.width-(sourceW-cx)*factor*pixelScale:cx*factor*pixelScale;
+   if(a.key==='fold-inner')centerX=Math.min(centerX,statusBounds.rightStart*pixelScale-width/2-8);
+   Object.assign(lens.style,{left:centerX-width/2+'px',top:6+centerY*pixelScale-height/2+'px',width:width+'px',height:height+'px'});display.append(lens);
+  }
+  const bounds=lens.getBoundingClientRect();androidCamera={key:a.key,placement:a.placement,x:bounds.x,y:bounds.y,width:bounds.width,height:bounds.height};
+ }
+ return {width:W,height:H,frame:{x:frame.x,y:frame.y,right:frame.right,bottom:frame.bottom},title:{bottom:title.bottom,right:title.right},font,bezel,displayInset:native.y-display.getBoundingClientRect().y,paddingTop:parseFloat(getComputedStyle(display).paddingTop),screenRadius:innerRadius,cornerLimit,ratio:native.width/native.height,nativeTop:native.y,nativeFrame,statusLeftShift,statusPatch,statusBounds,hardwareAdded,hardwareCoverage,androidCamera,croppedBottom:Math.max(0,frame.bottom-H),headingFits:[...heading.children].every(s=>s.scrollWidth<=s.clientWidth+1)};
 })();
 </script></body></html>

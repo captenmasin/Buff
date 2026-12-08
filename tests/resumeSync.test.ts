@@ -77,3 +77,53 @@ test('cleans up after native failure, timeout, HTTP failure, and synchronous res
         }
     } finally { axios.defaults.adapter = original; }
 });
+
+test('retries a busy sync and refreshes restored pages before requesting the next page', async (t) => {
+    t.mock.timers.enable({apis: ['setTimeout']});
+    const original = axios.defaults.adapter;
+    try {
+        for (const native of [false, true]) {
+            const events = bridge();
+            const responses = [{status: 'Success', busy: true}, {status: 'Success', has_more: true}, {status: 'Success', has_more: false}];
+            let requests = 0;
+            let refreshes = 0;
+            axios.defaults.adapter = async config => {
+                const result = responses[requests++];
+                assert.ok(result, 'Unexpected extra sync request');
+                if (native) events.emit(finished, {id: `sync-${requests}`, result});
+                return {config, data: native ? {task_id: `sync-${requests}`} : result, status: 200, statusText: 'OK', headers: {}};
+            };
+            const sync = resumeSync(native ? events : undefined, 65_000, async () => {
+                refreshes++;
+                assert.equal(refreshes, requests);
+            });
+            await new Promise(resolve => setImmediate(resolve));
+            assert.equal(requests, 1);
+            t.mock.timers.tick(1000);
+            await sync;
+            assert.equal(requests, 3);
+            assert.equal(refreshes, 2);
+            assert.equal(events.listeners.size, 0);
+        }
+    } finally { axios.defaults.adapter = original; }
+});
+
+test('stops retrying a stuck sync and rejects a failed native sync result', async (t) => {
+    t.mock.timers.enable({apis: ['setTimeout', 'Date'], now: 0});
+    const original = axios.defaults.adapter;
+    try {
+        axios.defaults.adapter = async config => ({config, data: {busy: true}, status: 200, statusText: 'OK', headers: {}});
+        const stuck = assert.rejects(resumeSync(undefined, 5), /still busy/);
+        await new Promise(resolve => setImmediate(resolve));
+        t.mock.timers.tick(5);
+        await stuck;
+
+        const events = bridge();
+        axios.defaults.adapter = async config => {
+            events.emit(finished, {id: 'sync-failed', result: {status: 'Failed'}});
+            return {config, data: {task_id: 'sync-failed'}, status: 202, statusText: 'Accepted', headers: {}};
+        };
+        await assert.rejects(resumeSync(events), /could not sync/);
+        assert.equal(events.listeners.size, 0);
+    } finally { axios.defaults.adapter = original; }
+});

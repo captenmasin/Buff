@@ -202,10 +202,10 @@ return [
         |
         */
         'build' => [
-            // R8/ProGuard Configuration - currently disabled
-            'minify_enabled' => env('NATIVEPHP_ANDROID_MINIFY_ENABLED', false),
+            // R8/ProGuard Configuration
+            'minify_enabled' => env('NATIVEPHP_ANDROID_MINIFY_ENABLED', true),
             'shrink_resources' => env('NATIVEPHP_ANDROID_SHRINK_RESOURCES', false),
-            'obfuscate' => env('NATIVEPHP_ANDROID_OBFUSCATE', false),
+            'obfuscate' => env('NATIVEPHP_ANDROID_OBFUSCATE', true),
 
             // Debug Symbol Configuration - currently enabled
             'debug_symbols' => env('NATIVEPHP_ANDROID_DEBUG_SYMBOLS', 'FULL'),

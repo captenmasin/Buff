@@ -17,6 +17,7 @@ class InstallNativeShellIntegrationsCommand extends NativePluginHookCommand
     {
         if ($this->isAndroid()) {
             $this->syncAndroidBuildMetadata();
+            $this->installAndroidReleaseDiagnostics();
             $this->installAndroidRefresh();
             $this->installAndroidBackHandler();
             $this->installAndroidDeepLinkScheme();
@@ -263,6 +264,22 @@ private final class BuffWebViewLoadingOverlay: UIView {
 private struct WebViewContainer: UIViewRepresentable {
 SWIFT.$sandboxedWebView;
         });
+    }
+
+    private function installAndroidReleaseDiagnostics(): void
+    {
+        /** Keeping symbols inside the libraries prevents AGP from extracting Play's symbol metadata. */
+        $this->patchFile(
+            $this->buildPath().'/app/build.gradle.kts',
+            fn (string $content): string => preg_replace('/^\h*keepDebugSymbols\.add\("\*\*\/\*\.so"\)\R/m', '', $content) ?? $content,
+        );
+
+        if (config('nativephp.android.build.obfuscate')) {
+            $this->patchFile(
+                $this->buildPath().'/app/proguard-rules.pro',
+                fn (string $content): string => preg_replace('/^-dontobfuscate\h*\R?/m', '', $content) ?? $content,
+            );
+        }
     }
 
     private function syncAndroidBuildMetadata(): void

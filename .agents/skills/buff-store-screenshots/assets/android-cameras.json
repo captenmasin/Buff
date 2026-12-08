@@ -1,0 +1,82 @@
+[
+  {
+    "key": "phone",
+    "asset": "android-phone-camera.png",
+    "source": "/Users/mason/Library/Android/sdk/skins/pixel_10/mask.webp",
+    "sourceSize": [
+      1080,
+      2424
+    ],
+    "bounds": [
+      499,
+      49,
+      579,
+      129
+    ],
+    "center": [
+      539.0,
+      89.0
+    ],
+    "placement": "display",
+    "note": "SDK camera artwork used in a generic Android marketing frame; the native capture remains the generic AVD."
+  },
+  {
+    "key": "fold-inner",
+    "asset": "android-fold-inner-camera.png",
+    "source": "/Users/mason/Library/Android/sdk/skins/pixel_10_pro_fold/default/mask.webp",
+    "sourceSize": [
+      2076,
+      2152
+    ],
+    "bounds": [
+      1946,
+      47,
+      2020,
+      121
+    ],
+    "center": [
+      1983.0,
+      84.0
+    ],
+    "placement": "display",
+    "note": "SDK camera artwork used in a generic Android marketing frame; the native capture remains the generic AVD."
+  },
+  {
+    "key": "fold-outer",
+    "asset": "android-fold-outer-camera.png",
+    "source": "/Users/mason/Library/Android/sdk/skins/pixel_10_pro_fold/closed/mask.webp",
+    "sourceSize": [
+      1080,
+      2364
+    ],
+    "bounds": [
+      506,
+      44,
+      576,
+      114
+    ],
+    "center": [
+      541.0,
+      79.0
+    ],
+    "placement": "display",
+    "note": "SDK camera artwork used in a generic Android marketing frame; the native capture remains the generic AVD."
+  },
+  {
+    "key": "tablet",
+    "asset": "android-tablet-camera.png",
+    "source": "/Users/mason/Library/Android/sdk/skins/pixel_tablet/back.webp",
+    "sourceSize": [
+      2798,
+      1837
+    ],
+    "bounds": [
+      1381,
+      36,
+      1417,
+      72
+    ],
+    "placement": "bezel",
+    "note": "Camera sits in the top landscape bezel, outside the native display."
+  }
+]

@@ -668,6 +668,26 @@ it('restores onboarding before deferring the remaining history and resumes from 
     expect(Http::recorded()[$goalPage][0]['cursor'])->toBe($goalPage * 10);
 })->with(['goals in the first page' => 1, 'goals in a later page' => 2]);
 
+it('restores one page per resume request and continues from its saved cursor', function (): void {
+    Http::preventStrayRequests();
+    $mealId = fake()->uuid();
+    Http::fake(['*/sync' => Http::sequence()
+        ->push(['acknowledged' => [], 'changes' => [[
+            'type' => 'meal_entries', 'id' => $mealId, 'updated_at' => '2026-12-07T12:00:00Z', 'deleted' => false,
+            'data' => ['date' => '2026-12-07', 'meal_type' => 'lunch', 'source_type' => 'manual', 'name' => 'Lunch', 'portion_quantity' => 1, 'portion_unit' => 'serving', 'calories' => 450, 'protein_g' => 20, 'carbs_g' => 50, 'fat_g' => 15],
+        ]], 'cursor' => 500, 'has_more' => true])
+        ->push(['acknowledged' => [], 'changes' => [], 'cursor' => 501, 'has_more' => false]),
+    ]);
+
+    $this->postJson('/sync/resume')->assertOk()->assertJsonPath('has_more', true)->assertJsonPath('cursor', 500);
+    $this->assertDatabaseHas('meal_entries', ['id' => $mealId, 'name' => 'Lunch']);
+    Http::assertSentCount(1);
+
+    $this->postJson('/sync/resume')->assertOk()->assertJsonPath('has_more', false)->assertJsonPath('cursor', 501);
+    Http::assertSentCount(2);
+    expect(Http::recorded()[1][0]['cursor'])->toBe(500);
+});
+
 it('drops an in-flight response after local logout removes the device state', function (): void {
     Http::fake(function () {
         SyncState::query()->delete();
